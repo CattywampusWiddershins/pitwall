@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.4.3
+
+- **Editor: the car's cockpit, properly tidy.** Odd flat panels and floating pieces were still showing in the cockpit of both cars. F1 25's car model has a second copy of every part that isn't placed on the car, and Pitwall was drawing it, so the sidepods, the cockpit tub, the mirrors, the wheels and the steering wheel were piled up in the middle of the car. That copy is left out now. The curved panel behind the cockpit opening is also back where it belongs.
+- **Editor: stickers only where you put them.** 7.4.2 said the game uses some areas of the car's texture twice, like the inside of the cockpit and the sidepods. That was wrong: it was the stray copy of the sidepods. A sticker on a sidepod now only shows on the sidepod, in the editor as in the game.
+
 ## 7.4.2
 
 - **Editor: your design on the 2014 Lewis Hamilton helmet.** On this helmet the colour changed in the game but the original artwork stayed on top of it. Part of its artwork sits in the helmet's shine, not its colours, so it showed through any design. The export now gives the helmet, and its fin, the plain shine of the blank helmet, so only your design shows.
