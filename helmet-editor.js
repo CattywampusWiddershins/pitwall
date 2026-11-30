@@ -448,8 +448,11 @@ module.exports = function createHelmetEditor({ dataDir }) {
       // (parts: each part's run of the index list, for showing one part alone; the rest of the car by what it's made of:
       // the tyres, the metal brake discs, glass and screens, and the carbon and details, each shown as such)
       const liv = { pos: [], uv: [], idx: [], parts: [] }; const bare = Object.fromEntries(['rest', 'tyre', 'metal', 'glass'].map(k => [k, { pos: [], idx: [], parts: [] }]));
-      for (const mr of E.res.filter(x => x.type === 'GfxMeshRes' && /fom_car\.idf\?lod=0&/.test(x.id))) {
-        const part = (mr.id.match(/lod=0&(?:(.*)&)?mesh$/) || [])[1] || 'body'; if (c.skip.test(part)) continue; const T = xf(place[part]); const l0 = liv.idx.length, r0 = Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, B.idx.length]));
+      // (the unnamed lod 0 mesh is every part again, unplaced: the parts made round their own middle, like the sidepods,
+      // the cockpit tub, the mirrors and the wheels, came out piled up at the car's origin, inside the cockpit. Some part
+      // names are cut short of their node's: "driver_surroun" sits at "driver_surround", "hal" at "halo".)
+      for (const mr of E.res.filter(x => x.type === 'GfxMeshRes' && /fom_car\.idf\?lod=0&.+&mesh$/.test(x.id))) {
+        const part = mr.id.match(/lod=0&(.*)&mesh$/)[1]; if (c.skip.test(part)) continue; const T = xf(place[part] || Object.entries(place).find(([k]) => k.startsWith(part))?.[1]); const l0 = liv.idx.length, r0 = Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, B.idx.length]));
         const m = fragOf(b, E, mr.frags[0]); const n = m.readUInt32LE(0); const txt = m.toString('latin1');
         const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
         const ibAt = txt.indexOf('&ib=0\0'); const names = ibAt < 0 ? [] : txt.slice(ibAt + 6).split('\0').slice(0, n);
