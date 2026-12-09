@@ -231,10 +231,13 @@ function socPosts(c, s) {
   // fans' own takes, a few a weekend
   for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);
   // yours
-  for (const m of socMe(c).posts.filter(m => m.si === s.index)) {
+  for (const [mk, m] of socMe(c).posts.entries()) { if (m.si !== s.index) continue;
     // a post about one of your moments carries its graphics and video; about a rivalry, just the words
     const about = m.about?.story ? stories.find(x => x.id === m.about.story) : null;
-    out.push({ id: 'me:' + m.id, seq: m.seq, i: m.ri, r: rounds[m.ri] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: about ? 1.6 : m.about?.rival ? 1.4 : 1, about, rival: m.about?.rival || null, videos: about ? socVideosFor(c, s, about) : [] });
+    // about one of your moments: right after it (and after the drivers' and teams' own posts about it), so you can post about
+    // an old race; about a rivalry or nothing in particular: where it was when you posted it
+    const at = about ? { seq: about.seq + 0.045 + mk * 0.00001, i: about.i } : { seq: m.seq, i: m.ri }; // (the newer of two on top)
+    out.push({ id: 'me:' + m.id, seq: at.seq, i: at.i, r: rounds[at.i] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: about ? 1.6 : m.about?.rival ? 1.4 : 1, about, rival: m.about?.rival || null, videos: about ? socVideosFor(c, s, about) : [] });
   }
   return out.sort((a, b) => b.seq - a.seq || (b.weight - a.weight));
 }
