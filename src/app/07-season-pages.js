@@ -12,11 +12,9 @@ function renderDashboard() {
   const mate = teammateOf(s);
   const nr = nextRound(s);
   const done = roundsDone(s);
-  const total = activeRounds(s).length;
+  const rounds = activeRounds(s); const total = rounds.length;
   const leader = ds[0];
   const gap = myRow && leader ? leader.pts - myRow.pts : 0;
-  const h = h2hCompare([s], PLAYER, mate);
-  const lastArticle = [...c.media].reverse().find(m => m.article && m.seasonIdx === s.index);
   const top = ds.slice(0, 10);
   if (myRow && !top.some(x => x.id === PLAYER)) top.push(myRow);
   const cs = constructorStandings(s, stats);
@@ -24,88 +22,143 @@ function renderDashboard() {
   // the title won (with rounds to go or at the end): P1, the points and the finish in gold, as in the standings
   const won = (() => { try { return decidedChamps(s, done, ds, cs).champ === PLAYER; } catch { return false; } })();
   const gld = won ? ' gold-v' : '';
+  const col = team?.color || 'var(--team)';
+  const [fn, ln] = nameParts(dName(s, PLAYER));
+  const num = s.drivers[PLAYER]?.number ?? c.profile.number;
+  // the chips in the header: the championship, points, the lead (or the gap) and the predicted finish
+  const second = ds[1];
+  const lead = myRow?.pos === 1 && second ? `+${fmtPts(myRow.pts - second.pts)}` : gap > 0 ? `−${fmtPts(gap)}` : '–';
+  const predicted = (() => { if (won) return nr ? 'Champion' : 'Champion'; try { const m = titleMath(s, 'driver'); if (!m.left.length || !done) return null; const Pj = projection(c, s, m); if (!Pj.hasForm) return null; const k = Pj.rows.findIndex(x => x.id === PLAYER); return k < 0 ? null : `P${k + 1}`; } catch { return null; } })();
+  const chip = (k, v, act = '') => `<div class="dh-chip" ${act}><small>${k}</small><b>${v}</b></div>`;
+  const gained = Object.values(me.byRound).filter(b => typeof b.q === 'number' && typeof b.r === 'number').reduce((a, b) => a + b.q - b.r, 0);
+  const stat = (k, v, title = '') => `<div class="dh-stat" ${title ? `title="${esc(title)}"` : ''}><small>${k}</small><b>${v}</b></div>`;
+  const played = rounds.map((r, i) => ({ r, i, br: me.byRound[r.id] })).filter(x => x.br && (x.br.r != null || x.br.q != null));
+  const pos = (v) => v == null ? '<span class="pos muted">–</span>' : typeof v === 'number' ? `<span class="pos ${v === 1 ? 'p1' : ''}">P${v}</span>` : `<span class="pos dnf">${esc(v)}</span>`;
 
-  return `<div class="page">
-    <section class="hero">
-      <div class="stripes"></div>${carPhoto(c, team?.id) ? `<img class="hero-car" src="${esc(carPhoto(c, team.id))}" alt="">` : ''}
-      <div class="hero-pic">${avatar(c, s, PLAYER, 96)}${(() => { const n = s.drivers[PLAYER]?.number ?? c.profile.number; const u = team && team.id !== MYTEAM && carNumUrl(team.id, n, s.year); return u ? `<img class="big-num game" src="${esc(u)}" alt="${esc(n)}">` : `<div class="big-num">${esc(n)}</div>`; })()}</div>
-      <div style="position:relative;z-index:1;min-width:0">
-        <span class="label">${s.year} season · ${esc(team?.name)}${isPrincipal(c) ? ' · lead driver' : ''}</span>
-        <div class="name">${esc(dName(s, PLAYER))}</div>
-        <div class="meta">${isPrincipal(c) ? `<span>Team principal: ${esc(c.profile.first)} ${esc(c.profile.last)}</span>` : ''}<span>Teammate: ${esc(dName(s, mate))}</span>${(() => { const a = !isPrincipal(c) && archRivalOf(c, s); return a ? `<span>Archrival: ${esc(dName(s, a))}</span>` : ''; })()}</div>
-      </div>
-      <div class="next-card">
-        ${nr ? `<span class="label">Next up · Round ${activeRounds(s).indexOf(nr) + 1} of ${total}</span>
-          <div style="font-family:var(--font-display);font-size:20px;font-weight:600">${esc(nr.name)} ${nr.sprint ? '<span class="tag sprint">Sprint</span>' : ''}</div>
-          <span class="muted">${esc(nr.venue)} · ${weekendTxt(s, nr)}</span>
-          <button class="btn primary" data-act="open-round" data-round="${nr.id}">Log weekend</button>`
-        : `<span class="label">Season complete</span><div style="font-family:var(--font-display);font-size:20px;font-weight:600">All ${total} rounds logged</div>
-           <button class="btn" data-act="open-review" data-idx="${s.index}">Season review</button>
-           ${s.index === c.seasons.length - 1 ? `<button class="btn primary" data-act="next-season">Start ${s.year + 1} season</button>` : ''}`}
-      </div>
-    </section>
-
-    <div class="tiles">
-      <div class="tile"><span class="label">Championship</span><span class="v">${myRow && done ? `<b class="${gld}">P${myRow.pos}</b>` : '–'}<small> / ${ds.length}</small></span></div>
-      ${(() => { const fl = `<div class="tile"><span class="label">Fastest laps</span><span class="v">${me.fls}</span></div>`; if (won) return `<div class="tile"><span class="label">${nr ? 'Predicted finish' : 'Finish'}</span><span class="v"><b class="gold-v">Champion</b></span></div>`; try { const m = titleMath(s, 'driver'); if (!m.left.length || !done) return fl; const Pj = projection(c, s, m); if (!Pj.hasForm) return fl; const k = Pj.rows.findIndex(x => x.id === PLAYER); return k < 0 ? fl : `<div class="tile" data-act="nav" data-view="forecast" style="cursor:pointer" title="From the title forecast, on current form"><span class="label">Predicted finish</span><span class="v">P${k + 1}<small> on form</small></span></div>`; } catch { return fl; } })()}
-      <div class="tile"><span class="label">Points</span><span class="v"><b class="${gld}">${me.pts}</b><small>${gap > 0 ? ` −${gap}` : ''}</small></span></div>
-      <div class="tile"><span class="label">Wins</span><span class="v">${me.wins}</span></div>
-      <div class="tile"><span class="label">Podiums</span><span class="v">${me.podiums}</span></div>
-      <div class="tile"><span class="label">Poles</span><span class="v">${me.poles}</span></div>
-      <div class="tile"><span class="label">Rounds</span><span class="v">${done}<small> / ${total}</small></span></div>
-      <div class="tile"><span class="label">Avg finish</span><span class="v">${me.finPos.length ? 'P' + fmtAvg(avg(me.finPos)) : '–'}<small>${me.best ? ' best P' + me.best : ''}</small></span></div>
-      <div class="tile"><span class="label">Avg qualifying</span><span class="v">${me.qPos.length ? 'P' + fmtAvg(avg(me.qPos)) : '–'}<small>${me.bestQ ? ' best P' + me.bestQ : ''}</small></span></div>
-      ${(() => { const g = Object.values(me.byRound).filter(b => typeof b.q === 'number' && typeof b.r === 'number').reduce((a, b) => a + b.q - b.r, 0); return `<div class="tile" title="Places gained from the grid to the flag, in races you finished"><span class="label">Positions gained</span><span class="v" style="color:${g > 0 ? 'var(--green)' : g < 0 ? 'var(--red)' : 'inherit'}">${g > 0 ? '+' + g : g}</span></div>`; })()}
-      <div class="tile"><span class="label">DNFs</span><span class="v">${me.dnfs}</span></div>
-      ${(() => { const f = activeRounds(s).map(r => me.byRound[r.id]?.r).filter(v => v != null && v !== 'DNS').slice(-5); return `<div class="tile" title="Your last five races, oldest first"><span class="label">Form</span><span class="form-row">${f.length ? f.map(v => typeof v === 'number' ? `<span class="form-chip ${v === 1 ? 'p1' : v <= 3 ? 'pod' : v <= 10 ? 'pts' : ''}">${v}</span>` : `<span class="form-chip out">${esc(v)}</span>`).join('') : '<span class="v">–</span>'}</span></div>`; })()}
+  return `<div class="page dash">
+    <div class="dh-top" style="--c:${col}">
+      <section class="dh-hero">
+        ${carNum(s, team, num, 'dh-num')}${carPhoto(c, team?.id) ? `<img class="dh-car" src="${esc(carPhoto(c, team.id))}" alt="">` : ''}
+        ${portrait(c, PLAYER, s, { x: 0.5, span: 0.27, top: 0.07, cls: 'dh-pt' })}
+        <div class="dh-band"><i></i><div class="nm">${fn ? `<span class="sig">${esc(fn)}</span>` : ''}<h1>${esc(ln)}</h1></div><i></i></div>
+        <div class="dh-sub">${roundFlag(c.profile.nationality)}<span>${esc(team?.name || '')}${isPrincipal(c) ? ' · lead driver' : ''}</span>${isPrincipal(c) ? `<span>Team principal ${esc(c.profile.first)} ${esc(c.profile.last)}</span>` : ''}${mate ? `<span>Teammate ${esc(dName(s, mate))}</span>` : ''}${(() => { const a = !isPrincipal(c) && archRivalOf(c, s); return a ? `<span>Archrival ${esc(dName(s, a))}</span>` : ''; })()}</div>
+        <div class="dh-chips">${chip('Championship', myRow && done ? `<span class="${gld}">P${myRow.pos}</span>` : '–')}${chip('Points', `<span class="${gld}">${fmtPts(me.pts)}</span>`)}${chip(myRow?.pos === 1 ? 'Lead' : 'To the lead', lead)}${predicted ? chip(nr ? 'Predicted' : 'Finish', predicted, 'data-act="nav" data-view="forecast" title="From the title forecast, on current form" style="cursor:pointer"') : ''}</div>
+      </section>
+      ${dashRace(c, s, nr, total)}
     </div>
 
-    <!-- the two championships side by side, then the rest in rows that fill the width -->
-    <div class="dash-row two">
-        <div class="panel">
-          <div class="panel-h"><h2>Drivers' standings</h2><button class="btn sm ghost" data-act="nav" data-view="standings">All</button></div>
-          <div class="panel-b">${standingsBars(c, s, top, false, prevD)}</div>
-        </div>
-        <div class="panel">
-          <div class="panel-h"><h2>Constructors' standings</h2><button class="btn sm ghost" data-act="nav" data-view="standings">All</button></div>
-          <div class="panel-b">${standingsBars(c, s, cs, true, null)}</div>
-        </div>
+    <div class="f1-redbar"></div>
+    <div class="dh-h"><h2 class="f1-h">${s.year} season</h2><span class="label">After ${done} of ${total} rounds</span></div>
+    <div class="dh-stats">${stat('Wins', me.wins)}${stat('Podiums', me.podiums)}${stat('Poles', me.poles)}${stat('Fastest laps', me.fls)}
+      ${stat('Avg finish', me.finPos.length ? 'P' + fmtAvg(avg(me.finPos)) : '–')}${stat('Avg qualifying', me.qPos.length ? 'P' + fmtAvg(avg(me.qPos)) : '–')}
+      ${stat('Places gained', `<span style="color:${gained > 0 ? 'var(--green)' : gained < 0 ? 'var(--red)' : 'inherit'}">${gained > 0 ? '+' + gained : gained}</span>`, 'Places gained from the grid to the flag, in races you finished')}${stat('DNFs', me.dnfs)}</div>
+
+    <div class="dh-two">
+      <div><div class="dh-h"><h2 class="f1-h3">Drivers’ standings</h2><button class="btn sm ghost" data-act="nav" data-view="standings">All</button></div>${standingsBars(c, s, top, false, prevD)}</div>
+      <div><div class="dh-h"><h2 class="f1-h3">Constructors’ standings</h2><button class="btn sm ghost" data-act="nav" data-view="standings">All</button></div>${standingsBars(c, s, cs, true, null)}</div>
     </div>
-    <div class="dash-row two">
-        ${goalsPanel(c, s)}
-        <div class="panel">
-          <div class="panel-h"><h2>Recent results</h2><button class="btn sm ghost" data-act="nav" data-view="calendar">Full calendar</button></div>
-          <div class="panel-b tight table-wrap"><table class="recent">
-            <thead><tr><th>Rnd</th><th>Grand Prix</th><th class="num">Quali</th><th class="num">Sprint</th><th class="num">Race</th><th class="num">Pts</th></tr></thead>
-            <tbody>${(() => {
-              const rows = activeRounds(s).map((r, i) => ({ r, i, br: me.byRound[r.id] })).filter(x => x.br && (x.br.r != null || x.br.q != null)).slice(-6).reverse();
-              if (!rows.length) return `<tr><td colspan="6"><div class="empty">No sessions logged yet.</div></td></tr>`;
-              return rows.map(({ r, i, br }) => {
-                const w = s.weekends[r.id];
-                const pts = ['R', 'SPR'].reduce((a, k) => { const sd = w.sessions[k]; if (!sd?.done) return a; const ix = sd.results.findIndex(x => x.d === PLAYER); return a + (ix >= 0 ? pointsFor(k, ix + 1, sd.results[ix].st, sd.results[ix].pts) : 0); }, 0);
-                return `<tr data-act="open-round" data-round="${r.id}" style="cursor:pointer"><td class="muted num">${i + 1}</td><td>${esc(r.name)}</td><td class="num">${br.q ? 'P' + br.q : '–'}</td><td class="num">${br.s != null ? (typeof br.s === 'number' ? 'P' + br.s : br.s) : '–'}</td><td class="num">${br.r != null ? (typeof br.r === 'number' ? `<b>P${br.r}</b>` : `<span class="tag dnf">${br.r}</span>`) : '–'}${br.fl ? ' <span class="fl-tag">FL</span>' : ''}</td><td class="num">${pts}</td></tr>`;
-              }).join('');
-            })()}</tbody></table></div>
-        </div>
-    </div>
-    <div class="dash-row">
-        <div class="panel">
-          <div class="panel-h"><h2>Teammate battle</h2><button class="btn sm ghost" data-act="nav" data-view="h2h">Details</button></div>
-          <div class="panel-b">${mateBars(s, mate, h)}</div>
-        </div>
-        ${rivalryPanel(c, s, { mineOnly: true })}
-        <div class="panel">
-          <div class="panel-h"><h2>Latest graphics</h2><button class="btn sm ghost" data-act="nav" data-view="stories">Stories</button></div>
-          ${(() => { const G = latestGraphics(c, s, 5); return G.length ? `<div class="panel-b dash-gfx">${G.map(gfxSlot).join('')}</div>` : '<div class="empty">The graphics made in Stories show up here as your season goes.</div>'; })()}
-        </div>
+
+    <div class="dh-card"><div class="dh-h"><h2 class="f1-h3">Recent results</h2><button class="btn sm ghost" data-act="nav" data-view="calendar">Full calendar</button></div>
+      ${played.length ? `<div class="dh-res">${played.slice(-7).reverse().map(({ r, i, br }) => `<button class="dh-rc" data-act="open-round" data-round="${r.id}">${flagHtml(roundFlagCode(r), 20) ? `<span class="f1-flag">${flagHtml(roundFlagCode(r), 20)}</span>` : ''}<span class="dh-g">R${i + 1} · ${esc(r.name)}</span>${pos(br.r)}<span class="dh-q">${br.q ? `Q P${br.q}` : 'Q –'}${br.s != null ? ` · S ${typeof br.s === 'number' ? 'P' + br.s : esc(br.s)}` : ''}${br.fl ? ' · <span class="fl">FL</span>' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No sessions logged yet.</div>'}</div>
+
+    <div class="dh-two">
+      <div><div class="dh-h"><h2 class="f1-h3">Teammate battle</h2><button class="btn sm ghost" data-act="nav" data-view="h2h">Details</button></div>${mate ? mateGfx(c, s, mate) : '<div class="empty">No teammate this season.</div>'}</div>
+      <div><div class="dh-h"><h2 class="f1-h3">${s.year} goals</h2><button class="btn sm ghost" data-act="edit-goals">Edit goals</button></div>${goalsGfx(c, s)}</div>
     </div>
   </div>`;
 }
-/** The teammate battle as Head to Head draws it: bars meeting in the middle, no pictures. */
-function mateBars(s, mate, h) {
-  const ca = teamColor(s, PLAYER); const cb = ca === teamColor(s, mate) ? '#8B97AF' : teamColor(s, mate);
-  const row = (label, va, vb) => { const t = va + vb; const pa = t ? va / t * 100 : 50; return `<div class="h2h-row"><span class="v ${va > vb ? 'win' : va < vb ? 'lose' : ''}">${va}</span><div class="h2h-bar l"><i style="--c:${ca};width:${pa}%"></i></div><span class="k">${label}</span><div class="h2h-bar"><i style="--c:${cb};width:${100 - pa}%"></i></div><span class="v r ${vb > va ? 'win' : vb < va ? 'lose' : ''}">${vb}</span></div>`; };
-  return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="color:${ca}">You</b><b style="color:${cb}">${esc(lastName(dName(s, mate)))}</b></div>${row('Qualifying', h.q[0], h.q[1])}${row('Race', h.r[0], h.r[1])}${row('Points', h.pts[0], h.pts[1])}`;
+/** The race weekend under the dashboard's header: the next round with its track, sessions and your record there; or the season's end. */
+function dashRace(c, s, nr, total) {
+  if (!nr) return `<section class="dh-race"><div><div class="rn">Season complete</div><h2>All ${total} rounds logged</h2>
+    <div class="row" style="margin-top:16px"><button class="btn" data-act="open-review" data-idx="${s.index}">Season review</button>${s.index === c.seasons.length - 1 ? `<button class="btn primary" data-act="next-season">Start ${s.year + 1} season</button>` : ''}</div></div></section>`;
+  const tid = trackOf(nr); const T = D.TRACKS[tid]; const w = s.weekends[nr.id];
+  const sess = sessionsFor(s, nr);
+  // your record there (your career's seasons): your best and your last qualifying and race, and who won last time
+  const eds = trackEditions(c, tid);
+  let bq = null, br = null, last = null;
+  for (const e of eds.filter(x => x.career && x.played)) {
+    const o = seasonStatsCache(e.s)[PLAYER]?.byRound?.[e.r.id]; if (!o) continue;
+    if (!last) last = { year: e.year, q: o.q, r: o.r };
+    if (typeof o.q === 'number' && (!bq || o.q < bq.v)) bq = { v: o.q, year: e.year };
+    if (typeof o.r === 'number' && (!br || o.r < br.v)) br = { v: o.r, year: e.year };
+  }
+  const prev = eds.find(e => e.s !== s);
+  const winner = prev?.podium?.[0]; const wName = winner ? (prev.career ? dName(prev.s, winner) : refName(winner)) : null;
+  const res = (v) => v == null ? '–' : typeof v === 'number' ? 'P' + v : esc(v);
+  const record = last ? `<div class="dh-rec"><span></span><small>Best</small><small>${last.year}</small>
+      <small>Qualifying</small><b>${bq ? `P${bq.v}` : '–'}${bq && bq.year !== last.year ? ` <i>${bq.year}</i>` : ''}</b><b>${res(last.q)}</b>
+      <small>Race</small><b>${br ? `P${br.v}` : '–'}${br && br.year !== last.year ? ` <i>${br.year}</i>` : ''}</b><b>${res(last.r)}</b></div>`
+    : `<div class="dh-rec-none"><small>Your record here</small><b>First visit</b></div>`;
+  return `<section class="dh-race">
+    <div><div class="rn">Round ${activeRounds(s).indexOf(nr) + 1} of ${total} · Next up${nr.sprint ? ' · Sprint weekend' : ''}</div>
+      <h2 class="fit">${esc(gpTitle(nr) || nr.name)}</h2>
+      <div class="when">${T?.country ? `<span class="f1-flag">${countryFlag(T.country, 20)}</span>` : ''}${esc(nr.venue)} · ${weekendTxt(s, nr)}</div>
+      <div class="dh-sess">${sess.map(k => `<div class="${w?.sessions?.[k]?.done ? 'done' : ''}"><small>${SESSION_SHORT[k] || k}</small><b>${w?.sessions?.[k]?.done ? '✓' : '–'}</b></div>`).join('')}</div>
+      <button class="btn-pill" data-act="open-round" data-round="${nr.id}">Log weekend</button></div>
+    <div class="dh-trackside"><div class="dh-track">${trackMap(tid, 240)}</div>
+      <div class="dh-facts"><small class="dh-rec-h">Your record here</small>${record}${wName ? `<div class="dh-win"><small>Winner ${prev.year}</small><b>${esc(lastName(wName))}</b></div>` : ''}</div></div>
+  </section>`;
+}
+/** The teammate battle drawn like the Head to Head graphic (part of the page, not exported): both of you in your team's colours, the bars meeting in the middle. */
+function mateGfx(c, s, mate) {
+  const h = h2hCompare([s], PLAYER, mate);
+  const ca = teamColor(s, PLAYER), cb0 = teamColor(s, mate); const cb = ca === cb0 ? '#8B97AF' : cb0;
+  const avgOf = (v) => v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
+  const rows = [['Qualifying', h.q[0], h.q[1]], ['Races', h.r[0], h.r[1]], ['Points', h.pts[0], h.pts[1]], ['Wins', h.wins[0], h.wins[1]], ['Podiums', h.podiums[0], h.podiums[1]], ['Poles', h.poles[0], h.poles[1]], ['Avg finish', avgOf(h.finPos[0]), avgOf(h.finPos[1]), true]];
+  const pic = (id) => portrait(c, id, s, { x: 0.5, span: 0.45, top: 0.12, cls: 'gx-pt' });
+  return `<div class="gx" style="--ca:${ca};--cb:${cb}"><div class="gx-top" data-act="nav" data-view="h2h"><div class="half a">${pic(PLAYER)}</div><div class="half b">${pic(mate)}</div><span class="v">V</span><span class="nm a">${esc(lastName(dName(s, PLAYER)))}</span><span class="nm b">${esc(lastName(dName(s, mate)))}</span></div>
+    <div class="gx-scope">${s.year} season</div>
+    ${rows.map(([k, va, vb, low]) => { const na = va ?? 0, nb = vb ?? 0, t = na + nb || 1; const aB = va != null && vb != null && va !== vb && (low ? va < vb : va > vb), bB = va != null && vb != null && va !== vb && !aB;
+      const pa = va == null || vb == null ? 0.5 : low ? nb / t : na / t; const f = (v) => v == null ? '–' : low ? v.toFixed(1) : fmtPts(v);
+      return `<div class="hrow"><span class="v l ${bB ? 'dim' : ''}">${f(va)}</span><span class="tr l"><i style="width:${pa * 100}%"></i></span><span class="k">${k}</span><span class="tr r"><i style="width:${(1 - pa) * 100}%"></i></span><span class="v ${aB ? 'dim' : ''}">${f(vb)}</span></div>`; }).join('')}</div>`;
+}
+/**
+ * The season's goals drawn like the Head to Head graphic: blocky bars. A count (wins, podiums, poles) is a block each
+ * with a line at the target, and any past it in gold; points a bar with the same line; a championship place a scale of
+ * places; beating someone, the two of you side by side; your own goals a tick.
+ */
+function goalsGfx(c, s) {
+  if (!s.goals.length) return `<div class="gx"><div class="empty">No goals set for ${s.year}.<button class="btn sm" data-act="edit-goals">Set goals</button></div></div>`;
+  const done = roundsDone(s), total = activeRounds(s).length; const tc = teamColor(s, PLAYER);
+  const stats = seasonStatsCache(s); const cs = constructorStandings(s, stats); const myTeam = cs.find(x => x.team.id === s.playerTeamId);
+  const line = (pct, label) => `<span class="gl-line" style="left:${pct}%"><small>${label}</small></span>`;
+  const one = (g) => {
+    const e = evalGoal(g, s); const t = +g.target || 0; const title = esc(goalTitle(g, s));
+    const status = (txt, cls) => `<div class="gl-h"><b>${title}</b><span class="${cls}">${txt}</span></div>`;
+    const pace = (have) => done && done < total ? `On pace for ${Math.round(have / done * total)} by the end` : '';
+    switch (g.type) {
+      case 'wins': case 'podiums': case 'poles': case 'team_wins': case 'team_podiums': {
+        const have = e.value || 0; const unit = (D.GOAL_TYPES.find(x => x.id === g.type)?.label || '').toLowerCase();
+        const n = Math.max(t, have) + Math.max(2, Math.ceil(Math.max(t, have) * 0.2));
+        const bar = n <= 40 ? `<div class="gl-bar">${Array.from({ length: n }, (_, i) => `<div class="seg ${i < have ? (i < t ? 'in' : 'past') : ''}">${i < have && n <= 24 ? i + 1 : ''}</div>`).join('')}${line(t / n * 100, `Target ${t}`)}</div>`
+          : `<div class="gl-bar fill"><i style="width:${Math.min(have, t) / n * 100}%"></i>${have > t ? `<i class="past" style="width:${(have - t) / n * 100}%"></i>` : ''}${line(t / n * 100, `Target ${t}`)}</div>`;
+        return `<div>${status(have >= t ? `Done${have > t ? ` · ${have - t} more` : ''}` : `${t - have} to go`, have >= t ? 'done' : done ? 'behind' : '')}${bar}<div class="gl-foot"><span>${have} ${unit}</span><span>${have >= t ? '' : pace(have)}</span></div></div>`;
+      }
+      case 'points': case 'team_points': {
+        const have = e.value || 0; const max = Math.max(t, have) * 1.15 || 1;
+        return `<div>${status(have >= t ? `Done${have > t ? ` · ${fmtPts(have - t)} more` : ''}` : `${fmtPts(t - have)} to go`, have >= t ? 'done' : done ? 'behind' : '')}<div class="gl-bar fill"><i style="width:${Math.min(have, t) / max * 100}%"></i>${have > t ? `<i class="past" style="width:${(have - t) / max * 100}%"></i>` : ''}${line(t / max * 100, `Target ${t}`)}</div><div class="gl-foot"><span>${fmtPts(have)} points</span><span>${have >= t ? '' : pace(have)}</span></div></div>`;
+      }
+      case 'champ_pos': case 'constructor_pos': {
+        const p = e.value; const field = g.type === 'champ_pos' ? gridIds(s).length : s.teams.length;
+        const n = Math.min(field, Math.max(10, (p || 0) + 1, t + 2));
+        return `<div>${status(p == null ? 'Not started' : p <= t ? (p < t ? `P${p} · beyond the target` : `P${p} · on target`) : `P${p} · ${p - t} to go`, p != null && p <= t ? 'done' : done ? 'behind' : '')}
+          <div class="gl-places" style="grid-template-columns:repeat(${n}, 1fr)">${Array.from({ length: n }, (_, i) => { const q = n - i; return `<div class="${q === p ? 'me' : q <= t ? 'ok' : ''}">P${q}</div>`; }).join('')}${line((n - t) / n * 100, `Target P${t}`)}</div>
+          <div class="gl-foot"><span>${esc(e.text)}</span><span></span></div></div>`;
+      }
+      case 'beat_teammate': case 'quali_h2h': case 'beat_team': {
+        const mate = teammateOf(s);
+        const pair = g.type === 'beat_team' ? (() => { const o = cs.find(x => x.team.id === g.team); return o && myTeam ? [[myTeam.team.name, myTeam.pts, myTeam.team.color], [o.team.name, o.pts, o.team.color]] : null; })()
+          : g.type === 'quali_h2h' ? (() => { const h = h2hCompare([s], PLAYER, mate); return [[lastName(dName(s, PLAYER)), h.q[0], tc], [lastName(dName(s, mate)), h.q[1], '#8B97AF']]; })()
+          : [[lastName(dName(s, PLAYER)), stats[PLAYER]?.pts || 0, tc], [lastName(dName(s, mate)), stats[mate]?.pts || 0, '#8B97AF']];
+        if (!pair) return `<div>${status('Not on the grid', '')}</div>`;
+        const max = Math.max(pair[0][1], pair[1][1]) * 1.1 || 1; const diff = pair[0][1] - pair[1][1];
+        return `<div>${status(diff > 0 ? `Ahead by ${fmtPts(diff)}` : diff < 0 ? `Behind by ${fmtPts(-diff)}` : 'Level', diff > 0 ? 'ok' : done ? 'behind' : '')}
+          ${pair.map(([nm, v, cl], k) => `<div class="gl-pair ${k ? 'b' : ''}"><span>${esc(nm)}</span><div><i style="width:${v / max * 100}%;background:${cl}"></i></div><b>${fmtPts(v)}</b></div>`).join('')}</div>`;
+      }
+      default: return `<div class="gl-custom">${status(g.done ? 'Done' : 'To do', g.done ? 'done' : '')}<label class="check"><input type="checkbox" data-ch="goal-done" data-id="${g.id}" ${g.done ? 'checked' : ''}> Achieved</label></div>`;
+    }
+  };
+  return `<div class="gx" style="--ca:${tc}"><div class="gx-goals">${s.goals.map(one).join('')}</div></div>`;
 }
 /** The newest graphics made in Stories, newest first. */
 function latestGraphics(c, s, n) {
