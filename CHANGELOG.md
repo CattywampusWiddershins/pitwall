@@ -2,6 +2,16 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.5.0
+
+- **Drivers and Teams in F1's look.** The Drivers page is now a grid of cards, four across, each in the team's colours with a dot texture. Each card has the first name over the surname, the team, the car number, a round flag and the driver's portrait. Top right is this season's place and points, or the figure you've sorted by. The Teams page is two across, with both drivers and their small portraits, the logo in a circle and the car side-on.
+- **A driver's page.** It opens with their first name over a big surname, "country | team | number", and their portrait in front of their number. Below, Statistics: the season (position, points, Grand Prix and sprint points, wins, podiums, poles, top 10s, fastest laps, DNFs) and a Career stats card, with "highest race finish ×n". The green "added" figures sit next to the career numbers. The tables below are as before.
+- **A team's page.** The car big at the top, the team's name across white stripes, its drivers and logo, then two driver cards. Statistics shows the season and a Team summary (entries, points, highest finish and grid position ×n, podiums, poles, titles).
+- **Each team's own car numbers.** F1 25 draws every number from 1 to 99 in each team's style, for the 2025 and the 2026 cars. Pitwall reads them from the game on your PC, cuts the number out once and keeps it in its folder (nothing from the game comes with Pitwall). They're on the driver pages and on the dashboard. Your own teams, My Team and a phone or tablet show the number in the display font.
+- **A font for first names.** Settings → Fonts has a First names slot. F1 has used a script for first names since 2025 (Northwell, by Set Sail Studios, sold separately). It's used on the driver pages and in the Driver of the Day and pole graphics. Without one, first names look as they did.
+- **Standings: the whole driver in the top three.** The podium cards showed only the top of a driver's head, like Verstappen's cap. They now show head to waist at any window size.
+- **The taskbar shows your logo.** In 7.4.4 the taskbar button could still show Electron's icon. It now shows your logo too.
+
 ## 7.4.4
 
 - **Race strategy: the plan that finishes highest, not the one quickest on paper.** Where passing is hard, an extra stop that's quicker on paper drops you behind cars you can't get past, so it plays out slower. Your plans are now ranked by where they're likely to finish. Each one is raced 300 times with the same overtaking model as Live Race, from the qualifying grid (before qualifying, a grid in order of everyone's quickest practice lap), with the other cars on the grid's quickest plan. At Monaco a one-stop now comes first, with where it's likely to finish and how much slower it is on paper. The plan you pick, Live Session's list and the engineer's race plan follow the same order. Where passing is easy, the quickest plan on paper usually still comes first.
