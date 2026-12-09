@@ -139,6 +139,8 @@ const SF_LINES = {
   contactBlameA: ['That was all {d}, completely misjudged it', '{d} needs a penalty for that', 'Lunge from {d}, again', '{d} was never getting that corner', 'The penalty is too light, {d} ruined {o}\'s race', 'Every other week {d} hits someone', 'What was {d} thinking going for that gap?', 'That is not racing, that is a crash', 'Penalty points for {d}, please', '{d} owes {o} an apology', 'Far too optimistic from {d}', 'Out of control under braking, that one is on {d}', 'Watch the onboard, {d} locked up and just kept going'],
   contactBlameB: ['{o} left no space, some of it is on {o}', 'Racing incident, nothing more', '{o} turned in too early', 'Both of them could have avoided it', 'The stewards got that one wrong', '{o} closed the door far too late', 'That is just hard racing, let them race', 'I have watched it twenty times and it is 50/50', 'Fifty-fifty, move on', '{o} knew {d} was there', 'Lap one, cold tyres, these things happen', 'Nobody really to blame there'],
   attack: ['{d}, you ruined {o}\'s race. Unfollowed.', 'How is {d} still allowed on the grid?', 'Never forgiving {d} for this', 'Stay away from {o} next time', '{d} is a danger out there', 'Apologise to {o}, {d}', 'This is why so many people dislike {d}', 'Unfollowing. {d} is done.', '{d} fans defending this need to watch it again', 'Reported to the stewards myself', 'Who taught {d} to race like that?', '{o} deserved so much better than that', 'Dirty driving from {d}, no excuses', 'What goes around comes around, {d}', 'Disgraceful from {d}', '{d} should be sitting out a race for that', 'Every {o} fan will remember this', 'Not a single word of apology from {d}', 'Going to be booing {d} at the next race', 'You owe {o} points, {d}'],
+  // your rival's fans answering your post about the rivalry
+  rivalFan: ['Talk is cheap, {d}', '{o} will do the talking on track', 'Bold words from {d}. Let’s see Sunday.', '{o} is living in your head, {d}', 'Nobody is worried about {d}', 'Keep {o}’s name out of your mouth', 'Says the one who finished behind {o} last time', 'Posting is easy, beating {o} is harder', 'This will age badly', '{o} does not even need to reply', 'Imagine thinking you are in {o}’s league', 'Screenshotting this for when {o} wins', 'Somebody is rattled', 'Cute. {o} is coming for you.', 'Less posting, more driving, {d}'],
   rivalry: ['This rivalry is the best thing about the season', 'Behind {d} all the way', 'Firmly on {o}\'s side here', 'I want these two side by side every race', 'The tension in the paddock must be something', 'Get the popcorn ready', 'It is going to end in tears, mark my words', '{d} against {o} is the fight we need', 'Neither of them will back down, this is great', 'Somebody is going to end up in the gravel', 'Old school rivalry, I love it'],
   interviewFor: ['Love how honest {d} is', 'Media trained, but still genuine. {d} is great', '{d} always says the right thing', 'Proper answer from {d}', '{d} keeping it humble, respect', 'This is why {d} has my support', 'So much confidence in that answer', 'Straight talking, more of this please', 'You can hear how much it means to {d}', 'Measured answer, smart'],
   interviewAgainst: ['That answer said absolutely nothing', 'The PR department wrote that one', 'Translation: we are slow', 'Less talking, more driving', 'Deflecting again', 'Sure, if you say so', 'Nobody believes that', 'Classic non-answer', 'Same lines every week'],
@@ -217,8 +219,34 @@ function socPosts(c, s) {
   // fans' own takes, a few a weekend
   for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);
   // yours
-  for (const m of socMe(c).posts.filter(m => m.si === s.index)) out.push({ id: 'me:' + m.id, seq: m.seq, i: m.ri, r: rounds[m.ri] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: 1 });
+  for (const m of socMe(c).posts.filter(m => m.si === s.index)) {
+    // a post about one of your moments carries its graphics and video; about a rivalry, just the words
+    const about = m.about?.story ? stories.find(x => x.id === m.about.story) : null;
+    out.push({ id: 'me:' + m.id, seq: m.seq, i: m.ri, r: rounds[m.ri] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: about ? 1.6 : m.about?.rival ? 1.4 : 1, about, rival: m.about?.rival || null, video: about ? socVideoFor(c, s, about) : null });
+  }
   return out.sort((a, b) => b.seq - a.seq || (b.weight - a.weight));
+}
+/**
+ * What you can post about: your moments this season, newest first (a pole, a win, a podium, a sprint, Driver of the
+ * Day, a title, a record or milestone), and your rivals (the ones you started, and your archrival).
+ * [{ v, label, group }]: v is 'st:<story id>' or 'rv:<driver id>'.
+ */
+function socAboutOptions(c, s) {
+  const out = []; const L = (id) => lastName(dName(s, id));
+  for (const x of socStories(c, s).slice().sort((a, b) => b.seq - a.seq)) {
+    const where = x.r ? ` · ${x.r.name}` : '';
+    if (x.kind === 'quali' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `${/sprint/i.test(x.kicker || '') ? 'Sprint pole' : 'Pole position'}${where}`, group: 'Your season' });
+    else if (x.kind === 'race' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `Win${where}`, group: 'Your season' });
+    else if (x.kind === 'race' && x.results?.some(r => r.d === PLAYER && r.pos <= 3)) out.push({ v: 'st:' + x.id, label: `Podium, P${x.results.find(r => r.d === PLAYER).pos}${where}`, group: 'Your season' });
+    else if (x.kind === 'sprint' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `Sprint win${where}`, group: 'Your season' });
+    else if (x.kind === 'dotd' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `Driver of the Day${where}`, group: 'Your season' });
+    else if (x.kind === 'title' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: /-retro$/.test(x.id) ? `World champion ${s.year}` : `${x.kicker}${where}`, group: 'Your season' }); // (title stories are also the lead changing hands)
+    else if ((x.kind === 'record' || x.kind === 'milestone') && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `${x.kicker}${where}`, group: 'Your season' });
+  }
+  const rivals = new Set((c.rivalries || []).filter(fd => fd.seasonIdx === s.index && (fd.a === PLAYER || fd.b === PLAYER)).map(fd => fd.a === PLAYER ? fd.b : fd.a));
+  try { const a = archRivalOf(c, s); if (a) rivals.add(a); } catch { /* none yet */ }
+  for (const id of rivals) if (s.drivers[id]) out.push({ v: 'rv:' + id, label: `Your rivalry with ${L(id)}`, group: 'Rivalries' });
+  return out.slice(0, 14);
 }
 function socTop3(s, i) { const ds = driverStandings(s, seasonStats(s, i + 1)).slice(0, 3); return ds.map(x => `${x.pos}. ${lastName(dName(s, x.id))} ${fmtPts(x.pts)}`).join(' · ') + '.'; }
 function socDriverWin(rnd, s, w, r) {
@@ -281,21 +309,25 @@ function socReplies(c, s, p, n = 4) {
   if (x?.kind === 'quali' && x.r) { const sd = s.weekends[x.r.id]?.sessions?.[/sprint/i.test(x.kicker || '') ? 'SQ' : 'Q']; for (const [k, row] of (sd?.results || []).slice(1, 3).entries()) if (rnd() < 0.55) out.push({ acct: socAcct(c, s, 'driver', row.d), text: socPick(seeded('fr' + p.id + row.d), [`P${k + 2}, close one. Tomorrow is a long race.`, 'So close! Happy with the car though.', 'A few hundredths... we go again tomorrow 🤏', 'Good starting spot, let\'s make it count.', 'Front of the grid, that will do.', 'Solid session. Race pace looks good.']) }); }
   // practice: now and then a driver has a little joke about it
   if ((x?.kind === 'practice') && x.subject && rnd() < 0.15) { const d = gridIds(s).filter(id => id !== x.subject)[Math.floor(rnd() * (gridIds(s).length - 1))]; if (d) out.push({ acct: socAcct(c, s, 'driver', d), text: socPick(seeded('pj' + p.id), ['Fastest in practice means nothing, right? Right? 😅', 'We were just on a heavy fuel run. Definitely. 👀', 'Saving it all for Sunday 😉', 'Wait until we turn the engine up 😂', 'Practice champion, I see you 👏']) }); }
-  const clash = x?.kind === 'incident' && x.replay?.ds ? { a: x.replay.ds[0], b: x.replay.ds[1] } : x?.feud ? { a: x.feud.a, b: x.feud.b } : null;
+  // your post about a rivalry: your rival's fans come for you, the rest pick sides
+  const clash = x?.kind === 'incident' && x.replay?.ds ? { a: x.replay.ds[0], b: x.replay.ds[1] } : x?.feud ? { a: x.feud.a, b: x.feud.b } : p.rival ? { a: PLAYER, b: p.rival, rival: true } : null;
   const subj = x?.subject || p.mine && PLAYER || (p.own === 'win' || p.own === 'pole' ? p.acct.id : null);
+  // your post about one of your moments: fans react to that moment
+  const ab = p.about; const abKind = !ab ? null : ab.kind === 'quali' ? 'pole' : ab.kind === 'race' ? (ab.subject === PLAYER ? 'winFor' : 'youPost') : ab.kind === 'sprint' ? 'winFor' : ab.kind === 'dotd' ? 'dotd' : ab.kind === 'title' ? 'title' : ab.kind === 'record' || ab.kind === 'milestone' ? 'record' : null;
   for (let k = 0; out.length < n + (clash ? 2 : 0); k++) {
     if (k > n + 8) break;
     if (clash) {
       const meIn = clash.a === PLAYER || clash.b === PLAYER; const other = clash.a === PLAYER ? clash.b : clash.a;
       if (meIn) { // their fans come for you: up to 2 in 3 replies for the most popular drivers
         const share = Math.min(0.75, 0.2 + socStar(c, other) / 160);
-        if (rnd() < share) { add(fanOf(k, other), 'attack', { d: L(PLAYER), o: L(other) }, 'mad'); continue; }
+        if (rnd() < share) { add(fanOf(k, other), clash.rival ? 'rivalFan' : 'attack', { d: L(PLAYER), o: L(other) }, 'mad'); continue; }
       }
+      if (clash.rival) { const mine = rnd() < 0.5; add(fanOf(k, mine ? PLAYER : clash.b), mine ? 'youPost' : 'rivalry', { d: L(PLAYER), o: L(clash.b) }, mine ? 'joy' : 'fun'); continue; }
       const blameA = rnd() < 0.6; add(fanOf(k, blameA ? clash.b : clash.a), blameA ? 'contactBlameA' : 'contactBlameB', { d: L(clash.a), o: L(clash.b) }, blameA ? 'mad' : 'fun'); continue;
     }
     const d = subj && s.drivers[subj] ? subj : gridIds(s)[Math.floor(rnd() * gridIds(s).length)]; const o = gridIds(s)[Math.floor(rnd() * gridIds(s).length)];
     const vars = { d: L(d), o: L(o), t: teamOf(s, d)?.name, gp: p.r?.name };
-    const kind = !x ? (p.mine ? 'youPost' : p.own === 'pole' ? 'pole' : p.own === 'win' ? 'winFor' : p.own === 'team' ? (rnd() < 0.75 ? 'winFor' : 'winAgainst') : p.kind === 'standings' ? 'standings' : 'general')
+    const kind = abKind && rnd() < 0.75 ? abKind : !x ? (p.mine ? 'youPost' : p.own === 'pole' ? 'pole' : p.own === 'win' ? 'winFor' : p.own === 'team' ? (rnd() < 0.75 ? 'winFor' : 'winAgainst') : p.kind === 'standings' ? 'standings' : 'general')
       : x.kind === 'race' ? (rnd() < 0.62 ? 'winFor' : 'winAgainst') : x.kind === 'quali' ? (rnd() < 0.55 ? 'pole' : 'quali') : x.kind === 'sprint' ? (rnd() < 0.6 ? 'winFor' : 'winAgainst')
       : x.kind === 'practice' || x.kind === 'friday' ? 'practice' : x.kind === 'dotd' || x.kind === 'ratings' ? 'dotd' : x.kind === 'interview' || x.kind === 'pen' ? (rnd() < 0.6 ? 'interviewFor' : 'interviewAgainst')
       : x.kind === 'rumour' || x.kind === 'transfer' ? 'rumour' : x.kind === 'rivalry' ? 'rivalry' : x.kind === 'record' || x.kind === 'milestone' ? 'record' : x.kind === 'preview' ? 'preview' : x.kind === 'title' || x.kind === 'review' ? 'title' : 'general';
@@ -332,7 +364,9 @@ function renderStories() {
       </nav>
       <main class="sp-feed">
         ${prof ? socProfileHead(c, s, prof) : `<div class="sp-tabs"><span class="on">For you</span>${seasonPicker(c, s.index)}</div>
-        ${isHist(s) ? '' : `<div class="sp-compose">${socFace(c, s, PLAYER, 44)}<div><textarea class="no-caps" id="sp-new" rows="2" maxlength="280" placeholder="What's on your mind, ${esc(c.profile.first)}?"></textarea><div class="sp-compose-f"><small>${socNum(myF)} followers${myG ? ` · <span class="${myG > 0 ? 'up' : 'down'}">${myG > 0 ? '+' : '−'}${socNum(Math.abs(myG))} this round</span>` : ''}</small><button class="sp-btn" data-act="sp-post">Post</button></div></div></div>`}
+        ${isHist(s) ? '' : `<div class="sp-compose">${socFace(c, s, PLAYER, 44)}<div><textarea class="no-caps" id="sp-new" rows="2" maxlength="280" placeholder="What's on your mind, ${esc(c.profile.first)}?">${esc(ui.socDraft || '')}</textarea>${(() => { const O = socAboutOptions(c, s); const grp = (g) => O.filter(o => o.group === g).map(o => `<option value="${esc(o.v)}">${esc(o.label)}</option>`).join('');
+          return `<select class="sp-about" id="sp-about" data-ch="sp-about" title="Post about one of your moments (its graphics and video come with it) or a rivalry"><option value="">About… nothing in particular</option>${grp('Your season') ? `<optgroup label="Your season">${grp('Your season')}</optgroup>` : ''}<optgroup label="Rivalries">${grp('Rivalries')}<option value="rv-new">Start a new rivalry…</option></optgroup></select>`; })()}
+          <div class="sp-compose-f"><small>${socNum(myF)} followers${myG ? ` · <span class="${myG > 0 ? 'up' : 'down'}">${myG > 0 ? '+' : '−'}${socNum(Math.abs(myG))} this round</span>` : ''}</small><button class="sp-btn" data-act="sp-post">Post</button></div></div></div>`}
         <div class="sp-chips">${FIL.map(([id, l]) => `<button data-act="sp-filter" data-v="${id}" class="${fil[0] === id ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="sp-chips rounds">${[['all', 'Every race'], ...rounds.map((r, i) => i <= Math.max(0, roundsDone(s)) ? [String(i), `R${i + 1} ${r.name}`] : null).filter(Boolean)].map(([v, l]) => `<button data-act="story-round" data-v="${v}" class="${String(rf) === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`}
         ${shown.length ? shown.map(p => socPostHtml(c, s, p)).join('') : `<div class="empty">Nothing here yet. Log a session and the paddock starts posting.</div>`}
@@ -354,7 +388,7 @@ function socTrending(c, s, posts) {
   if (r) out.push({ cat: 'Racing · Trending', tag: socTag(r), n: 20000 + rnd() * 60000 });
   const st = seasonStats(s); const W = r && gridIds(s).find(id => st[id]?.byRound[r.id]?.r === 1);
   if (W) out.push({ cat: `Trending with ${lastName(dName(s, W))}`, tag: lastName(dName(s, W)), n: 8000 + rnd() * 30000 });
-  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: 'Contact · Trending', tag: `${lastName(dName(s, k.a))} ${lastName(dName(s, k.b))}`, n: 5000 + rnd() * 20000 });
+  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: k.feud ? 'Rivalry · Trending' : 'Contact · Trending', tag: `${lastName(dName(s, k.a))} ${lastName(dName(s, k.b))}`, n: 5000 + rnd() * 20000 });
   const ds = driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(dName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
   return out.slice(0, 4);
 }
@@ -379,13 +413,14 @@ function socProfileHead(c, s, key) {
 function socPostHtml(c, s, p) {
   const st = socStats(p); const me = socMe(c); const liked = !!me.likes[p.id]; const x = p.story;
   const when = p.r ? `R${p.i + 1} · ${esc(p.r.name)}` : p.i < 0 ? 'Pre-season' : '';
-  const G = x ? storyGfx(s, x) : [];
+  const G = x ? storyGfx(s, x) : p.about ? storyGfx(s, p.about) : [];
   const open = ui.socOpen?.[p.id]; const reps = socReplies(c, s, p, open ? 12 : 3); const mine = (me.comments[p.id] || []);
   const key = socAcctKey(p.acct);
   return `<article class="sp-post">
     <div class="sp-post-av" data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${p.acct.av(46)}</div>
     <div class="sp-post-b">
       <div class="sp-who"><b data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${esc(p.acct.name)}</b>${socTick(p.acct.tick)}<span>@${esc(p.acct.handle)}</span>${when ? `<span>· ${when}</span>` : ''}${p.mine ? `<button class="sp-x" data-act="sp-del" data-id="${esc(p.mine.id)}" title="Delete your post">✕</button>` : ''}</div>
+      ${p.about || p.rival ? `<div class="sp-about-tag">${p.rival ? `⚔️ About your rivalry with ${esc(lastName(dName(s, p.rival)))}` : `${SOC_EMO[p.about.kind] || '📌'} ${esc(p.about.kicker || '')}${p.about.r ? ' · ' + esc(p.about.r.name) : ''}`}</div>` : ''}
       <p class="sp-txt ${p.fan || p.mine || p.acct.kind === 'driver' ? 'no-caps' : ''}">${socLinkify(esc(p.text))}</p>
       ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
       ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
@@ -555,7 +590,8 @@ const SOC_ACTIONS = {
     const t = document.getElementById('sp-new')?.value.trim(); if (!t) return; const c = career(); const s = curSeason();
     // it goes on top of the feed as it is now, with the round it's in
     const top = socPosts(c, s)[0]; const ri = top ? top.i : -1; const seq = (top ? top.seq : -1) + 0.001;
-    const m = socMe(c); m.posts.push({ id: Date.now().toString(36), text: t, si: s.index, ri, seq }); store.save(); render();
+    const ab = document.getElementById('sp-about')?.value || ''; const about = ab.startsWith('st:') ? { story: ab.slice(3) } : ab.startsWith('rv:') ? { rival: ab.slice(3) } : null;
+    const m = socMe(c); m.posts.push({ id: Date.now().toString(36), text: t, si: s.index, ri, seq, ...(about ? { about } : {}) }); ui.socDraft = ''; store.save(); render();
   },
   'sp-del'(el) { const m = socMe(career()); m.posts = m.posts.filter(x => x.id !== el.dataset.id); store.save(); render(); },
   'sp-classic'() { ui.storiesClassic = true; render(); },
@@ -566,6 +602,8 @@ const SOC_ACTIONS = {
   'sp-reset'() { state.social = {}; store.save(); render(); },
 };
 const SOC_CHANGES = {
+  // a new rivalry from the post box: your words wait while you start it
+  'sp-about'(el) { if (el.value !== 'rv-new') return; ui.socDraft = document.getElementById('sp-new')?.value || ''; el.value = ''; rivalryModal(); },
   'sp-bio'(el) { socMe(career()).bio = el.value.slice(0, 160); store.save(); },
   'sp-handle'(el) { const h = el.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24); if (h) { socMe(career()).handle = h; store.save(); render(); } },
   'sp-cfg'(el) { (state.social ||= {})[el.dataset.k] = el.value; store.save(); render(); },
