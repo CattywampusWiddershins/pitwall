@@ -63,7 +63,7 @@ function applyFonts() {
   const fallback = (k) => F[k]?.local ? `"${q(F[k].family || F[k].local)}", ` : '';
   const disp = F.display || F.displayBold; const bodyF = F.body;
   el.textContent = [face('PW Display', 'display', '100 599'), face('PW Display', 'displayBold', '600 900'), face('PW Body', 'body', '100 900'), face('PW First', 'first', '100 900'),
-    `:root { ${disp ? `--font-display: "PW Display", ${fallback('display') || fallback('displayBold')}"Bahnschrift", "Barlow Condensed", sans-serif;` : ''} ${bodyF ? `--font-body: "PW Body", ${fallback('body')}"Segoe UI", system-ui, sans-serif;` : ''} ${F.first ? `--font-first: "PW First", ${fallback('first')}var(--font-display);` : ''} }`].join('\n');
+    `:root { ${disp ? `--font-display: "PW Display", ${fallback('display') || fallback('displayBold')}"Bahnschrift", "Barlow Condensed", sans-serif;` : ''} ${bodyF ? `--font-body: "PW Body", ${fallback('body')}"Segoe UI", system-ui, sans-serif;` : ''} ${F.first ? `--font-first: "PW First", ${fallback('first')}var(--font-display); --first-scale: 1.55;` : ''} }`].join('\n');
 }
 function fontsPanel() {
   const F = state.fonts || {};

@@ -21,6 +21,7 @@
   --bronze: #CD8A5A;
   --font-display: "Bahnschrift", "DIN Alternate", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
   --font-first: var(--font-display); /* first names: your own font (Settings → Fonts), else the display face */
+  --first-scale: 1; /* a script font for first names is drawn larger (its letters are small for their size) */
   --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
   --r: 6px;
@@ -1743,7 +1744,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .f1-dcard.me { box-shadow: 0 0 0 2px var(--team); }
 .f1-dcard .f1-pt { top: 0; bottom: 0; right: 0; width: 62%; z-index: 0; }
 .f1-dcard > :not(.f1-pt):not(.f1-face) { position: relative; z-index: 1; }
-.f1-fn { font-family: var(--font-first); font-size: 21px; font-weight: 300; line-height: 1.1; }
+.f1-fn { font-family: var(--font-first); font-size: calc(22px * var(--first-scale)); font-weight: 300; line-height: 1.1; }
 .f1-ln { font-family: var(--font-display); font-size: 21px; font-weight: 800; line-height: 1.05; }
 .f1-tm { font-size: 12.5px; font-weight: 600; margin-top: 4px; opacity: .95; }
 .f1-dcard .carnum { margin-top: 12px; }
@@ -1756,7 +1757,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .f1-dhero .l { display: grid; align-content: center; justify-items: center; text-align: center; padding: 40px 24px; position: relative; }
 .f1-dhero .l::before, .f1-dhero .l::after { content: ""; position: absolute; right: 18%; width: 34px; height: 26%; background: linear-gradient(90deg, #fff 0 30%, transparent 30% 55%, #fff 55% 100%); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 85%); opacity: .95; }
 .f1-dhero .l::before { top: 0; } .f1-dhero .l::after { bottom: 0; transform: scaleY(-1); }
-.f1-sig { font-family: var(--font-first); font-size: 44px; line-height: 1; margin-bottom: -6px; transform: rotate(-5deg); position: relative; z-index: 1; }
+.f1-sig { font-family: var(--font-first); font-size: calc(52px * var(--first-scale)); line-height: 1; margin-bottom: -4px; transform: rotate(-5deg); position: relative; z-index: 1; }
 .f1-big { font-family: var(--font-display); font-size: 68px; font-weight: 900; text-transform: uppercase; line-height: 1; margin: 0; max-width: 100%; white-space: nowrap; overflow: hidden; color: inherit; }
 .f1-meta { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; margin-top: 14px; font-weight: 600; font-size: 15px; }
 .f1-meta > * { display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-left: 1px solid color-mix(in srgb, currentColor 50%, transparent); }
@@ -1842,20 +1843,20 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .dh-top::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; /* the dots run through both */
   background: radial-gradient(circle, rgba(255,255,255,.2) 0 1px, transparent 1.5px) 0 0 / 6px 6px;
   -webkit-mask-image: linear-gradient(100deg, transparent 25%, #000 80%); mask-image: linear-gradient(100deg, transparent 25%, #000 80%); }
-.dh-hero { position: relative; height: 400px; color: #fff; background: linear-gradient(180deg, var(--c) 0 66%, color-mix(in srgb, var(--c) 55%, #000) 66% 100%); }
+.dh-hero { --line: 58%; position: relative; height: 480px; color: #fff; background: linear-gradient(180deg, var(--c) 0 var(--line), color-mix(in srgb, var(--c) 55%, #000) var(--line) 100%); }
 .dh-hero > * { position: absolute; z-index: 2; }
 .dh-hero .carnum.dh-num { left: 3%; top: 8%; height: 84px; max-width: 18%; margin: 0; }
 .dh-hero .carnum.txt.dh-num { height: auto; font-size: 84px; font-weight: 900; line-height: .9; }
-.dh-car { left: 14%; top: -4%; width: 46%; max-width: 760px; filter: drop-shadow(0 16px 16px rgba(0,0,0,.35)); }
-.dh-hero .pt.dh-pt { right: 0; top: 0; height: 64%; width: 36%; } /* cut off at the top of the white stripes */
-.dh-band { left: 0; right: 0; top: 64%; display: flex; align-items: center; gap: 18px; z-index: 3; }
+.dh-car { left: max(24%, 330px); top: -3%; height: 76%; width: auto; max-width: min(44%, calc(68% - max(24%, 330px))); object-fit: contain; object-position: left center; filter: drop-shadow(0 16px 16px rgba(0,0,0,.35)); }
+.dh-hero .pt.dh-pt { right: 0; top: 0; height: var(--line); width: 36%; z-index: 2; } /* down to where the shade changes */
+.dh-band { left: 0; right: 0; top: calc(var(--line) + 92px); height: 40px; display: flex; align-items: center; gap: 18px; z-index: 3; }
 .dh-band i { height: 40px; background: linear-gradient(180deg, #fff 0 40%, transparent 40% 60%, #fff 60%); }
 .dh-band i:first-child { width: 28px; flex: none; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
 .dh-band i:last-child { flex: 1; min-width: 40px; clip-path: polygon(40px 0, 100% 0, 100% 100%, 0 100%); }
-.dh-band .nm { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.dh-band .sig { font-family: var(--font-first); font-size: 38px; white-space: nowrap; }
+.dh-band .nm { position: relative; min-width: 0; }
+.dh-band .sig { position: absolute; left: 50%; bottom: calc(50% + 26px); font-family: var(--font-first); font-size: calc(54px * var(--first-scale)); line-height: 1; white-space: nowrap; transform: translateX(-50%) rotate(-4deg); transform-origin: center bottom; } /* above the surname, as on the driver page */
 .dh-band h1 { font-family: var(--font-display); font-weight: 900; font-size: 68px; text-transform: uppercase; margin: 0; line-height: 1; color: #fff; white-space: nowrap; }
-.dh-sub { left: 48px; bottom: 22px; display: flex; align-items: center; flex-wrap: wrap; font-weight: 600; opacity: .92; z-index: 3; max-width: 55%; }
+.dh-sub { left: 48px; bottom: 18px; display: flex; align-items: center; flex-wrap: wrap; font-weight: 600; opacity: .92; z-index: 3; max-width: 55%; }
 .dh-sub > span:not(.f1-flag) { padding: 0 10px; border-left: 1px solid rgba(255,255,255,.5); } .dh-sub > .f1-flag + span { border-left: 0; }
 .dh-sub .f1-flag { margin-right: 4px; } .dh-sub .f1-flag .flag { width: 18px !important; height: 18px !important; }
 .dh-chips { right: 24px; bottom: 18px; display: flex; gap: 8px; z-index: 3; }
@@ -1928,7 +1929,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .gl-pair b { text-align: right; font-size: 18px; } .gl-pair.b span, .gl-pair.b b { color: #B8C0D0; }
 .gl-custom .check { color: #C9CFDC; }
 @media (max-width: 1100px) { .dh-two { grid-template-columns: 1fr; } .dh-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 16px; } .dh-race { grid-template-columns: 1fr; } .dh-res { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .dh-hero { height: 340px; } .dh-race { padding: 18px; } .dh-race h2 { white-space: normal; } .dh-sess { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); } .dh-band { gap: 10px; } .dh-band .nm { gap: 8px; } .dh-car { width: 62%; left: 2%; top: 18%; } .dh-hero .pt.dh-pt { width: 44%; } .dh-band h1 { font-size: 32px; } .dh-band .sig { font-size: 22px; } .dh-chips { display: none; } .dh-sub { max-width: 90%; left: 24px; } .dh-race h2 { font-size: 34px; } .dh-trackside { grid-template-columns: 1fr; } .hrow { grid-template-columns: 40px 1fr 74px 1fr 40px; padding: 6px 12px; } .dh-res { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .dh-hero { height: 380px; } .dh-band { top: calc(var(--line) + 48px); } .dh-race { padding: 18px; } .dh-race h2 { white-space: normal; } .dh-sess { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); } .dh-band { gap: 10px; } .dh-band .nm { gap: 8px; } .dh-car { height: 46%; max-width: 54%; left: 2%; top: 8%; } .dh-hero .pt.dh-pt { width: 44%; } .dh-band h1 { font-size: 34px; } .dh-band .sig { font-size: calc(30px * var(--first-scale)); bottom: calc(50% + 16px); } .dh-chips { display: none; } .dh-sub { max-width: 90%; left: 24px; } .dh-race h2 { font-size: 34px; } .dh-trackside { grid-template-columns: 1fr; } .hrow { grid-template-columns: 40px 1fr 74px 1fr 40px; padding: 6px 12px; } .dh-res { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .dh-rec { display: grid; grid-template-columns: auto 1fr 1fr; gap: 4px 10px; align-items: baseline; margin-top: 4px; }
 .dh-rec b { font-size: 19px; font-weight: 800; white-space: nowrap; } .dh-rec b i { font-style: normal; font-size: 11px; color: #A9AFC0; font-weight: 600; }
 .dh-rec small:nth-child(-n+3) { padding-bottom: 2px; } .dh-facts .dh-rec-h { margin-bottom: -6px; }
