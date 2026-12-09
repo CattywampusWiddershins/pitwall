@@ -72,6 +72,27 @@ function fontsPanel() {
     <div class="row" style="gap:8px">${sysFonts ? `<span class="muted" style="font-size:12px">${plural(sysFonts.length, 'installed font')} listed: start typing a name to pick one</span>` : `<button class="btn sm ghost" data-act="font-list">List my installed fonts</button><span class="muted" style="font-size:12px">or type a font’s name</span>`}</div>
     <p class="muted" style="font-size:12px;margin:0">F1’s fonts belong to Formula 1, so they can’t come with Pitwall: if you have them, upload the files here (TTF, OTF or WOFF). For the F1 look, use Formula1 Display Regular for display, Formula1 Display Bold for bold, and Titillium Web (free) or Formula1 Display Regular for body text. Fonts are kept with your data, so a paired phone or tablet shows them too (an installed font is copied in when you pick it).</p></div></div>`;
 }
+/*
+  The app's icon: your logo (the one at the top left: yours if you uploaded one, else the F1 logo that comes with
+  Pitwall) on a dark rounded square, for the window and taskbar and the Pitwall shortcuts (desktop, Start menu, pinned
+  taskbar). Drawn here, saved by the main process as an icon file in your data folder; only when the logo changes. No
+  logo: the main process goes back to Pitwall's own icon.
+*/
+let _iconSig = null;
+function syncAppIcon() {
+  if (!window.api?.setAppIcon) return; const url = gfxLogoUrl() || ''; const sig = url.length + ':' + url.slice(-64);
+  if (sig === _iconSig) return; _iconSig = sig;
+  if (!url) { window.api.setAppIcon(null).catch(() => {}); return; }
+  const im = new Image();
+  im.onload = () => { try {
+    const S = 256, pad = 40, R = 56; const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+    g.fillStyle = '#15151E'; g.beginPath(); g.moveTo(R, 0); g.arcTo(S, 0, S, S, R); g.arcTo(S, S, 0, S, R); g.arcTo(0, S, 0, 0, R); g.arcTo(0, 0, S, 0, R); g.closePath(); g.fill();
+    const w = im.naturalWidth || im.width || S, h = im.naturalHeight || im.height || S; const k = Math.min((S - 2 * pad) / w, (S - 2 * pad) / h);
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k);
+    window.api.setAppIcon(cv.toDataURL('image/png')).catch(() => {});
+  } catch (e) { console.error(e); } };
+  im.onerror = () => { _iconSig = null; }; im.src = url;
+}
 function applyTheme() {
   applyFonts();
   const th = activeTheme();
@@ -81,6 +102,7 @@ function applyTheme() {
   st.setProperty('--team-2', th.accent2);
   st.setProperty('--team-2-ink', contrastInk(th.accent2));
   st.setProperty('--fv-logo', gfxLogoUrl() ? `url("${gfxLogoUrl()}")` : 'none');
+  syncAppIcon();
   const look = uiStyle(); document.documentElement.dataset.style = look;
   if (LOOK_PALETTES[look]) { THEME_VARS.forEach((v, i) => st.setProperty(v, LOOK_PALETTES[look][i])); return; }
   if (look === 'livery') { // a dark shade of the team's colour throughout

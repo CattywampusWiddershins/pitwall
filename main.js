@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, globalShortcut, screen, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const createCompanion = require('./companion');
@@ -83,6 +83,42 @@ let win = null;
 const uiFile = () => path.join(dataDir(), 'ui.json');
 const uiZoom = () => { const z = +readJson(uiFile(), {}).zoom; return z >= 0.8 && z <= 1.6 ? z : 1; };
 ipcMain.handle('ui:zoom', (_e, z) => { if (z != null) { const v = Math.min(1.6, Math.max(0.8, +z || 1)); writeJsonAtomic(uiFile(), { ...readJson(uiFile(), {}), zoom: v }); if (win && !win.isDestroyed()) win.webContents.setZoomFactor(v); } return uiZoom(); });
+/*
+  The app's icon from your logo (drawn by the window: 256 x 256 PNG, or null for Pitwall's own). The window's icon
+  (the taskbar while it runs) is set straight away. On Windows it's also saved as an icon file in the data folder
+  (app-icon-<hash>.ico, 256/48/32/16 PNG entries) and the Pitwall shortcuts that open this copy of Pitwall point at it: the
+  desktop, the Start menu and a pinned taskbar button. The installer's own icon is the .exe's, which can't change per
+  user. Shortcuts to anything else (running from source: electron.exe) are left alone.
+*/
+const APP_ICON_DEFAULT = path.join(__dirname, 'build', 'icon.png');
+function icoFrom(img) {
+  const sizes = [256, 48, 32, 16]; const pngs = sizes.map(s => img.resize({ width: s, height: s, quality: 'best' }).toPNG());
+  const head = Buffer.alloc(6 + 16 * sizes.length); head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
+  let off = head.length; sizes.forEach((s, i) => { const e = 6 + 16 * i; head[e] = s >= 256 ? 0 : s; head[e + 1] = s >= 256 ? 0 : s; head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6); head.writeUInt32LE(pngs[i].length, e + 8); head.writeUInt32LE(off, e + 12); off += pngs[i].length; });
+  return Buffer.concat([head, ...pngs]);
+}
+function appShortcuts() {
+  const ad = app.getPath('appData');
+  return [path.join(app.getPath('desktop'), 'Pitwall.lnk'), path.join(ad, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Pitwall.lnk'), path.join(ad, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', 'Pitwall.lnk')];
+}
+ipcMain.handle('app:icon', (_e, png) => {
+  try {
+    const img = png ? nativeImage.createFromDataURL(png) : nativeImage.createFromPath(APP_ICON_DEFAULT); if (img.isEmpty()) return { ok: false };
+    if (win && !win.isDestroyed()) win.setIcon(img);
+    if (process.platform !== 'win32') return { ok: true };
+    // (a new name for each picture: Windows keeps a shortcut's icon by its file's path, so a file changed in place could go on showing the old one)
+    const data = icoFrom(img); const ico = path.join(dataDir(), `app-icon-${require('crypto').createHash('sha1').update(data).digest('hex').slice(0, 10)}.ico`);
+    if (!fs.existsSync(ico)) fs.writeFileSync(ico, data);
+    let changed = 0;
+    for (const lnk of appShortcuts()) {
+      try { if (!fs.existsSync(lnk)) continue; const L = shell.readShortcutLink(lnk); if (path.resolve(L.target || '').toLowerCase() !== path.resolve(process.execPath).toLowerCase()) continue;
+        if (path.resolve(L.icon || '').toLowerCase() === ico.toLowerCase()) continue;
+        if (shell.writeShortcutLink(lnk, 'update', { icon: ico, iconIndex: 0 })) changed++; } catch { /* that one stays as it was */ }
+    }
+    for (const x of fs.readdirSync(dataDir())) if (/^app-icon-[0-9a-f]{10}\.ico$/.test(x) && path.join(dataDir(), x) !== ico) try { fs.unlinkSync(path.join(dataDir(), x)); } catch { }
+    return { ok: true, changed };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 const toWindow = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
 
 function createWindow() {
