@@ -449,7 +449,7 @@ function renderStories() {
           <div class="sp-compose-f"><small>${socNum(myF)} followers${myG ? ` · <span class="${myG > 0 ? 'up' : 'down'}">${myG > 0 ? '+' : '−'}${socNum(Math.abs(myG))} this round</span>` : ''}</small><button class="sp-btn" data-act="sp-post">Post</button></div></div></div>`}
         <div class="sp-chips">${FIL.map(([id, l]) => `<button data-act="sp-filter" data-v="${id}" class="${fil[0] === id ? 'on' : ''}">${l}</button>`).join('')}<button class="sp-fans ${noFans ? '' : 'on'}" data-act="sp-fans" title="Show or hide fans' own posts (their replies stay)">${noFans ? 'Fan posts: off' : 'Fan posts: on'}</button></div>
         <div class="sp-chips rounds">${[['all', 'Every race'], ...rounds.map((r, i) => i <= Math.max(0, roundsDone(s)) ? [String(i), `R${i + 1} ${r.name}`] : null).filter(Boolean)].map(([v, l]) => `<button data-act="story-round" data-v="${v}" class="${String(rf) === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`}
-        ${shown.length ? shown.map(p => socPostHtml(c, s, p)).join('') : `<div class="empty">Nothing here yet. Log a session and the paddock starts posting.</div>`}
+        ${shown.length ? `<div class="sp-list">${shown.map(p => socPostHtml(c, s, p)).join('')}</div>` : `<div class="empty">Nothing here yet. Log a session and the paddock starts posting.</div>`}
         ${list.length > shown.length ? `<button class="sp-more" data-act="sp-more">Show more posts</button>` : ''}
         <p class="sp-note">Posts by drivers, teams and fans are invented for your career and are not real statements.</p>
       </main>
@@ -457,6 +457,7 @@ function renderStories() {
         <div class="sp-box"><small>${nr ? `NEXT UP · ROUND ${rounds.indexOf(nr) + 1}` : 'SEASON COMPLETE'}</small><b class="big">${esc(nr ? gpTitle(nr) : `${s.year} is in the books`)}</b>${nr ? `<small>${esc(nr.venue)} · ${weekendTxt(s, nr)}</small>` : ''}</div>
         <div class="sp-box"><h3>Trending</h3>${trending.map(t => `<div class="sp-trend"><small>${esc(t.cat)}</small><b>${esc(t.tag)}</b><small>${socNum(t.n)} posts</small></div>`).join('')}</div>
         <div class="sp-box"><h3>Most followed</h3>${socTopFollowed(c, s)}</div>
+        <div class="sp-box sp-wide-only"><h3>Standings</h3>${driverStandings(s).slice(0, 6).map(x => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${x.id}">${socFace(c, s, x.id, 32)}<div><b>${x.pos}. ${esc(lastName(dName(s, x.id)))}</b><small>${fmtPts(x.pts)} pts</small></div></div>`).join('')}</div>
       </aside>
     </div>
   </div>`;
@@ -682,7 +683,11 @@ async function vidScene(spec) {
     } };
   }
   if (spec.type === 'standings') {
-    const upto = spec.ri + 1; const tm0 = titleMath(s, 'driver', upto); let ids = tm0.rows.filter(x => x.alive).slice(0, 6).map(x => x.id); if (ids.length < 2) ids = tm0.rows.slice(0, 2).map(x => x.id);
+    // who's on it: the drivers who can still win the title; the race that decides it, everyone who could win it going in;
+    // the races after it's settled, the top three
+    const upto = spec.ri + 1; const after = titleMath(s, 'driver', upto), before = titleMath(s, 'driver', spec.ri);
+    let ids = (!after.decided ? after.rows.filter(x => x.alive) : !before.decided ? before.rows.filter(x => x.alive) : after.rows.slice(0, 3)).slice(0, 6).map(x => x.id);
+    if (ids.length < 2) ids = after.rows.slice(0, 3).map(x => x.id);
     const series = ids.map(id => ({ id, col: teamOf(s, id)?.color || '#888', v: [0] })); for (let k = 1; k <= upto; k++) { const st = seasonStats(s, k); series.forEach(o => o.v.push(st[o.id]?.pts || 0)); }
     const same = {}; series.forEach(o => { same[o.col] = (same[o.col] || 0) + 1; o.dash = same[o.col] > 1; });
     for (const o of series) o.ph = await im(headOf(c, o.id, s));

@@ -1936,8 +1936,8 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .dh-win { margin-top: 4px; } .dh-rec-none b, .dh-win b { display: block; }
 
 /* ---- Stories as a social platform (7.7): your platform's colour (--sp) and font (--sp-font) */
-.sp { --sp: #FF2D55; font-family: var(--sp-font, var(--font-body)); max-width: 1240px; }
-.sp-app { display: grid; grid-template-columns: 220px minmax(0, 620px) 300px; gap: 24px; align-items: start; }
+.sp { --sp: #FF2D55; font-family: var(--sp-font, var(--font-body)); max-width: none; } /* uses the whole window */
+.sp-app { display: grid; grid-template-columns: 230px minmax(0, 1fr) clamp(300px, 22vw, 400px); gap: 24px; align-items: start; }
 .sp-rail { position: sticky; top: 8px; display: grid; gap: 2px; }
 .sp-brand { display: flex; align-items: center; gap: 10px; padding: 6px 10px 16px; }
 .sp-brand b { font-family: var(--sp-font, var(--font-display)); font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
@@ -1987,7 +1987,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .sp-play span { width: 64px; height: 64px; border-radius: 50%; background: var(--sp); display: grid; place-items: center; color: #fff; font-size: 24px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 .sp-vbadge { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.7); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 700; color: #fff; }
 .sp-vtools { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .sp-vtools small { color: var(--muted); }
-.sp-gfx { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; } .sp-gfx .gfx { flex: 0 0 auto; width: 150px; }
+.sp-gfx { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; } .sp-gfx .gfx { flex: 0 0 auto; width: clamp(150px, 30%, 240px); }
 .sp-read { margin-top: 8px; } .sp-read > summary { cursor: pointer; color: var(--sp); font-size: 14px; } .sp-read .article { padding: 12px 0 0; border: 0; background: none; }
 .sp-acts { display: flex; justify-content: space-between; max-width: 440px; margin-top: 10px; color: var(--muted); font-size: 13px; }
 .sp-acts button { all: unset; cursor: pointer; } .sp-acts button:hover { color: var(--sp); } .sp-acts .liked { color: var(--sp); }
@@ -2018,3 +2018,11 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .sp-about { margin: 4px 0 8px; max-width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; }
 .sp-about-tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12.5px; color: var(--sp); border: 1px solid color-mix(in srgb, var(--sp) 45%, transparent); border-radius: 999px; padding: 2px 10px; }
 .sp-chips .sp-fans { margin-left: auto; } .sp-chips .sp-fans.on { color: var(--fg); }
+/* a wide window: the feed runs in two columns of cards (newest at the top left, then across) */
+.sp-wide-only { display: none; }
+@media (min-width: 1500px) {
+  .sp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 14px; align-items: start; }
+  .sp-list .sp-post { border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel) 55%, transparent); }
+  .sp-wide-only { display: grid; }
+}
+@media (min-width: 2300px) { .sp-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

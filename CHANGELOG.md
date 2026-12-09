@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.7.1
+
+- **The title race graph shows the right drivers.** The race that decides the title shows everyone who could still win it going into that race, so a three-way final shows all three. In the races after the title is settled, the graph shows the top three.
+- **The social platform uses the whole window.** The feed now fills the width. On a wide screen it runs in two columns of cards (three on very wide screens), and the side column is wider, with the standings added.
+
 ## 7.7.0
 
 - **Stories is now a social platform.** Your career's news plays out as a feed on a social network of your own, called boxbox to start with. In Settings → Social platform you can give it a different name, upload a logo, and pick its colour and font. The old Stories page is still there as Classic view.
