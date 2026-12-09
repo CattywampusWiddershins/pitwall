@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.7.2
+
+- **Your posts go where they belong.** A post about one of your moments (a pole, a win, a podium, Driver of the Day, a record) now sits right after that moment in the feed, not at the top. You can post about an old race, and posts you've already made move to their moment too. A post about a rivalry, or about nothing in particular, stays where it was when you posted it.
+
 ## 7.7.1
 
 - **The title race graph shows the right drivers.** The race that decides the title shows everyone who could still win it going into that race, so a three-way final shows all three. In the races after the title is settled, the graph shows the top three.
