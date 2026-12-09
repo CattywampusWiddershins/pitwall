@@ -1859,7 +1859,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .dh-sub { left: 48px; bottom: 18px; display: flex; align-items: center; flex-wrap: wrap; font-weight: 600; opacity: .92; z-index: 3; max-width: 55%; }
 .dh-sub > span:not(.f1-flag) { padding: 0 10px; border-left: 1px solid rgba(255,255,255,.5); } .dh-sub > .f1-flag + span { border-left: 0; }
 .dh-sub .f1-flag { margin-right: 4px; } .dh-sub .f1-flag .flag { width: 18px !important; height: 18px !important; }
-.dh-chips { right: 24px; bottom: 18px; display: flex; gap: 8px; z-index: 3; }
+.dh-chips { right: 24px; top: calc(var(--line) + 16px); display: flex; gap: 8px; z-index: 3; }
 .dh-chip { background: rgba(0,0,0,.38); border-radius: 6px; padding: 7px 12px; font-family: var(--font-display); text-align: center; }
 .dh-chip small { display: block; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .78; } .dh-chip b { font-size: 22px; font-weight: 900; }
 .dh-race { position: relative; color: #fff; background: radial-gradient(120% 140% at 82% 40%, color-mix(in srgb, var(--c) 38%, #15151e), #0f0f17 70%); padding: 24px 30px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: center; }

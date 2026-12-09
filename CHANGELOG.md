@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.6.1
+
+- **The dashboard's header, tidied.** The car stays above the change in shade at any window width, and your portrait ends where the shade changes. Your name sits on the white stripes in the darker band, with your first name centred above your surname, and the chips for your place, points, lead and predicted finish sit above the stripes, so nothing overlaps.
+- **First names in the team's colour.** On the dashboard and the driver pages, your first name is in your team's colour with a dark shadow, overlapping the top of the surname a little.
+- **Bigger first names in your own font.** A script like Northwell has small letters for its size, so a first-name font from Settings → Fonts is now drawn about one and a half times larger, on the dashboard, driver pages and driver cards. Without one, first names look as before.
+
 ## 7.6.0
 
 - **A new dashboard.** It now looks like the driver and team pages.
