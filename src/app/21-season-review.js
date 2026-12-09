@@ -955,7 +955,8 @@ function storyHtml(c, s, x, lead = false) {
     ${x.rumour ? `<div class="row" style="gap:6px"><span class="muted" style="font-size:12px">Your rumour.${x.rumour.status === 'open' ? ' If it comes true, make it official in Transfers.' : ''}</span>${x.rumour.status === 'open' && trPick(c, x.rumour.driver) ? `<button class="btn sm" data-act="tr-rumour" data-id="${x.rumour.id}">Make it official</button>` : ''}<button class="btn sm ghost danger" data-act="rm-del" data-id="${x.rumour.id}">Delete</button></div>` : ''}
   </article>`;
 }
-function renderStories() {
+/** The stories as articles (before 7.7, and still there as Classic view). */
+function renderStoriesClassic() {
   const c = career(); const s = curSeason();
   const all = buildStories(c, s);
   const f = STORY_FILTERS.find(x => x[0] === ui.stories) || STORY_FILTERS[0];
@@ -970,7 +971,7 @@ function renderStories() {
   const known = allKnownDrivers(c, s);
   return `<div class="page">
     <div class="page-head"><div><h1>Stories</h1><div class="sub">The ${s.year} season as the paddock press tells it: race reports, the title fight, interviews and rumours. Articles update when you edit results.</div></div>
-      <div class="row">${seasonPicker(c, s.index)}${isHist(s) ? '' : '<button class="btn" data-act="rv-new">Start a rivalry</button><button class="btn primary" data-act="rm-new">Start a rumour</button>'}</div></div>
+      <div class="row"><button class="btn" data-act="sp-modern">Social view</button>${seasonPicker(c, s.index)}${isHist(s) ? '' : '<button class="btn" data-act="rv-new">Start a rivalry</button><button class="btn primary" data-act="rm-new">Start a rumour</button>'}</div></div>
     <div class="row"><div class="seg seg-wrap">${STORY_FILTERS.map(([id, l]) => `<button data-act="stories-filter" data-v="${id}" class="${f[0] === id ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="story-rounds">${[['all', 'Every race'], ...(used.has(-1) ? [['pre', 'Pre-season']] : []), ...rounds.map((r, i) => used.has(i) ? [String(i), `R${i + 1} ${r.name}`, r] : null).filter(Boolean), ...([...used].some(i => i >= rounds.length) ? [['post', 'Off-season']] : [])].map(([v, l, r]) => `<button data-act="story-round" data-v="${v}" class="${String(rf) === v ? 'on' : ''}">${r ? countryFlag(D.TRACKS[trackOf(r)]?.country, 11) + ' ' : ''}${esc(l)}</button>`).join('')}</div>
     <div class="grid-main">

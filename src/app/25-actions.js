@@ -847,6 +847,8 @@ Object.assign(actions, {
 
 // the race engineer's buttons and fields (13c-engineer.js)
 Object.assign(actions, ENG_ACTIONS); Object.assign(changes, ENG_CHANGES);
+// the social platform (21b-social.js)
+Object.assign(actions, SOC_ACTIONS); Object.assign(changes, SOC_CHANGES);
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');

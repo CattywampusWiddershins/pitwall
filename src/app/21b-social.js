@@ -1,0 +1,586 @@
+/* Pitwall — Stories as a social platform (7.7): the season's stories as posts, from F1's account (results, records,
+   previews) and the outlets (interviews, contact, rivalries, rumours), with drivers and teams posting their wins, fans
+   replying and posting their own takes, follower counts that rise and fall with how a driver races, your own posts,
+   replies and bio, and animated videos made from the results. Part of the renderer, split into files that load in
+   order (see index.html). */
+'use strict';
+
+/* ------------------------------------------------------------ the platform */
+/** Your platform: its name, logo, colour and font (Settings → Social platform). */
+const SOC_DEFAULT = { name: 'boxbox', logo: null, color: '#FF2D55', font: '' };
+const socCfg = () => ({ ...SOC_DEFAULT, ...(state.social || {}) });
+/** Your account on it, per career: bio, handle, your posts, replies and likes. */
+function socMe(c) {
+  const m = (c.social ||= {}); m.posts ||= []; m.comments ||= {}; m.likes ||= {};
+  if (!m.handle) m.handle = `${c.profile.first}${c.profile.last}${c.profile.number || ''}`.toLowerCase().replace(/[^a-z0-9_]/g, '');
+  return m;
+}
+const socHandle = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
+const socNum = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K` : String(Math.round(n));
+const socPick = (rnd, a) => a[Math.floor(rnd() * a.length)];
+
+/* ---------------------------------------------------- popularity, followers */
+// How big a driver's following is to begin with: champions and race winners first, a few names bigger than their
+// record (0–100). Followers come from it, then rise and fall race by race.
+const SOC_STAR = { HAM: 100, VER: 92, LEC: 90, NOR: 88, ALO: 80, RIC: 74, RUS: 70, PIA: 66, SAI: 64, ANT: 62, PER: 62, GAS: 50, BOT: 52, VET: 85, RAI: 70, BUT: 60, MAS: 50 };
+function socStar(c, id) {
+  if (SOC_STAR[id]) return SOC_STAR[id];
+  const b = D.DRIVER_BIO[id]; if (!b) return 26;
+  return Math.max(24, Math.min(85, 26 + (b.titles?.length || 0) * 12 + Math.min(24, (b.wins || 0) * 0.8) + Math.min(10, (b.podiums || 0) * 0.15)));
+}
+const _socF = { c: null, key: '', v: null };
+/**
+ * Followers race by race for every driver in the career's own seasons: a following grows with points, wins, podiums,
+ * poles, places gained and Driver of the Day, and shrinks with retirements and with contact: hit a popular driver and
+ * their fans unfollow you (more for causing it than being hit). { at(id, s, i): followers after round i of season s,
+ * gain(id, s, i): the change that round }.
+ */
+function socFollowers(c) {
+  const key = socGenKey(c);
+  if (_socF.key === key && _socF.c === c) return _socF.v;
+  const F = {}; const hist = {}; // F[id]: current followers; hist[s.index][i][id]
+  const base = (id) => { const p = id === PLAYER ? (PLAYER === PLAYER_ID ? 30 : socStar(c, id)) : socStar(c, id); return Math.round(p * p * 900 + p * 22000); };
+  for (const s of c.seasons) {
+    hist[s.index] = [];
+    if (isHist(s)) continue;
+    const rounds = activeRounds(s); const done = roundsDone(s);
+    const clashes = socClashes(c, s);
+    let prev = seasonStats(s, 0);
+    for (let i = 0; i < done; i++) {
+      const cur = seasonStats(s, i + 1); const r = rounds[i];
+      const dd = (() => { try { const V = dotdVotes(s, i) || {}; return Object.keys(V).sort((a, b) => V[b] - V[a])[0] || null; } catch { return null; } })();
+      for (const id of gridIds(s)) {
+        if (F[id] == null) F[id] = base(id);
+        const a = cur[id], b = prev[id]; if (!a) continue;
+        const pts = a.pts - (b?.pts || 0), br = a.byRound[r.id] || {};
+        let g = 0.002 + pts * 0.0009;
+        if (br.r === 1) g += 0.012; else if (typeof br.r === 'number' && br.r <= 3) g += 0.004;
+        if (br.q === 1) g += 0.003; if (typeof br.q === 'number' && typeof br.r === 'number' && br.q > br.r) g += (br.q - br.r) * 0.0015;
+        if (dd === id) g += 0.01; if (br.r != null && typeof br.r !== 'number') g -= 0.002;
+        for (const k of clashes.filter(k => k.i === i && (k.a === id || k.b === id))) { const other = k.a === id ? k.b : k.a; const op = Math.sqrt((F[other] || base(other)) / 900); g -= (op / 100) * (k.a === id ? 0.016 : 0.004); }
+        F[id] = Math.max(2000, Math.round(F[id] * (1 + g)));
+      }
+      hist[s.index][i] = { ...F };
+      prev = cur;
+    }
+  }
+  const at = (id, s, i) => { const h = hist[s.index]; for (let k = Math.min(i, (h?.length || 0) - 1); k >= 0; k--) if (h[k]?.[id] != null) return h[k][id]; for (let j = s.index - 1; j >= 0; j--) { const hh = hist[j]; if (hh?.length) { const v = hh[hh.length - 1][id]; if (v != null) return v; } } return base(id); };
+  const v = { at, gain: (id, s, i) => at(id, s, i) - (i > 0 ? at(id, s, i - 1) : at(id, s, -1)), now: (id) => F[id] ?? base(id), base };
+  _socF.c = c; _socF.key = key; _socF.v = v; return v;
+}
+// Every save counts as an edit: what's worked out from the results (the stories, the followers) is kept until the next one.
+let socDataGen = 0;
+{ const save0 = store.save.bind(store); store.save = (...a) => { socDataGen++; return save0(...a); }; }
+// (a career loaded again, from the phone or a backup, is a new object, so it gets a new number too)
+const _socObj = new WeakMap(); let _socObjN = 0;
+const socObjId = (c) => { if (!c) return 0; if (!_socObj.has(c)) _socObj.set(c, ++_socObjN); return _socObj.get(c); };
+const socGenKey = (c) => socObjId(c) + ':' + socDataGen + ':' + c?.seasons.length + ':' + (c?.seasons.map(s => roundsDone(s)).join(',') || '');
+/** A season's stories, built once until the next edit (the feed, the followers and the fans all read them). */
+const _socSt = new Map();
+function socStories(c, s) { const k = s.index + ':' + socGenKey(c); if (!_socSt.has(k)) { if (_socSt.size > 8) _socSt.clear(); _socSt.set(k, buildStories(c, s)); } return _socSt.get(k); }
+const _socCl = new Map();
+/** Contact between drivers in a season, from the stories: { i, a (at fault, where there is one), b }. */
+function socClashes(c, s) {
+  const k = s.index + ':' + socGenKey(c); if (_socCl.has(k)) return _socCl.get(k);
+  const out = []; if (_socCl.size > 8) _socCl.clear(); _socCl.set(k, out);
+  try { for (const x of socStories(c, s)) { if (x.kind === 'incident' && x.replay?.ds?.length === 2) out.push({ i: x.i, a: x.replay.ds[0], b: x.replay.ds[1] }); else if (x.feud) out.push({ i: x.i, a: x.feud.a, b: x.feud.b, feud: true }); } } catch { /* none */ }
+  return out;
+}
+/** A team's followers: its history, then its season. */
+function socTeamFollowers(c, s, tid) {
+  const b = D.TEAM_BIO[teamRoot(tid)] || D.TEAM_BIO[tid] || {};
+  const p = Math.min(100, 30 + (b.conTitles?.length || 0) * 4 + Math.min(30, (b.wins || 0) * 0.12));
+  const row = constructorStandings(s).find(x => x.team.id === tid);
+  return Math.round(p * p * 1400 + (row?.pts || 0) * 900 + (row?.wins || 0) * 40000);
+}
+
+/* ------------------------------------------------------------------ fans */
+// Fans are made up per reply from a seed, so the same post always has the same people saying the same things, and no
+// two read alike: a name from many countries, a handle built from F1 slang, their allegiance, a way of writing.
+const SF_FIRST = ['Giulia', 'Marco', 'Sophie', 'Lars', 'Mateo', 'Aisha', 'Kenji', 'Priya', 'Tom', 'Chloé', 'Diego', 'Freya', 'Omar', 'Yuki', 'Jonas', 'Ines', 'Rafa', 'Emily', 'Luca', 'Noor', 'Sven', 'Ana', 'Dev', 'Hannah', 'Kai', 'Lucía', 'Max', 'Zara', 'Thabo', 'Mia', 'Pedro', 'Elif', 'Callum', 'Femke', 'Hiro', 'Leila', 'Nico', 'Olivia', 'Raj', 'Saskia', 'Tariq', 'Vera', 'Wes', 'Xavi', 'Yara', 'Zoe', 'Bram', 'Carla', 'Dani', 'Eitan', 'Finn', 'Gabi', 'Hugo', 'Isla', 'Jake', 'Kasia', 'Leo', 'Maya', 'Nils', 'Oskar', 'Pia', 'Quinn', 'Rosa', 'Sami', 'Tess', 'Ugo', 'Vic', 'Will', 'Ximena', 'Yusuf', 'Ziggy', 'Bea', 'Cian', 'Dora', 'Emre', 'Fleur', 'Gus', 'Hana', 'Ivo', 'Jess', 'Kofi', 'Liv', 'Mo', 'Nadia', 'Ollie', 'Paz', 'Ronan', 'Sun', 'Teo', 'Uma', 'Vik', 'Wren'];
+const SF_WORDS = ['apex', 'slipstream', 'dirtyair', 'kerbs', 'hairpin', 'chicane', 'drs', 'undercut', 'overcut', 'pitwall', 'gravel', 'purplesector', 'lightsout', 'quali', 'mediums', 'softs', 'inters', 'boxbox', 'paddock', 'grid', 'tifoso', 'parcferme', 'redflag', 'vsc', 'safetycar', 'flatout', 'lockup', 'deg', 'stint', 'sendit', 'divebomb', 'outlap', 'sector3', 'cooldownroom', 'fastestlap', 'formationlap', 'blueflags', 'trackliits', 'eau_rouge', 'maggotts', 'turn1', 'monza', 'suzuka', 'spa'];
+const SF_FLAIR = ['', '', '', ' 🏎️', ' 🏁', ' 🦁', ' 🧡', ' ❤️', ' 💙', ' 💚', ' 🐐', ' 🏆', ' 🔥', ' 😎', ' 🍝', ' 🧃', ' 🎮', ' 🌍', ' 🐢', ' 🦊', ' 🐝', ' 🌈', ' ⚡', ' 🛞', ' 🌶️', ' ☕', ' 🎧', ' 📸', ' ✨'];
+const SF_COLS = ['#b91c1c', '#ea580c', '#d97706', '#65a30d', '#16a34a', '#0d9488', '#0891b2', '#2563eb', '#4f46e5', '#7c3aed', '#c026d3', '#db2777', '#475569', '#78716c'];
+/** A fan, from a seed: who they support (a driver or team id, or nobody), name, handle, picture colour, writing style. */
+function socFan(seed, c, s, team = null, driver = null) {
+  const rnd = seeded('fan' + seed);
+  const first = socPick(rnd, SF_FIRST); const w = socPick(rnd, SF_WORDS); const n = Math.floor(rnd() * 99) + 1;
+  const sup = driver ? lastName(dName(s, driver)).toLowerCase() : team ? (D.TEAM_BIO[team]?.short || team).toLowerCase() : '';
+  const handle = socPick(rnd, [`${first.toLowerCase()}_${w}`, `${w}${n}`, `${first.toLowerCase()}${n}`, sup ? `${sup}_${w}` : `${w}_${first.toLowerCase()}`, sup ? `${sup}fan${n}` : `f1_${first.toLowerCase()}`, `${w}.${socPick(rnd, ['enjoyer', 'hunter', 'merchant', 'connoisseur', 'truther'])}`, `${first.toLowerCase()}watchesf1`, sup ? `team${sup}` : `${w}army`, `the${w}`, `${first.toLowerCase()}.${w}`, `${w}_${1990 + Math.floor(rnd() * 18)}`, `its${first.toLowerCase()}again`, `${first.toLowerCase()}_on_${socPick(rnd, ['track', 'the_grid', 'the_pitwall', 'softs', 'mediums', 'sundays'])}`, sup ? `${sup}${socPick(rnd, ['szn', 'era', 'stan', 'army', 'nation'])}` : `f1${socPick(rnd, ['szn', 'brain', 'addict', 'insider'])}`, rnd() < 0.15 ? `not${first.toLowerCase()}` : `${first.toLowerCase()}${w.slice(0, 4)}`]).replace(/[^a-z0-9_.]/g, '');
+  const name = socPick(rnd, [first, `${first} ${String.fromCharCode(65 + Math.floor(rnd() * 26))}.`, `${first}${socPick(rnd, SF_FLAIR)}`, sup ? `${first} | ${sup[0].toUpperCase() + sup.slice(1)} fan` : first, handle.replace(/[_.]/g, ' '), `${first} 🏁`]);
+  const style = { lower: rnd() < 0.3, caps: rnd() < 0.05, emoji: rnd() < 0.45, aside: rnd() < 0.25, nopunct: rnd() < 0.35, slang: rnd() < 0.1 }; // about one fan in ten writes in slang
+  return { handle, name, col: socPick(rnd, SF_COLS), init: first.slice(0, 2).toUpperCase(), style, rnd, driver, team };
+}
+const SF_EMO = { joy: ['🔥', '🏆', '👏', '🙌', '💪', '🏁', '😍', '🎉'], sad: ['😔', '😩', '😞', '💔', '😢', '🙈'], mad: ['😤', '🙄', '😠', '🤦', '😒'], fun: ['😂', '👀', '🍿', '😬', '🤔', '😅', '🙃'] };
+// plain asides, no slang: how people talk about a race with their mates
+const SF_ASIDE = ['honestly', 'to be fair', 'for me', 'in my opinion', 'I have to say', 'I think', 'let\'s be honest', 'if you ask me', 'personally', 'mark my words'];
+// the few fans who write in slang
+const SF_SLANG = ['ngl', 'fr', 'lowkey', 'tbh', 'genuinely', 'no cap', 'imo', 'deadass'];
+const SF_SLANG_LINES = { winFor: ['{d} cooked everyone today', 'peak {d}, nothing else to say', '{d} is him', 'that was elite'], winAgainst: ['this race was mid', 'boring is an understatement'], youPost: ['unbothered king', 'main character energy', 'ratio', 'the aura', 'who asked'], attack: ['{d} fell off', 'the audacity of {d}'], general: ['F1 is so back', 'this sport has me in a chokehold'], pole: ['{d} said watch this', 'that lap was clean, no cap'] };
+/** A fan's words in their own way of writing: lower case or shouting, an aside or slang, emoji, no full stop. */
+function socVoice(f, text, mood = 'fun') {
+  const r = f.rnd; let t = text; const plain = t;
+  if (f.style.slang && r() < 0.7) { const w = socPick(r, SF_SLANG); t = r() < 0.5 ? `${w} ${t[0].toLowerCase() + t.slice(1)}` : `${t.replace(/[.!?]$/, '')} ${w}`; }
+  else if (f.style.aside && r() < 0.5) { const a = socPick(r, SF_ASIDE); t = r() < 0.6 ? `${a[0].toUpperCase() + a.slice(1)}, ${t[0].toLowerCase() + t.slice(1)}` : `${t.replace(/[.!?]$/, '')}, ${a}.`; }
+  if (f.style.nopunct) t = t.replace(/[.](?=\s|$)/g, '');
+  if (f.style.lower) t = t.toLowerCase(); else if (f.style.caps && t === plain && t.length < 60) t = t.toUpperCase(); // shouting: short, plain lines only
+  if (f.style.emoji) { const e = SF_EMO[mood] || SF_EMO.fun; const k = r() < 0.75 ? 1 : 2; t += ' ' + Array.from({ length: k }, () => socPick(r, e)).join(''); }
+  return t;
+}
+// What fans say, by the kind of moment. {d} a driver (surname), {t} a team, {gp} the Grand Prix, {o} the other driver.
+// A line can stand alone or be joined to a second, so few replies read the same.
+const SF_LINES = {
+  winFor: ['{d} is on another level right now', 'Nobody is stopping {d} this year', 'That was a masterclass from {d}', '{d} drove that like a qualifying lap for the whole race', 'Champion\'s drive from {d}', 'The way {d} looked after those tyres was something else', '{d} won that at the start, everyone else was racing for second', 'I said it in pre-season, {d} is the real deal', 'I actually teared up. Well done {d}', 'Give {d} the trophy already', 'Calm, clinical, {d}', 'That restart from {d} was brilliant', 'Anyone still doubting {d} after that?', 'Textbook race management', '{d} made that look easy, and it wasn\'t', 'You could see {d} had pace in hand all day', 'Mega drive. Proper mega.', 'Every lap of that race was perfect from {d}', 'The pit wall got it right as well, credit to {t}', 'What a time to be a {d} fan', 'That pass for the lead is going in the highlight reel', 'Best drive of the season so far', 'Respect to {d}, that was a very complete weekend', 'And people said {d} could not handle the pressure', '{t} have built a monster and {d} is getting everything out of it'],
+  winAgainst: ['{d} only won because the car is so far ahead', 'Put anyone in that car and they win', 'A bit of a dull race, {d} disappeared at the front', 'This season is going to be long if {d} keeps this up', 'Luck. Pure luck.', 'Were the stewards asleep again?', 'The car is doing all the work for {d}', 'Wake me up when someone else wins', 'I switched off after lap 10', '{d} fans acting like that was skill', 'That safety car handed it to {d}', 'Not a race for the neutrals', 'Fair enough, but {o} was quicker on the day', 'Strategy won that, not the driver', 'Same result every week, it is getting old', 'I want a fight at the front, not a procession', 'Good for {d}, boring for the rest of us'],
+  pole: ['{d} on pole, no surprise there', 'That lap from {d} was unreal', 'Pole means nothing if the start goes wrong, {d}', 'Sector 3 from {d} was absurd', 'The gap to second is huge', 'The first corner tomorrow is going to be chaos', '{d} always goes well around here', 'Can {d} convert it? That is the question', 'That lap deserves to be framed', 'Every corner, right on the limit', 'The onboard of that lap is a thing of beauty', 'Clean air tomorrow, it is {d}\'s race to lose', 'Watch the tyres though, the long runs looked different', '{d} pulled that one out of nowhere', 'Front row lockout would have been nice for {t}'],
+  quali: ['{t} need to find something, that was rough', 'What happened to {o} in Q2?', 'The midfield is so tight this year it is ridiculous', 'Track evolution decided that session', 'The top three separated by nothing', '{o} starting that far back is a shame', 'Tomorrow is going to be lively', '{t} need a clever strategy tomorrow', 'Red flag at the wrong time again', 'Traffic ruined that last run for a few people', '{o} will be on a charge tomorrow', 'Only a couple of tenths covering half the grid', 'The tow made all the difference', 'Grid penalties still to come, this will shuffle'],
+  practice: ['Practice means nothing', 'Sandbagging, everyone is sandbagging', 'Fuel loads, people. Fuel loads.', '{d} quickest in practice, let\'s see it in qualifying', 'Do not get excited about practice times', 'The long run pace matters more than this', '{t} looking strong on the long runs though', 'I will believe it on Sunday', 'Engine modes turned down, nobody is showing their hand yet', 'Interesting to see who ran the softs', 'Lots of setup work going on, ignore the order', 'Half the field was on a different programme', 'Promising for {t} if it carries over', 'Friday heroes, Sunday zeroes'],
+  dnf: ['That hurts. Poor {d}', 'Poor {d}, the luck this season', '{t} reliability is a real problem', 'And that might be the championship gone', '{d} deserved so much better today', 'Brutal for {d}', 'Is the season over for {d}?', 'The car let {d} down again', 'Gutted for everyone in that garage', 'Points thrown away, that is painful', 'You cannot win them all, but this is hard to watch', 'Heads up {d}, there is still a long way to go'],
+  contactBlameA: ['That was all {d}, completely misjudged it', '{d} needs a penalty for that', 'Lunge from {d}, again', '{d} was never getting that corner', 'The penalty is too light, {d} ruined {o}\'s race', 'Every other week {d} hits someone', 'What was {d} thinking going for that gap?', 'That is not racing, that is a crash', 'Penalty points for {d}, please', '{d} owes {o} an apology', 'Far too optimistic from {d}', 'Out of control under braking, that one is on {d}', 'Watch the onboard, {d} locked up and just kept going'],
+  contactBlameB: ['{o} left no space, some of it is on {o}', 'Racing incident, nothing more', '{o} turned in too early', 'Both of them could have avoided it', 'The stewards got that one wrong', '{o} closed the door far too late', 'That is just hard racing, let them race', 'I have watched it twenty times and it is 50/50', 'Fifty-fifty, move on', '{o} knew {d} was there', 'Lap one, cold tyres, these things happen', 'Nobody really to blame there'],
+  attack: ['{d}, you ruined {o}\'s race. Unfollowed.', 'How is {d} still allowed on the grid?', 'Never forgiving {d} for this', 'Stay away from {o} next time', '{d} is a danger out there', 'Apologise to {o}, {d}', 'This is why so many people dislike {d}', 'Unfollowing. {d} is done.', '{d} fans defending this need to watch it again', 'Reported to the stewards myself', 'Who taught {d} to race like that?', '{o} deserved so much better than that', 'Dirty driving from {d}, no excuses', 'What goes around comes around, {d}', 'Disgraceful from {d}', '{d} should be sitting out a race for that', 'Every {o} fan will remember this', 'Not a single word of apology from {d}', 'Going to be booing {d} at the next race', 'You owe {o} points, {d}'],
+  rivalry: ['This rivalry is the best thing about the season', 'Behind {d} all the way', 'Firmly on {o}\'s side here', 'I want these two side by side every race', 'The tension in the paddock must be something', 'Get the popcorn ready', 'It is going to end in tears, mark my words', '{d} against {o} is the fight we need', 'Neither of them will back down, this is great', 'Somebody is going to end up in the gravel', 'Old school rivalry, I love it'],
+  interviewFor: ['Love how honest {d} is', 'Media trained, but still genuine. {d} is great', '{d} always says the right thing', 'Proper answer from {d}', '{d} keeping it humble, respect', 'This is why {d} has my support', 'So much confidence in that answer', 'Straight talking, more of this please', 'You can hear how much it means to {d}', 'Measured answer, smart'],
+  interviewAgainst: ['That answer said absolutely nothing', 'The PR department wrote that one', 'Translation: we are slow', 'Less talking, more driving', 'Deflecting again', 'Sure, if you say so', 'Nobody believes that', 'Classic non-answer', 'Same lines every week'],
+  rumour: ['If this is true I will lose my mind', 'Where is the source on this?', 'No way this happens', 'It makes too much sense not to be true', 'I would actually love this', 'Please let this be fake', 'Called it months ago', 'This will start a few arguments', 'Wait for the official announcement, people', 'Silly season starting early', 'Contracts mean nothing in this sport', 'Would be the move of the decade', 'Somebody in the paddock is leaking like a sieve'],
+  dotd: ['Deserved, that drive was special', 'Robbed, {o} was much better', 'The fans have spoken', 'The voting is always a popularity contest', 'Finally someone other than the winner', 'That recovery drive was ridiculous', 'Fully earned', 'I voted for {d} and I stand by it', 'Hard to argue with that one', 'Bit of a strange pick for me', 'That overtaking was worth it alone'],
+  record: ['One of the all-time greats', '{d} is rewriting the history books', 'The numbers speak for themselves', 'Remember where you were for this one', 'Stats are not everything, but still', 'The greatest of this generation, easily', 'Unreal achievement', 'Took years to get here, well deserved', 'Put that in the museum'],
+  preview: ['My prediction: {d} wins, {o} on the podium', 'This track always produces chaos', 'Rain, please. We need rain.', 'Counting the hours', 'Cannot wait for this one', 'This will be {t}\'s weekend, I can feel it', 'If {d} does not win this I will eat my cap', 'Overtaking is going to be hard here', 'Strategy will decide this one', 'One of my favourite tracks on the calendar', 'Watch out for the first lap'],
+  general: ['What a weekend', 'This season is something special', 'My heart cannot take much more of this', 'Who else stayed up for this?', 'Loving this season', 'Every race this year has been a film', 'The drama never stops', 'Best sport in the world', 'Already counting down to the next one', 'Nobody saw that coming'],
+  standings: ['The gap is getting scary', 'Still all to play for', 'The title is not over yet', 'It is already over, sorry', 'That graph says everything', 'Never count out {o}', 'By the summer break this will be decided', 'One bad weekend and it is wide open again', 'Consistency wins championships', '{o} needs a win, and soon'],
+  title: ['CHAMPION. What a season', 'Deserved after that year', 'A worthy champion, whatever anyone says', 'History made', 'The emotion on the radio got me', 'Take a bow', 'Goosebumps', 'Thoroughly earned', 'Nobody worked harder for it'],
+  youPost: ['Let\'s go!', 'We are with you', 'Proud of you', 'One race at a time', 'Ignore the critics', 'Big things coming', 'Can you sign my cap at the next race?', 'Go and get it', 'Calm down, it is one race', 'Stick to driving', 'Bold words, let\'s see it on track', 'Love the confidence', 'Bring it home', 'Been a fan since day one', 'Keep that energy', 'We will see on Sunday', 'Nice words, now the results'],
+  joinA: ['honestly', 'and', 'plus', 'also', 'not to mention', 'and yes,', 'but also'],
+};
+/** A fan's line for a moment, with the names filled in. */
+function socLine(f, kind, vars, mood, used = null) {
+  const r = f.rnd; let b = f.style.slang && SF_SLANG_LINES[kind] && r() < 0.5 ? SF_SLANG_LINES[kind] : SF_LINES[kind] || SF_LINES.general;
+  if (used) { const left = b.filter(t => !used.has(t)); if (left.length) b = left; } // no line twice under one post
+  const fill = (t) => t.replace(/\{d\}/g, vars.d || 'him').replace(/\{o\}/g, vars.o || vars.d || 'him').replace(/\{t\}/g, vars.t || 'the team').replace(/\{gp\}/g, vars.gp || '').replace(/\{p\}/g, vars.p || '');
+  const base = socPick(r, b); if (used) used.add(base); let t = fill(base);
+  if (r() < 0.22) { const b2 = SF_LINES[socPick(r, [kind, 'general'])]; const t2 = fill(socPick(r, b2)); if (t2 !== t) t = `${t.replace(/[.!]$/, '')}, ${socPick(r, SF_LINES.joinA)} ${t2[0].toLowerCase() + t2.slice(1)}`; }
+  return socVoice(f, t[0].toUpperCase() + t.slice(1), mood);
+}
+
+/* -------------------------------------------------------------- accounts */
+/** Who posts: F1, an outlet, a driver, a team, a fan, or you. { kind, id, name, handle, tick, avatar(size), followers }. */
+function socAcct(c, s, kind, id) {
+  const F = socFollowers(c); const i = roundsDone(s) - 1;
+  if (kind === 'f1') return { kind, id: 'f1', name: 'F1', handle: 'F1', tick: 'gold', followers: 48.6e6, av: (z) => `<span class="sp-av sq f1" style="width:${z}px;height:${z}px">${gfxLogoUrl() ? `<img src="${esc(gfxLogoUrl())}" alt="">` : 'F1'}</span>` };
+  if (kind === 'outlet') { const h = socHandle(id); const r = seeded('out' + id); const col = socPick(r, ['#1f6feb', '#d97706', '#2563eb', '#059669', '#7c3aed', '#db2777', '#0891b2', '#b45309']);
+    return { kind, id, name: id, handle: h.replace(/^the/, ''), tick: 'blue', followers: 600e3 + r() * 2.4e6, av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${col}">${esc(id.replace(/^The /, '').split(' ').map(w => w[0]).join('').slice(0, 2))}</span>` }; }
+  if (kind === 'team') { const t = s.teams.find(x => x.id === id) || teamMeta(c, id); const lg = teamLogoUrl(c, id) || teamLogoUrl(c, teamRoot(id));
+    return { kind, id, name: t?.name || id, handle: socHandle(t?.name || id), tick: 'blue', followers: socTeamFollowers(c, s, id), av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${mixHex(t?.color || '#333', '#000000', 0.45)}">${lg ? `<img src="${esc(lg)}" alt="" style="object-fit:contain;padding:18%">` : esc((t?.name || '?')[0])}</span>` }; }
+  if (kind === 'me' || (kind === 'driver' && id === PLAYER)) {
+    const me = socMe(c); const nm = PLAYER === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : dName(s, PLAYER);
+    return { kind: 'driver', id: PLAYER, me: true, name: nm, handle: me.handle, tick: 'grey', followers: F.at(PLAYER, s, i), av: (z) => socFace(c, s, PLAYER, z) };
+  }
+  if (kind === 'driver') { const nm = dName(s, id) || anyName(id); const num = s.drivers[id]?.number;
+    return { kind, id, name: nm, handle: socHandle(nm) + (num ?? ''), tick: 'grey', followers: F.at(id, s, i), av: (z) => socFace(c, s, id, z) }; }
+  return null;
+}
+function socFace(c, s, id, z) { const u = headOf(c, id, s); const col = teamOf(s, id)?.color || '#444'; return u ? `<img class="sp-av" src="${esc(u)}" alt="" style="width:${z}px;height:${z}px;background:${col}">` : `<span class="sp-av" style="width:${z}px;height:${z}px;background:${col}">${esc(initials(dName(s, id)))}</span>`; }
+const socTick = (t) => t ? `<span class="sp-tick ${t}" title="${t === 'gold' ? 'Official' : t === 'grey' ? 'Driver' : 'Verified'}">✓</span>` : '';
+
+/* ------------------------------------------------------------------ posts */
+// Which account posts which story: results, records and previews are F1's; interviews, contact, rivalries and rumours
+// the outlets'.
+const SOC_F1 = new Set(['practice', 'quali', 'race', 'sprint', 'dotd', 'ratings', 'preview', 'friday', 'record', 'milestone', 'title', 'calendar', 'review', 'battle']);
+const SOC_EMO = { practice: '⏱️', quali: '🔥', race: '🏁', sprint: '⚡', dotd: '🗳️', ratings: '⭐', preview: '📍', friday: '📊', record: '📚', milestone: '🎉', title: '🏆', calendar: '🗓️', review: '📖', battle: '⚔️', interview: '🎙️', pen: '🎤', rivalry: '😤', incident: '💥', rumour: '👀', transfer: '✍️' };
+/** The tag for a round: #CanadianGP. */
+const socTag = (r) => r ? '#' + (gpAdj(r) || r.name).replace(/[^A-Za-z]/g, '') + 'GP' : '#F1';
+/** The season's posts, newest first: one for each story, plus the drivers' and teams' own, fans' takes, and yours. */
+function socPosts(c, s) {
+  const stories = socStories(c, s); const out = []; const rounds = activeRounds(s);
+  const F = socFollowers(c);
+  for (const x of stories) {
+    const f1 = SOC_F1.has(x.kind) && !x.media && !x.fanVoice;
+    const acct = x.fanVoice ? socAcct(c, s, 'f1') : f1 ? socAcct(c, s, 'f1') : socAcct(c, s, 'outlet', x.outlet || 'Pit Lane Radio');
+    const flag = ''; // flag emoji don't draw on Windows
+    const caps = (x.kicker || '').toUpperCase();
+    const text = f1 ? `${caps}${flag ? ' ' + flag : ''} ${SOC_EMO[x.kind] || ''} ${x.headline}${x.standfirst && x.standfirst.length < 220 && x.kind !== 'race' ? '. ' + x.standfirst.replace(/\.$/, '') + '.' : '.'} ${socTag(x.r)}`.replace(/\.\./g, '.').replace(/\s+/g, ' ')
+      : x.kind === 'rumour' ? `RUMOUR ${SOC_EMO.rumour} ${x.headline}` : x.quotes?.[0] && x.kind !== 'interview' ? `“${quoteClip(x.quotes[0].text, 140)}” — ${x.quotes[0].id ? dName(s, x.quotes[0].id) : 'Paddock source'} ${socTag(x.r)}` : `${SOC_EMO[x.kind] || ''} ${x.standfirst || x.headline}`.trim();
+    const p = { id: 'st:' + x.id, seq: x.seq ?? 0, i: x.i, r: x.r, acct, text, story: x, card: !f1 || x.kind === 'title' || x.kind === 'review' ? { kicker: x.kicker, headline: x.headline } : null, video: socVideoFor(c, s, x), weight: { race: 2.2, title: 4, quali: 1.2, sprint: 1, dotd: 1, practice: 0.35, interview: 0.8, pen: 0.7, rivalry: 1.4, incident: 1.6, rumour: 1.5, transfer: 1.8, record: 1.2, milestone: 0.9, preview: 0.7, friday: 0.5, ratings: 0.8, calendar: 0.6, review: 1.5, battle: 0.9 }[x.kind] || 0.7 };
+    out.push(p);
+    // pole: the pole-sitter posts
+    // (never as you: your account posts only what you write)
+    if (x.kind === 'quali' && x.subject && x.subject !== PLAYER && !/sprint/i.test(x.kicker || '')) out.push({ id: 'dp:' + x.id, seq: (x.seq ?? 0) + 0.02, i: x.i, r: x.r, acct: socAcct(c, s, 'driver', x.subject), text: socDriverPole(seeded('pole' + x.id), s, x.subject, x.r), weight: 1.2, own: 'pole' });
+    // after a win: the winner and their team post, the podium chips in under F1's post
+    if (x.kind === 'race' && x.subject) {
+      const w = x.subject; const rnd = seeded('win' + x.id); const tm = teamOf(s, w);
+      if (w !== PLAYER) out.push({ id: 'dw:' + x.id, seq: (x.seq ?? 0) + 0.02, i: x.i, r: x.r, acct: socAcct(c, s, 'driver', w), text: socDriverWin(rnd, s, w, x.r), weight: 1.6, own: 'win', media: socWinPic(c, s, w) });
+      if (tm) out.push({ id: 'tw:' + x.id, seq: (x.seq ?? 0) + 0.03, i: x.i, r: x.r, acct: socAcct(c, s, 'team', tm.id), text: socTeamWin(rnd, s, w, tm, x.r), weight: 1.2, own: 'team' });
+      // the championship after the race, with the points graph
+      out.push({ id: 'sd:' + x.id, seq: (x.seq ?? 0) + 0.05, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `CHAMPIONSHIP STANDINGS 📈 After round ${x.i + 1} of ${rounds.length}: ${socTop3(s, x.i)} ${socTag(x.r)}`, weight: 1.1, video: { type: 'standings', si: s.index, ri: x.i }, kind: 'standings' });
+    }
+  }
+  // fans' own takes, a few a weekend
+  for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);
+  // yours
+  for (const m of socMe(c).posts.filter(m => m.si === s.index)) out.push({ id: 'me:' + m.id, seq: m.seq, i: m.ri, r: rounds[m.ri] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: 1 });
+  return out.sort((a, b) => b.seq - a.seq || (b.weight - a.weight));
+}
+function socTop3(s, i) { const ds = driverStandings(s, seasonStats(s, i + 1)).slice(0, 3); return ds.map(x => `${x.pos}. ${lastName(dName(s, x.id))} ${fmtPts(x.pts)}`).join(' · ') + '.'; }
+function socDriverWin(rnd, s, w, r) {
+  const gp = r ? gpTitle(r) : 'this one'; const tm = teamOf(s, w)?.name || 'the team';
+  const a = socPick(rnd, ['WHAT A DAY', 'P1', 'We did it', 'Unreal', 'Get in there', 'Speechless', 'That one felt special', 'Yes yes yes', 'Back on top', 'Dreams do come true', 'Another one']);
+  const b = socPick(rnd, [`Huge thanks to everyone at ${tm}, the car was a rocket today.`, `${gp} winner. I still can't believe it.`, `Thank you to all the fans who came out, you were incredible.`, `That's for everyone back at the factory.`, `The team gave me everything I needed. Proud of this one.`, `Couldn't have done it without the crew, those stops were perfect.`, `Love this place. Love this team.`, `What a race, what a feeling.`]);
+  const e = socPick(rnd, ['🏆', '🏁', '🙏', '❤️', '🔥', '🥇', '💪', '']);
+  return `${a} ${e} ${b}`.replace(/\s+/g, ' ');
+}
+function socDriverPole(rnd, s, d, r) {
+  const tm = teamOf(s, d)?.name || 'the team';
+  const a = socPick(rnd, ['POLE', 'P1 on the grid', 'Pole position', 'Front of the grid', 'What a lap', 'Top spot', 'Starting from the front']);
+  const b = socPick(rnd, ['Everything came together on that last run.', `Great job by everyone at ${tm} today.`, 'The car felt amazing in Q3. Tomorrow is what counts.', 'Really happy with that lap. Now the hard part.', 'That one was right on the edge. Loved it.', 'Thanks for the support out there today!', 'Job half done. See you tomorrow.']);
+  return `${a} ${socPick(rnd, ['⏱️', '🔥', '💪', '🙌', ''])} ${b}`.replace(/\s+/g, ' ');
+}
+function socTeamWin(rnd, s, w, tm, r) {
+  const ln = lastName(dName(s, w)); const gp = r ? gpTitle(r) : '';
+  return socPick(rnd, [`P1 FOR ${ln.toUpperCase()}! 🏆 What a drive in the ${gp}.`, `${ln} WINS THE ${gp.toUpperCase()}! 🏁 Incredible work from everyone.`, `Race winners. 🥇 ${ln} brings it home.`, `That's a win! ${ln} is unstoppable today. 🔥`, `GET IN THERE ${ln.toUpperCase()}! 🙌 ${gp} winners.`]);
+}
+function socWinPic(c, s, w) { const b = bodyFor(c, w, s); return b ? { type: 'pic', url: b.url, col: teamOf(s, w)?.color } : null; }
+/** Fans' own posts for round i: the winner, someone struggling, contact, a hot take. */
+function socFanPosts(c, s, i) {
+  const r = activeRounds(s)[i]; const st = seasonStats(s, i + 1); const out = []; const rnd = seeded(`fp-${s.index}-${i}`);
+  const res = activeRounds(s).length && st; if (!res) return out;
+  const grid = gridIds(s); const pick = () => socPick(rnd, grid);
+  const W = grid.find(id => st[id]?.byRound[r.id]?.r === 1);
+  const flop = grid.filter(id => { const b = st[id]?.byRound[r.id]; return b && (typeof b.r !== 'number' || b.r > 12) && socStar(c, id) > 60; });
+  const items = [];
+  if (W) items.push({ kind: rnd() < 0.7 ? 'winFor' : 'winAgainst', d: W, sup: W });
+  for (const d of flop.slice(0, 2)) items.push({ kind: 'dnf', d, sup: d });
+  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 2)) items.push({ kind: rnd() < 0.6 ? 'contactBlameA' : 'contactBlameB', d: k.a, o: k.b, sup: k.b });
+  items.push({ kind: socPick(rnd, ['general', 'preview', 'standings']), d: pick(), o: pick() });
+  items.slice(0, 4).forEach((it, k) => {
+    const f = socFan(`fp${s.index}-${i}-${k}`, c, s, null, it.sup || null);
+    const tm = teamOf(s, it.d);
+    out.push({ id: `fan:${s.index}-${i}-${k}`, seq: i * 10 + 4.6 + k * 0.07, i, r, acct: { kind: 'fan', id: f.handle, name: f.name, handle: f.handle, tick: null, followers: 200 + Math.round(f.rnd() * 9000), av: (z) => `<span class="sp-av" style="width:${z}px;height:${z}px;background:${f.col}">${esc(f.init)}</span>` },
+      text: socLine(f, it.kind, { d: lastName(dName(s, it.d)), o: it.o ? lastName(dName(s, it.o)) : '', t: tm?.name, gp: r.name }, /dnf|against/i.test(it.kind) ? 'sad' : 'fun') + (f.rnd() < 0.4 ? ' ' + socTag(r) : ''), weight: 0.3, fan: true });
+  });
+  return out;
+}
+/** Engagement for a post: replies, reposts, likes and views, from the account's following and what it's about. */
+function socStats(p) {
+  const r = seeded('st' + p.id); const base = p.acct.followers * 0.0012 * (p.weight || 1) * (0.55 + r());
+  const likes = Math.max(1, Math.round(base)); return { likes, reposts: Math.round(likes * (0.12 + r() * 0.2)), replies: Math.round(likes * (0.03 + r() * 0.05)), views: Math.round(likes * (14 + r() * 30)) };
+}
+
+/* ---------------------------------------------------------------- replies */
+/**
+ * The replies under a post, seeded by it: fans in a mix of moods for what it's about, the podium under F1's win post,
+ * and when you were in contact with someone, their fans come for you (more of them, the bigger their following).
+ */
+function socReplies(c, s, p, n = 4) {
+  const x = p.story; const out = []; const rnd = seeded('rp' + p.id); const used = new Set();
+  const L = (id) => lastName(dName(s, id));
+  const add = (f, kind, vars, mood) => out.push({ fan: f, text: socLine(f, kind, vars, mood, used) });
+  const fanOf = (k, d, t) => socFan(`${p.id}-${k}`, c, s, t || null, d || null);
+  // drivers on the podium reply under F1's race result
+  if (x?.kind === 'race' && x.results) for (const row of x.results.slice(1, 3)) if (rnd() < 0.7) out.push({ acct: socAcct(c, s, 'driver', row.d), text: socPick(seeded('pod' + p.id + row.d), ['Good points today 💪', 'P' + row.pos + ', we take it 🙏', 'Congrats to the winner, deserved.', 'Solid day for the team. Next one.', 'Not the win but a strong one 👊', 'Great battle out there today!', 'On the podium, happy with that.', 'We keep pushing. Thanks team!']) });
+  // the front row behind the pole-sitter, under F1's qualifying result
+  if (x?.kind === 'quali' && x.r) { const sd = s.weekends[x.r.id]?.sessions?.[/sprint/i.test(x.kicker || '') ? 'SQ' : 'Q']; for (const [k, row] of (sd?.results || []).slice(1, 3).entries()) if (rnd() < 0.55) out.push({ acct: socAcct(c, s, 'driver', row.d), text: socPick(seeded('fr' + p.id + row.d), [`P${k + 2}, close one. Tomorrow is a long race.`, 'So close! Happy with the car though.', 'A few hundredths... we go again tomorrow 🤏', 'Good starting spot, let\'s make it count.', 'Front of the grid, that will do.', 'Solid session. Race pace looks good.']) }); }
+  // practice: now and then a driver has a little joke about it
+  if ((x?.kind === 'practice') && x.subject && rnd() < 0.15) { const d = gridIds(s).filter(id => id !== x.subject)[Math.floor(rnd() * (gridIds(s).length - 1))]; if (d) out.push({ acct: socAcct(c, s, 'driver', d), text: socPick(seeded('pj' + p.id), ['Fastest in practice means nothing, right? Right? 😅', 'We were just on a heavy fuel run. Definitely. 👀', 'Saving it all for Sunday 😉', 'Wait until we turn the engine up 😂', 'Practice champion, I see you 👏']) }); }
+  const clash = x?.kind === 'incident' && x.replay?.ds ? { a: x.replay.ds[0], b: x.replay.ds[1] } : x?.feud ? { a: x.feud.a, b: x.feud.b } : null;
+  const subj = x?.subject || p.mine && PLAYER || (p.own === 'win' || p.own === 'pole' ? p.acct.id : null);
+  for (let k = 0; out.length < n + (clash ? 2 : 0); k++) {
+    if (k > n + 8) break;
+    if (clash) {
+      const meIn = clash.a === PLAYER || clash.b === PLAYER; const other = clash.a === PLAYER ? clash.b : clash.a;
+      if (meIn) { // their fans come for you: up to 2 in 3 replies for the most popular drivers
+        const share = Math.min(0.75, 0.2 + socStar(c, other) / 160);
+        if (rnd() < share) { add(fanOf(k, other), 'attack', { d: L(PLAYER), o: L(other) }, 'mad'); continue; }
+      }
+      const blameA = rnd() < 0.6; add(fanOf(k, blameA ? clash.b : clash.a), blameA ? 'contactBlameA' : 'contactBlameB', { d: L(clash.a), o: L(clash.b) }, blameA ? 'mad' : 'fun'); continue;
+    }
+    const d = subj && s.drivers[subj] ? subj : gridIds(s)[Math.floor(rnd() * gridIds(s).length)]; const o = gridIds(s)[Math.floor(rnd() * gridIds(s).length)];
+    const vars = { d: L(d), o: L(o), t: teamOf(s, d)?.name, gp: p.r?.name };
+    const kind = !x ? (p.mine ? 'youPost' : p.own === 'pole' ? 'pole' : p.own === 'win' ? 'winFor' : p.own === 'team' ? (rnd() < 0.75 ? 'winFor' : 'winAgainst') : p.kind === 'standings' ? 'standings' : 'general')
+      : x.kind === 'race' ? (rnd() < 0.62 ? 'winFor' : 'winAgainst') : x.kind === 'quali' ? (rnd() < 0.55 ? 'pole' : 'quali') : x.kind === 'sprint' ? (rnd() < 0.6 ? 'winFor' : 'winAgainst')
+      : x.kind === 'practice' || x.kind === 'friday' ? 'practice' : x.kind === 'dotd' || x.kind === 'ratings' ? 'dotd' : x.kind === 'interview' || x.kind === 'pen' ? (rnd() < 0.6 ? 'interviewFor' : 'interviewAgainst')
+      : x.kind === 'rumour' || x.kind === 'transfer' ? 'rumour' : x.kind === 'rivalry' ? 'rivalry' : x.kind === 'record' || x.kind === 'milestone' ? 'record' : x.kind === 'preview' ? 'preview' : x.kind === 'title' || x.kind === 'review' ? 'title' : 'general';
+    const sup = /Against|blameB/.test(kind) ? o : d;
+    add(fanOf(k, sup), kind, vars, /Against|dnf/.test(kind) ? 'mad' : /title|winFor|record|pole/.test(kind) ? 'joy' : 'fun');
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------- the page */
+function renderStories() {
+  if (ui.storiesClassic) return renderStoriesClassic();
+  const c = career(); const s = curSeason(); const cfg = socCfg(); const me = socMe(c);
+  const all = socPosts(c, s); const rounds = activeRounds(s); const nr = nextRound(s);
+  const prof = ui.socProfile || null;
+  const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']]];
+  const fil = FIL.find(x => x[0] === ui.socFilter) || FIL[0];
+  const kindOf = (p) => p.fan ? 'fan' : p.mine ? 'me' : p.kind || p.story?.kind || p.own;
+  const rf = ui.storyRound ?? 'all'; const inRound = (p) => rf === 'all' || (rf === 'pre' ? p.i < 0 : p.i === +rf);
+  let list = all.filter(p => (!fil[2] || fil[2].includes(kindOf(p))) && inRound(p));
+  if (prof) list = all.filter(p => socAcctKey(p.acct) === prof);
+  const shown = list.slice(0, ui.socMore || 40);
+  const F = socFollowers(c); const myF = F.at(PLAYER, s, roundsDone(s) - 1); const myG = F.gain(PLAYER, s, roundsDone(s) - 1);
+  const trending = socTrending(c, s, all);
+  return `<div class="page sp" style="--sp:${esc(cfg.color)};${cfg.font ? `--sp-font:${esc(cfg.font)};` : ''}">
+    <div class="sp-app">
+      <nav class="sp-rail">
+        <div class="sp-brand">${cfg.logo ? `<img class="sp-logo" src="${esc(cfg.logo)}" alt="">` : `<span class="sp-logo def">${SOC_LOGO}</span>`}<b>${esc(cfg.name)}</b></div>
+        ${[['home', 'Home', '⌂'], ['prof:me', 'Your profile', '◉'], ['prof:f1', 'F1', '🏁']].map(([v, l, ic]) => `<button class="${(v === 'home' && !prof) || (v === 'prof:me' && prof === 'driver:' + PLAYER) || (v === 'prof:f1' && prof === 'f1:f1') ? 'on' : ''}" data-act="sp-nav" data-v="${v}"><i>${ic}</i><span>${l}</span></button>`).join('')}
+        <button class="sp-cta" data-act="rm-new">Start a rumour</button>
+        <button class="sp-cta ghost" data-act="rv-new">Start a rivalry</button>
+        <div class="sp-me" data-act="sp-nav" data-v="prof:me">${socFace(c, s, PLAYER, 40)}<div><b>${esc(socAcct(c, s, 'me').name)}</b><small>@${esc(me.handle)} · ${socNum(myF)}</small></div></div>
+        <button class="sp-classic" data-act="sp-classic">Classic view</button>
+      </nav>
+      <main class="sp-feed">
+        ${prof ? socProfileHead(c, s, prof) : `<div class="sp-tabs"><span class="on">For you</span>${seasonPicker(c, s.index)}</div>
+        ${isHist(s) ? '' : `<div class="sp-compose">${socFace(c, s, PLAYER, 44)}<div><textarea class="no-caps" id="sp-new" rows="2" maxlength="280" placeholder="What's on your mind, ${esc(c.profile.first)}?"></textarea><div class="sp-compose-f"><small>${socNum(myF)} followers${myG ? ` · <span class="${myG > 0 ? 'up' : 'down'}">${myG > 0 ? '+' : '−'}${socNum(Math.abs(myG))} this round</span>` : ''}</small><button class="sp-btn" data-act="sp-post">Post</button></div></div></div>`}
+        <div class="sp-chips">${FIL.map(([id, l]) => `<button data-act="sp-filter" data-v="${id}" class="${fil[0] === id ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="sp-chips rounds">${[['all', 'Every race'], ...rounds.map((r, i) => i <= Math.max(0, roundsDone(s)) ? [String(i), `R${i + 1} ${r.name}`] : null).filter(Boolean)].map(([v, l]) => `<button data-act="story-round" data-v="${v}" class="${String(rf) === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`}
+        ${shown.length ? shown.map(p => socPostHtml(c, s, p)).join('') : `<div class="empty">Nothing here yet. Log a session and the paddock starts posting.</div>`}
+        ${list.length > shown.length ? `<button class="sp-more" data-act="sp-more">Show more posts</button>` : ''}
+        <p class="sp-note">Posts by drivers, teams and fans are invented for your career and are not real statements.</p>
+      </main>
+      <aside class="sp-side">
+        <div class="sp-box"><small>${nr ? `NEXT UP · ROUND ${rounds.indexOf(nr) + 1}` : 'SEASON COMPLETE'}</small><b class="big">${esc(nr ? gpTitle(nr) : `${s.year} is in the books`)}</b>${nr ? `<small>${esc(nr.venue)} · ${weekendTxt(s, nr)}</small>` : ''}</div>
+        <div class="sp-box"><h3>Trending</h3>${trending.map(t => `<div class="sp-trend"><small>${esc(t.cat)}</small><b>${esc(t.tag)}</b><small>${socNum(t.n)} posts</small></div>`).join('')}</div>
+        <div class="sp-box"><h3>Most followed</h3>${socTopFollowed(c, s)}</div>
+      </aside>
+    </div>
+  </div>`;
+}
+const SOC_LOGO = `<svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 6l6 6-6 6M12 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const socAcctKey = (a) => `${a.kind === 'me' ? 'driver' : a.kind}:${a.id}`;
+function socTrending(c, s, posts) {
+  const i = roundsDone(s) - 1; const r = activeRounds(s)[Math.max(0, i)]; const rnd = seeded('tr' + s.index + i); const out = [];
+  if (r) out.push({ cat: 'Racing · Trending', tag: socTag(r), n: 20000 + rnd() * 60000 });
+  const st = seasonStats(s); const W = r && gridIds(s).find(id => st[id]?.byRound[r.id]?.r === 1);
+  if (W) out.push({ cat: `Trending with ${lastName(dName(s, W))}`, tag: lastName(dName(s, W)), n: 8000 + rnd() * 30000 });
+  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: 'Contact · Trending', tag: `${lastName(dName(s, k.a))} ${lastName(dName(s, k.b))}`, n: 5000 + rnd() * 20000 });
+  const ds = driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(dName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
+  return out.slice(0, 4);
+}
+function socTopFollowed(c, s) {
+  const F = socFollowers(c); const i = roundsDone(s) - 1;
+  return gridIds(s).map(id => ({ id, f: F.at(id, s, i), g: F.gain(id, s, i) })).sort((a, b) => b.f - a.f).slice(0, 5).map(o => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${o.id}">${socFace(c, s, o.id, 36)}<div><b>${esc(dName(s, o.id))}</b><small>${socNum(o.f)} followers${o.g ? ` · <span class="${o.g > 0 ? 'up' : 'down'}">${o.g > 0 ? '+' : '−'}${socNum(Math.abs(o.g))}</span>` : ''}</small></div></div>`).join('');
+}
+/** A profile's header: banner, picture, name, bio, followers (and for you, an editable bio). */
+function socProfileHead(c, s, key) {
+  const [kind, id] = key.split(':'); const a = socAcct(c, s, kind, id) || socAcct(c, s, 'f1'); const me = a.me ? socMe(c) : null;
+  const col = kind === 'driver' ? teamOf(s, id)?.color : kind === 'team' ? (s.teams.find(t => t.id === id)?.color) : kind === 'f1' ? '#E10600' : '#333';
+  const F = socFollowers(c); const i = roundsDone(s) - 1;
+  const spark = kind === 'driver' ? (() => { const v = []; for (let k = 0; k <= i; k++) v.push(F.at(id, s, k)); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v) || 1; return `<svg class="sp-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><polyline points="${v.map((y, k) => `${(k / (v.length - 1) * 100).toFixed(1)},${(22 - (y - lo) / ((hi - lo) || 1) * 20).toFixed(1)}`).join(' ')}"/></svg>`; })() : '';
+  const bio = me ? (me.bio || '') : kind === 'driver' ? `${teamOf(s, id)?.name || ''} · #${s.drivers[id]?.number ?? ''} · ${D.DRIVER_BIO[id]?.nat || ''}`.replace(/ · $/, '') : kind === 'team' ? `Official account of ${a.name}. ${s.year} season.` : kind === 'f1' ? 'The official home of Formula 1 on ' + socCfg().name + '.' : `News and opinion from ${a.name}.`;
+  return `<div class="sp-prof"><div class="sp-banner" style="background:linear-gradient(120deg, ${mixHex(col || '#333', '#000000', 0.4)}, ${col || '#333'})"></div>
+    <div class="sp-prof-b"><div class="sp-prof-av">${a.av(96)}</div><button class="sp-btn ghost" data-act="sp-nav" data-v="home">← Back</button>
+    <h2>${esc(a.name)} ${socTick(a.tick)}</h2><small>@${esc(a.handle)}</small>
+    ${me ? `<textarea class="sp-bio" data-ch="sp-bio" maxlength="160" placeholder="Write your bio">${esc(me.bio || '')}</textarea><label class="sp-handle">@<input data-ch="sp-handle" value="${esc(me.handle)}" maxlength="24"></label>` : `<p>${esc(bio)}</p>`}
+    <div class="sp-counts"><span><b>${socNum(a.followers)}</b> followers</span>${kind === 'driver' ? `<span><b>${socNum(F.gain(id, s, i) >= 0 ? F.gain(id, s, i) : -F.gain(id, s, i))}</b> ${F.gain(id, s, i) >= 0 ? 'gained' : 'lost'} last round</span>` : ''}${spark}</div></div></div>`;
+}
+/** One post: who, when, the words, the picture, graphics or video, the article, the counts, replies and your reply box. */
+function socPostHtml(c, s, p) {
+  const st = socStats(p); const me = socMe(c); const liked = !!me.likes[p.id]; const x = p.story;
+  const when = p.r ? `R${p.i + 1} · ${esc(p.r.name)}` : p.i < 0 ? 'Pre-season' : '';
+  const G = x ? storyGfx(s, x) : [];
+  const open = ui.socOpen?.[p.id]; const reps = socReplies(c, s, p, open ? 12 : 3); const mine = (me.comments[p.id] || []);
+  const key = socAcctKey(p.acct);
+  return `<article class="sp-post">
+    <div class="sp-post-av" data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${p.acct.av(46)}</div>
+    <div class="sp-post-b">
+      <div class="sp-who"><b data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${esc(p.acct.name)}</b>${socTick(p.acct.tick)}<span>@${esc(p.acct.handle)}</span>${when ? `<span>· ${when}</span>` : ''}${p.mine ? `<button class="sp-x" data-act="sp-del" data-id="${esc(p.mine.id)}" title="Delete your post">✕</button>` : ''}</div>
+      <p class="sp-txt ${p.fan || p.mine || p.acct.kind === 'driver' ? 'no-caps' : ''}">${socLinkify(esc(p.text))}</p>
+      ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
+      ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
+      ${p.video ? socVideoHtml(p) : ''}
+      ${G.length ? `<div class="sp-gfx">${G.map(gfxSlot).join('')}</div>` : ''}
+      ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, x)}</details>` : ''}
+      <div class="sp-acts"><button data-act="sp-reply" data-id="${esc(p.id)}">💬 ${socNum(st.replies + mine.length)}</button><span>🔁 ${socNum(st.reposts)}</span><button class="${liked ? 'liked' : ''}" data-act="sp-like" data-id="${esc(p.id)}">♥ ${socNum(st.likes + (liked ? 1 : 0))}</button><span>📊 ${socNum(st.views)}</span></div>
+      ${ui.socReply === p.id ? `<div class="sp-replybox">${socFace(c, s, PLAYER, 32)}<input id="sp-reply-in" maxlength="280" placeholder="Post your reply"><button class="sp-btn" data-act="sp-comment" data-id="${esc(p.id)}">Reply</button></div>` : ''}
+      ${mine.length || reps.length ? `<div class="sp-replies no-caps">${mine.map(m => `<div class="sp-rep">${socFace(c, s, PLAYER, 30)}<div><div class="sp-who"><b>${esc(socAcct(c, s, 'me').name)}</b>${socTick('grey')}<span>@${esc(me.handle)}</span><button class="sp-x" data-act="sp-uncomment" data-id="${esc(p.id)}" data-c="${esc(m.id)}">✕</button></div><p class="sp-txt">${esc(m.text)}</p></div></div>`).join('')}
+        ${reps.map(rp => rp.acct ? `<div class="sp-rep">${rp.acct.av(30)}<div><div class="sp-who"><b>${esc(rp.acct.name)}</b>${socTick(rp.acct.tick)}<span>@${esc(rp.acct.handle)}</span></div><p class="sp-txt">${esc(rp.text)}</p></div></div>`
+          : `<div class="sp-rep"><span class="sp-av" style="width:30px;height:30px;background:${rp.fan.col}">${esc(rp.fan.init)}</span><div><div class="sp-who"><b>${esc(rp.fan.name)}</b><span>@${esc(rp.fan.handle)}</span></div><p class="sp-txt">${esc(rp.text)}</p></div></div>`).join('')}
+        ${st.replies > reps.length ? `<button class="sp-link" data-act="sp-open" data-id="${esc(p.id)}">${open ? 'Show fewer replies' : `Show ${socNum(Math.max(0, st.replies - reps.length))} more replies`}</button>` : ''}</div>` : ''}
+    </div></article>`;
+}
+const socLinkify = (t) => t.replace(/(^|[^&\w])(#[A-Za-z][A-Za-z0-9]*)/g, '$1<span class="sp-tag">$2</span>'); // hashtags start with a letter (not an escaped &#39;)
+
+/* ------------------------------------------------------------------ videos */
+// Animated videos made from the results, drawn frame by frame on a canvas: shown in the post, played there, and saved
+// as a video file (MP4 where the system can make one, else WebM).
+const VID_W = 1080, VID_H = 1350, VID_FPS = 30;
+const _vids = new Map();
+/** The video a story gets: the starting grid after qualifying, the Driver of the Day vote, the winner, the champion. */
+function socVideoFor(c, s, x) {
+  if (x.kind === 'quali' && x.r) { const k = /sprint/i.test(x.kicker || '') ? 'SQ' : 'Q'; return s.weekends[x.r.id]?.sessions?.[k]?.done ? { type: 'grid', si: s.index, ri: x.i, k } : null; }
+  if (x.kind === 'dotd' && x.dotd) return { type: 'dotd', si: s.index, ri: x.dotd.ri };
+  if (x.kind === 'race' && x.subject) return { type: 'winner', si: s.index, ri: x.i, id: x.subject };
+  if (x.kind === 'title' && x.subject) return { type: 'champion', si: s.index, ri: x.i, id: x.subject };
+  return null;
+}
+const VID_DUR = { grid: 9, dotd: 7, winner: 7, champion: 8, standings: 8 };
+function socVideoHtml(p) {
+  const key = JSON.stringify(p.video); _vids.set(key, p.video);
+  return `<div class="sp-media vid"><canvas class="sp-vid" width="${VID_W}" height="${VID_H}" data-vid="${esc(key)}"></canvas><button class="sp-play" data-act="vid-play" data-vid="${esc(key)}"><span>▶</span></button><span class="sp-vbadge">0:0${VID_DUR[p.video.type]}</span></div>
+    <div class="sp-vtools"><button class="sp-btn" data-act="vid-save" data-vid="${esc(key)}">⬇ Save video</button><button class="sp-btn ghost" data-act="vid-play" data-vid="${esc(key)}">↻ Play</button><small class="sp-vstat"></small></div>`;
+}
+/** Draws the last frame of every video on the page as its poster (after the page is drawn). */
+function socVideoPosters() {
+  document.querySelectorAll('canvas.sp-vid[data-vid]').forEach(async (cv) => { if (cv.dataset.drawn === '1') return; cv.dataset.drawn = '1'; const v = await vidScene(JSON.parse(cv.dataset.vid)); if (v) v.draw(cv.getContext('2d'), v.dur); });
+}
+/** A video's scene: { dur, draw(g, t) }, its pictures loaded first. */
+async function vidScene(spec) {
+  const c = career(); const s = c.seasons[spec.si]; if (!s) return null; const r = activeRounds(s)[spec.ri];
+  const css = getComputedStyle(document.documentElement); const disp = (css.getPropertyValue('--font-display') || '').trim() || 'Bahnschrift, sans-serif';
+  const font = (sz, w = 800) => `${w} ${sz}px ${disp}`;
+  const firstFam = state.fonts?.first ? (css.getPropertyValue('--font-first') || '').trim() || null : null; const firstScale = firstFam ? 1.55 : 1;
+  if (firstFam) try { await document.fonts.load(`100px ${firstFam}`); } catch { /* drawn in what there is */ } // a canvas only uses a font that's loaded
+  const im = async (u) => u ? await loadImg(u) : null;
+  const logo = await im(gfxLogoUrl());
+  const ease = (t) => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3);
+  const bg = (g, col = '#15151E') => { const gr = g.createLinearGradient(0, 0, 0, VID_H); gr.addColorStop(0, mixHex(col, '#1a1a26', 0.6)); gr.addColorStop(1, '#0b0b12'); g.fillStyle = gr; g.fillRect(0, 0, VID_W, VID_H); g.save(); g.globalAlpha = 0.05; g.fillStyle = '#fff'; for (let x = -VID_H; x < VID_W; x += 90) { g.beginPath(); g.moveTo(x, VID_H); g.lineTo(x + 40, VID_H); g.lineTo(x + 40 + VID_H * 0.5, 0); g.lineTo(x + VID_H * 0.5, 0); g.fill(); } g.restore(); };
+  const head = (g, t, title, sub) => { const a = ease(t / 0.6); g.save(); g.globalAlpha = a; if (logo) { const k = Math.min(150 / logo.width, 40 / logo.height); g.drawImage(logo, 60, 50, logo.width * k, logo.height * k); } g.fillStyle = '#fff'; g.font = font(72, 900); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText(title, 60 - (1 - a) * 80, 170); g.font = font(30, 600); g.fillStyle = '#B8C0D0'; g.fillText(sub, 60, 215); g.restore(); g.fillStyle = '#E10600'; g.fillRect(60, 238, 260 * a, 8); };
+  const lum = (h) => { const x = String(h || '#888').replace('#', ''); return 0.299 * parseInt(x.slice(0, 2), 16) + 0.587 * parseInt(x.slice(2, 4), 16) + 0.114 * parseInt(x.slice(4, 6), 16); };
+  const gpU = r ? gpTitle(r).toUpperCase() : '';
+  if (spec.type === 'grid') {
+    const sd = s.weekends[r.id]?.sessions?.[spec.k]; if (!sd) return null;
+    const rows = sd.results.map((x, k) => ({ id: x.d, p: k + 1, lap: x.lap || '', st: x.st, tm: teamAt(s, x.d, spec.ri) || teamOf(s, x.d) }));
+    for (const o of rows) { o.ph = await im(headOf(c, o.id, s)); o.lg = o.tm ? await im(teamLogoUrl(c, o.tm.id) || teamLogoUrl(c, teamRoot(o.tm.id))) : null; }
+    const n = rows.length, nr = Math.ceil(n / 2), top = 280, rh = (VID_H - top - 60) / nr, colW = 440, xL = 70, xR = 570, per = Math.min(0.3, 6 / n), start = 0.9;
+    return { dur: VID_DUR.grid, draw(g, t) {
+      bg(g); head(g, t, spec.k === 'SQ' ? 'SPRINT GRID' : 'STARTING GRID', `${gpU} · ROUND ${spec.ri + 1}`);
+      for (let k = 0; k < n; k++) { const o = rows[k]; const at = start + (n - 1 - k) * per; const a = ease((t - at) / 0.45); if (a <= 0) continue;
+        const right = k % 2 === 1, x = right ? xR : xL, y = top + Math.floor(k / 2) * rh + (right ? rh * 0.5 : 0), ch = rh * 0.78, cy = y + 12; const col = o.tm?.color || '#5E6A82';
+        g.save(); g.globalAlpha = a; g.translate((1 - a) * (right ? 300 : -300), 0);
+        g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 20, y + 4); g.lineTo(x + colW, y + 4); g.stroke();
+        g.fillStyle = col; g.fillRect(x, cy, colW, ch); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, cy, 74, ch);
+        g.fillStyle = '#fff'; g.font = font(44, 900); g.textAlign = 'center'; g.fillText(String(o.p), x + 37, cy + ch / 2 + 15);
+        if (o.ph) { g.save(); g.beginPath(); g.rect(x + 80, cy, ch, ch); g.clip(); g.drawImage(o.ph, x + 80, cy, ch, ch); g.restore(); }
+        g.fillStyle = lum(col) > 170 ? '#15151e' : '#fff'; g.textAlign = 'left'; g.font = font(34, 800); g.fillText(lastName(dName(s, o.id)).toUpperCase(), x + 90 + ch, cy + ch / 2 + 2);
+        g.font = font(21, 600); g.globalAlpha = a * 0.85; g.fillText(OUT.includes(o.st) ? o.st : o.lap, x + 90 + ch, cy + ch / 2 + 28); g.globalAlpha = a;
+        if (o.lg) { const sz = ch * 0.55, kk = Math.min(sz / o.lg.width, sz / o.lg.height); g.drawImage(o.lg, x + colW - 14 - o.lg.width * kk, cy + (ch - o.lg.height * kk) / 2, o.lg.width * kk, o.lg.height * kk); }
+        g.restore();
+        if (o.p === 1 && a >= 1) { const pu = 0.5 + 0.5 * Math.sin((t - at) * 6); g.strokeStyle = `rgba(233,196,106,${0.6 + 0.4 * pu})`; g.lineWidth = 6; g.strokeRect(x - 3, cy - 3, colW + 6, ch + 6); } }
+      const e = ease((t - (VID_DUR.grid - 1.4)) / 0.5); if (e > 0) { g.save(); g.globalAlpha = e * 0.92; g.fillStyle = '#0d0d14'; g.fillRect(0, VID_H - 150, VID_W, 150); g.globalAlpha = e; g.fillStyle = '#fff'; g.font = font(52, 900); g.textAlign = 'center'; g.fillText(spec.k === 'SQ' ? 'LIGHTS OUT · SPRINT' : 'LIGHTS OUT', VID_W / 2, VID_H - 62); g.restore(); }
+    } };
+  }
+  if (spec.type === 'dotd') {
+    const V = dotdVotes(s, spec.ri) || {}; const rows = Object.entries(V).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id, v]) => ({ id, v, tm: teamOf(s, id) }));
+    for (const o of rows) o.ph = await im(headOf(c, o.id, s)); const max = rows[0]?.v || 1;
+    return { dur: VID_DUR.dotd, draw(g, t) {
+      bg(g); head(g, t, 'DRIVER OF THE DAY', `${gpU} · FANS' VOTE`);
+      rows.forEach((o, k) => { const y = 330 + k * 150; const a = ease((t - 0.8 - k * 0.15) / 0.5); if (a <= 0) return; const grow = ease((t - 1.4) / 2.8); const pct = o.v * grow; const col = o.tm?.color || '#5E6A82';
+        g.save(); g.globalAlpha = a; if (o.ph) { g.save(); g.beginPath(); g.arc(120, y + 50, 50, 0, Math.PI * 2); g.clip(); g.fillStyle = col; g.fillRect(70, y, 100, 100); g.drawImage(o.ph, 70, y, 100, 100); g.restore(); }
+        g.fillStyle = '#fff'; g.font = font(36, 800); g.textAlign = 'left'; g.fillText(lastName(dName(s, o.id)).toUpperCase(), 200, y + 32);
+        g.fillStyle = '#2A2A34'; g.fillRect(200, y + 50, 760, 42); g.fillStyle = k === 0 && grow >= 1 ? '#E9C46A' : col; g.fillRect(200, y + 50, 760 * (pct / max) * 0.98, 42);
+        g.fillStyle = '#fff'; g.font = font(40, 900); g.textAlign = 'right'; g.fillText(`${Math.round(pct * 1000) / 10}%`, 1010, y + 32); g.restore(); });
+      const e = ease((t - 4.8) / 0.6); if (e > 0 && rows[0]) { g.save(); g.globalAlpha = e; g.fillStyle = '#E9C46A'; g.font = font(54, 900); g.textAlign = 'center'; g.fillText(`${lastName(dName(s, rows[0].id)).toUpperCase()} WINS THE VOTE`, VID_W / 2, VID_H - 90); g.restore(); }
+    } };
+  }
+  if (spec.type === 'winner' || spec.type === 'champion') {
+    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = bodyFor(c, spec.id, s); const body = await im(b?.url); const num = s.drivers[spec.id]?.number;
+    const [fn, ln] = nameParts(dName(s, spec.id)); const champ = spec.type === 'champion';
+    return { dur: VID_DUR[spec.type], draw(g, t) {
+      const gr = g.createRadialGradient(VID_W / 2, 600, 80, VID_W / 2, 700, 1100); gr.addColorStop(0, mixHex(col, '#FFFFFF', 0.15)); gr.addColorStop(0.55, col); gr.addColorStop(1, mixHex(col, '#000000', 0.6)); g.fillStyle = gr; g.fillRect(0, 0, VID_W, VID_H);
+      // light streaks sweeping across
+      g.save(); g.globalAlpha = 0.12; g.fillStyle = '#fff'; for (let k = 0; k < 6; k++) { const x = ((t * 500 + k * 260) % (VID_W + 600)) - 300; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 70, 0); g.lineTo(x - 330, VID_H); g.lineTo(x - 400, VID_H); g.fill(); } g.restore();
+      // the number, huge, behind
+      const nA = ease((t - 0.2) / 0.8); g.save(); g.globalAlpha = 0.18 * nA; g.fillStyle = '#000'; g.font = font(760, 900); g.textAlign = 'center'; g.fillText(String(num ?? ''), VID_W / 2, 980 + (1 - nA) * 80); g.restore();
+      if (body) { const a = ease((t - 0.5) / 0.9); const h = 1150, w = body.width * (h / body.height); g.save(); g.globalAlpha = a; g.drawImage(body, VID_W / 2 - w / 2, 230 + (1 - a) * 120, w, h); g.restore(); }
+      const sh = g.createLinearGradient(0, 860, 0, VID_H); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = sh; g.fillRect(0, 860, VID_W, VID_H - 860);
+      if (logo) { const k = Math.min(160 / logo.width, 44 / logo.height); g.drawImage(logo, 60, 56, logo.width * k, logo.height * k); }
+      const big = ease((t - 1.4) / 0.5); g.save(); g.globalAlpha = big; g.translate(VID_W / 2, 210); g.scale(0.8 + 0.2 * big, 0.8 + 0.2 * big); g.fillStyle = champ ? '#F3D98B' : '#fff'; g.font = font(champ ? 118 : 140, 900); g.textAlign = 'center'; g.fillText(champ ? 'WORLD CHAMPION' : 'WINNER', 0, 0); g.restore();
+      const nm = ease((t - 2.2) / 0.6); g.save(); g.globalAlpha = nm; g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = font(120, 900); g.fillText(ln.toUpperCase(), VID_W / 2, 1230 + (1 - nm) * 40);
+      // the first name over it: in your first-name font when you have one (larger, overlapping the surname's top), else small capitals
+      if (fn) { if (firstFam) { g.save(); g.translate(VID_W / 2, 1148 + (1 - nm) * 40); g.rotate(-0.06); g.font = `400 ${Math.round(92 * firstScale)}px ${firstFam}`; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 14; g.shadowOffsetY = 3; g.fillStyle = '#fff'; /* white: the video's background is the team's colour */ g.fillText(fn, 0, 0); g.restore(); } else { g.font = font(44, 600); g.fillText(fn.toUpperCase(), VID_W / 2, 1120 + (1 - nm) * 40); } }
+      g.restore();
+      const sub = ease((t - 3) / 0.6); g.save(); g.globalAlpha = sub; g.fillStyle = '#E8ECF4'; g.font = font(34, 700); g.textAlign = 'center'; g.fillText(champ ? `${s.year} FORMULA 1 SEASON · ${(tm?.name || '').toUpperCase()}` : `${gpU} · ${(tm?.name || '').toUpperCase()}`, VID_W / 2, 1295); g.restore();
+      if (champ) { g.save(); for (let k = 0; k < 90; k++) { const r2 = seeded('cf' + k); const x = r2() * VID_W, sp = 140 + r2() * 260, y = ((t - 1.6) * sp + r2() * VID_H) % (VID_H + 40) - 20; if (t < 1.6) break; g.fillStyle = socPick(r2, ['#F3D98B', '#D4AF37', '#fff', col]); g.fillRect(x + Math.sin(t * 3 + k) * 20, y, 10, 18); } g.restore(); }
+    } };
+  }
+  if (spec.type === 'standings') {
+    const upto = spec.ri + 1; const ids = driverStandings(s, seasonStats(s, upto)).slice(0, 6).map(x => x.id);
+    const series = ids.map(id => ({ id, col: teamOf(s, id)?.color || '#888', v: [0] })); for (let k = 1; k <= upto; k++) { const st = seasonStats(s, k); series.forEach(o => o.v.push(st[o.id]?.pts || 0)); }
+    const same = {}; series.forEach(o => { same[o.col] = (same[o.col] || 0) + 1; o.dash = same[o.col] > 1; });
+    for (const o of series) o.ph = await im(headOf(c, o.id, s));
+    const maxV = Math.max(1, ...series.flatMap(o => o.v)); const X0 = 100, X1 = 750, Y0 = 1180, Y1 = 330;
+    return { dur: VID_DUR.standings, draw(g, t) {
+      bg(g); head(g, t, 'THE TITLE RACE', `${s.year} · AFTER ROUND ${upto}${r ? ' · ' + gpU : ''}`);
+      g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 2; for (let k = 0; k <= 4; k++) { const y = Y0 - (Y0 - Y1) * k / 4; g.beginPath(); g.moveTo(X0, y); g.lineTo(X1, y); g.stroke(); g.fillStyle = '#7C8293'; g.font = font(22, 600); g.textAlign = 'right'; g.fillText(String(Math.round(maxV * k / 4)), X0 - 12, y + 8); }
+      const prog = ease((t - 0.8) / 5.2) * upto; // rounds drawn so far
+      series.forEach(o => { g.save(); g.strokeStyle = o.col; g.lineWidth = 7; g.lineJoin = 'round'; if (o.dash) g.setLineDash([18, 12]); g.beginPath(); let lx = X0, ly = Y0;
+        for (let k = 0; k <= upto; k++) { if (k > prog + 1) break; const f = Math.min(1, prog - k + 1); const xk = X0 + (X1 - X0) * k / Math.max(1, upto), yk = Y0 - (Y0 - Y1) * o.v[k] / maxV; const x = k === 0 ? xk : lx + (xk - lx) * f, y = k === 0 ? yk : ly + (yk - ly) * f; if (k === 0) g.moveTo(x, y); else g.lineTo(x, y); lx = x; ly = y; if (f < 1) break; }
+        g.stroke(); g.restore(); o.end = [lx, ly]; });
+      // the leaders' faces at the ends of their lines, then the order
+      const placed = series.map(o => ({ o, y: o.end[1] })).sort((a, b) => a.y - b.y); let last = -99; placed.forEach(p => { p.y = Math.max(p.y, last + 64); last = p.y; });
+      placed.forEach(({ o, y }) => { const [x] = o.end; g.save(); g.beginPath(); g.arc(x, o.end[1], 10, 0, Math.PI * 2); g.fillStyle = o.col; g.fill(); if (o.ph) { g.beginPath(); g.arc(X1 + 70, y, 30, 0, Math.PI * 2); g.closePath(); g.save(); g.clip(); g.fillStyle = o.col; g.fillRect(X1 + 40, y - 30, 60, 60); g.drawImage(o.ph, X1 + 40, y - 30, 60, 60); g.restore(); } g.fillStyle = '#fff'; g.font = font(24, 800); g.textAlign = 'left'; const cur = Math.round(o.v[Math.min(upto, Math.floor(prog))] ?? 0); g.fillText(`${lastName(dName(s, o.id)).slice(0, 9).toUpperCase()}`, X1 + 108, y - 2); g.fillStyle = '#B8C0D0'; g.font = font(22, 700); g.fillText(`${cur} PTS`, X1 + 108, y + 24); g.restore(); });
+    } };
+  }
+  return null;
+}
+/** Plays a video in its post. */
+async function vidPlay(key) {
+  const cv = document.querySelector(`canvas.sp-vid[data-vid="${CSS.escape(key)}"]`); if (!cv) return; const v = await vidScene(JSON.parse(key)); if (!v) return;
+  const btn = cv.parentElement.querySelector('.sp-play'); if (btn) btn.style.display = 'none'; const badge = cv.parentElement.querySelector('.sp-vbadge');
+  const g = cv.getContext('2d'); const t0 = performance.now();
+  const step = (now) => { const t = (now - t0) / 1000; v.draw(g, Math.min(t, v.dur)); if (badge) badge.textContent = `0:0${Math.max(0, Math.ceil(v.dur - t))}`; if (t < v.dur && cv.isConnected) requestAnimationFrame(step); else if (btn) btn.style.display = ''; };
+  requestAnimationFrame(step);
+}
+/** Records a video frame by frame and saves it (MP4 where the system can, else WebM). */
+async function vidSave(key, el) {
+  const spec = JSON.parse(key); const v = await vidScene(spec); if (!v) return;
+  const stat = el?.closest('.sp-vtools')?.querySelector('.sp-vstat');
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t));
+  if (!type) { toast('Videos can’t be made on this device'); return; }
+  const cv = document.createElement('canvas'); cv.width = VID_W; cv.height = VID_H; const g = cv.getContext('2d');
+  const stream = cv.captureStream(0); const tr = stream.getVideoTracks()[0]; const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }); const parts = [];
+  rec.ondataavailable = (e) => e.data.size && parts.push(e.data); const done = new Promise(res => { rec.onstop = res; }); rec.start();
+  const n = Math.round(v.dur * VID_FPS);
+  for (let f = 0; f <= n; f++) { v.draw(g, f / VID_FPS); tr.requestFrame(); if (stat) stat.textContent = `Making the video… ${Math.round(f / n * 100)}%`; await new Promise(res => setTimeout(res, 1000 / VID_FPS)); }
+  rec.stop(); await done;
+  const blob = new Blob(parts, { type }); const c = career(); const s = c.seasons[spec.si]; const r = activeRounds(s)[spec.ri];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `pitwall-${s.year}-r${spec.ri + 1}-${spec.type}${r ? '-' + socHandle(r.name) : ''}.${type.includes('mp4') ? 'mp4' : 'webm'}`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  if (stat) stat.textContent = `Saved · ${(blob.size / 1e6).toFixed(1)} MB`;
+}
+
+/* ----------------------------------------------------------------- actions */
+const SOC_ACTIONS = {
+  'sp-nav'(el) { const v = el.dataset.v; ui.socProfile = v === 'home' ? null : v === 'prof:me' ? 'driver:' + PLAYER : v.replace(/^prof:/, ''); ui.socMore = 40; render(); document.querySelector('.sp-feed')?.scrollIntoView(); },
+  'sp-filter'(el) { ui.socFilter = el.dataset.v; ui.socMore = 40; render(); },
+  'sp-more'() { ui.socMore = (ui.socMore || 40) + 40; render(); },
+  'sp-open'(el) { (ui.socOpen ||= {})[el.dataset.id] = !ui.socOpen[el.dataset.id]; render(); },
+  'sp-like'(el) { const m = socMe(career()); if (m.likes[el.dataset.id]) delete m.likes[el.dataset.id]; else m.likes[el.dataset.id] = 1; store.save(); render(); },
+  'sp-reply'(el) { ui.socReply = ui.socReply === el.dataset.id ? null : el.dataset.id; render(); setTimeout(() => document.getElementById('sp-reply-in')?.focus(), 0); },
+  'sp-comment'(el) { const t = document.getElementById('sp-reply-in')?.value.trim(); if (!t) return; const m = socMe(career()); (m.comments[el.dataset.id] ||= []).push({ id: Date.now().toString(36), text: t }); ui.socReply = null; store.save(); render(); },
+  'sp-uncomment'(el) { const m = socMe(career()); m.comments[el.dataset.id] = (m.comments[el.dataset.id] || []).filter(x => x.id !== el.dataset.c); store.save(); render(); },
+  'sp-post'() {
+    const t = document.getElementById('sp-new')?.value.trim(); if (!t) return; const c = career(); const s = curSeason();
+    // it goes on top of the feed as it is now, with the round it's in
+    const top = socPosts(c, s)[0]; const ri = top ? top.i : -1; const seq = (top ? top.seq : -1) + 0.001;
+    const m = socMe(c); m.posts.push({ id: Date.now().toString(36), text: t, si: s.index, ri, seq }); store.save(); render();
+  },
+  'sp-del'(el) { const m = socMe(career()); m.posts = m.posts.filter(x => x.id !== el.dataset.id); store.save(); render(); },
+  'sp-classic'() { ui.storiesClassic = true; render(); },
+  'sp-modern'() { ui.storiesClassic = false; render(); },
+  'vid-play'(el) { vidPlay(el.dataset.vid); },
+  'vid-save'(el) { vidSave(el.dataset.vid, el); },
+  'sp-logo-clear'() { (state.social ||= {}).logo = null; store.save(); render(); },
+  'sp-reset'() { state.social = {}; store.save(); render(); },
+};
+const SOC_CHANGES = {
+  'sp-bio'(el) { socMe(career()).bio = el.value.slice(0, 160); store.save(); },
+  'sp-handle'(el) { const h = el.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24); if (h) { socMe(career()).handle = h; store.save(); render(); } },
+  'sp-cfg'(el) { (state.social ||= {})[el.dataset.k] = el.value; store.save(); render(); },
+  'sp-logo'(el) { const f = el.files?.[0]; if (!f) return; readImage(f, { max: 256 }).then(u => { (state.social ||= {}).logo = u; store.save(); render(); }).catch(e => toast(e.message)); },
+};
+/** Settings → Social platform: its name, logo, colour and font. */
+function socSettingsPanel() {
+  const g = socCfg();
+  return `<div class="panel"><div class="panel-h"><h2>Social platform</h2><span class="muted" style="font-size:12px">Stories, as your own social network</span></div><div class="panel-b stack">
+    <div class="form-grid">
+      <label class="field"><span>Name</span><input data-ch="sp-cfg" data-k="name" value="${esc(g.name)}" maxlength="24"></label>
+      <label class="field"><span>Colour</span><input type="color" data-ch="sp-cfg" data-k="color" value="${esc(g.color)}"></label>
+      <label class="field"><span>Font</span><select data-ch="sp-cfg" data-k="font">${[['', 'The app’s own'], ['"Segoe UI", system-ui, sans-serif', 'Segoe UI'], ['"Bahnschrift", sans-serif', 'Bahnschrift'], ['Georgia, serif', 'Georgia'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['"Courier New", monospace', 'Courier'], ['"Comic Sans MS", cursive', 'Comic Sans']].map(([v, l]) => `<option value="${esc(v)}" ${g.font === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="field"><span>Logo</span><div class="row">${g.logo ? `<img src="${esc(g.logo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover">` : `<span class="sp-logo def" style="--sp:${esc(g.color)}">${SOC_LOGO}</span>`}<label class="btn sm file-btn">${ICON.camera} ${g.logo ? 'Replace' : 'Upload'}<input type="file" accept="image/*" data-ch="sp-logo" hidden></label>${g.logo ? '<button class="btn sm ghost danger" data-act="sp-logo-clear">Remove</button>' : ''}</div></div>
+    </div>
+    <div class="row"><button class="btn sm ghost" data-act="sp-reset">Back to boxbox</button><span class="muted" style="font-size:12px">Your bio, handle and posts are on your profile in Stories.</span></div>
+  </div></div>`;
+}

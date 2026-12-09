@@ -76,6 +76,7 @@ function renderSettings() {
     ${renderLookPicker()}
     ${renderThemePicker(c, s)}
     ${fontsPanel()}
+    ${socSettingsPanel()}
     <div class="panel"><div class="panel-h"><h2>Story graphics</h2><span class="muted" style="font-size:12px">Standings, results, ratings and permutations as images</span></div><div class="panel-b stack" style="gap:10px">
       <div class="row" style="gap:12px;flex-wrap:wrap">${gfxLogoUrl() ? `<img src="${esc(gfxLogoUrl())}" alt="" style="height:40px;max-width:180px;object-fit:contain;background:#15151E;padding:6px 10px;border-radius:6px">` : '<span class="muted" style="font-size:13px">No logo: the graphics show Pitwall’s name at the top.</span>'}
         <label class="btn sm file-btn">${ICON.camera} ${gfxLogoUrl() ? 'Replace' : 'Upload'} logo<input type="file" accept="image/png,image/svg+xml,image/webp" data-ch="gfx-logo" hidden></label>${gfxLogoUrl() ? '<button class="btn sm ghost danger" data-act="gfx-logo-clear">Remove</button>' : ''}${canDefault(state, 'gfxLogo', BUILT_IN.logo) ? '<button class="btn sm ghost" data-act="gfx-logo-default" title="The logo that comes with Pitwall">Default</button>' : ''}</div>
