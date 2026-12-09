@@ -2,6 +2,16 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.6.0
+
+- **A new dashboard.** It now looks like the driver and team pages.
+  - **The header:** your team's colours with your car, your number as the game draws it, and your portrait at the far right. Your name runs across white stripes, with chips for your championship place, points, lead and predicted finish.
+  - **The race weekend, joined to it:** the next round with its track outline lit in your team's colour, the weekend's sessions (ticked as you log them) and Log weekend. Beside the track is your record there, from your career: your best and your last qualifying and race, and who won last time. When the season is over, it offers the season review and the next season.
+  - **Below:** the season as one row of big figures, both standings, and your recent results as cards (click one to open that round).
+  - **Teammate battle:** drawn like the Head to Head graphic, with both of you in your team's colours. It's part of the page, not a graphic to save.
+  - **Goals:** drawn the same way, with big blocky bars. Wins, podiums and poles get a block each, with a line at your target; any past the target are in gold. Points goals are one bar with the same line, and a championship-place goal is a row of places with yours lit up. Goals against a teammate or another team show you side by side, and goals not yet met show where you're on pace to finish.
+  - Rivalries and the latest graphics are no longer on the dashboard. They're still on their own pages.
+
 ## 7.5.0
 
 - **Drivers and Teams in F1's look.** The Drivers page is now a grid of cards, four across, each in the team's colours with a dot texture. Each card has the first name over the surname, the team, the car number, a round flag and the driver's portrait. Top right is this season's place and points, or the figure you've sorted by. The Teams page is two across, with both drivers and their small portraits, the logo in a circle and the car side-on.
