@@ -421,7 +421,7 @@ function standingsPodium(c, s, rows, team) {
     const bodies = two.map(d => bodyFor(c, d, s)).filter(b => b && b.fallback !== 'default').map(b => b.url); // the generic default driver would make every team look alike
     const pair = team ? (bodies.length ? bodies.map(u => `<img src="${esc(u)}" alt="">`).join('') : two.map(d => headOf(c, d, s) ? `<img src="${esc(headOf(c, d, s))}" alt="">` : '').join('')) : '';
     const pairCls = bodies.length ? 'pod-pair body' : 'pod-pair';
-    const pic = team ? `${pair ? `<span class="${pairCls}">${pair}</span>` : ''}${teamLogoUrl(c, tm.id) ? `<img class="pod-logo" src="${esc(teamLogoUrl(c, tm.id))}" alt="">` : ''}` : driverPhoto(c, x.id) ?`<img class="pod-photo" src="${esc(driverPhoto(c, x.id))}" alt="">` : '';
+    const pic = team ? `${pair ? `<span class="${pairCls}">${pair}</span>` : ''}${teamLogoUrl(c, tm.id) ? `<img class="pod-logo" src="${esc(teamLogoUrl(c, tm.id))}" alt="">` : ''}` : portrait(c, x.id, s, { x: 0.7, cls: 'pod-photo' });
     const nm = team ? tm.name : lastName(dName(s, x.id));
     // the champion, once the title is settled, gets gold points as in the graphics
     return `<button class="pod-card p${n} ${n === 1 && champ ? 'champ' : ''}" style="--c:${col};--i:${ink}" data-act="${team ? 'open-team' : 'open-driver'}" data-id="${team ? tm.id : x.id}"><span class="pod-n">${n}</span>${pic}<span class="pod-name fit">${esc(nm)}</span><span class="pod-pts"><b>${fmtPts(x.pts)}</b><small>PTS</small></span></button>`;

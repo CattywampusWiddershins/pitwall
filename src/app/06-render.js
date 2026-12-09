@@ -342,6 +342,42 @@ function bodyHead(url) {
   });
   return null;
 }
+/*
+  Portraits for cards and banners: head and upper body, framed the same whatever the card's width and height. A
+  full-body cut-out is measured once (where the figure starts and ends, and where the head is across) and placed by
+  the frame's height: the head near the top, the body down to about the waist. A square headshot fills the height.
+*/
+const _frames = new Map(); let _frameWait = null;
+function bodyFrame(url) {
+  if (_frames.has(url)) return _frames.get(url);
+  _frames.set(url, null);
+  loadImg(url).then(im => {
+    if (!im) return;
+    const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height; const sc = Math.min(1, 300 / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const x = cv.getContext('2d'); x.drawImage(im, 0, 0, cw, ch);
+    const d = x.getImageData(0, 0, cw, ch).data; const op = (xx, yy) => d[(yy * cw + xx) * 4 + 3] > 24;
+    const row = (yy) => { for (let xx = 0; xx < cw; xx++) if (op(xx, yy)) return true; return false; };
+    let y0 = 0, y1 = ch - 1; while (y0 < ch && !row(y0)) y0++; while (y1 > y0 && !row(y1)) y1--;
+    const bh = y1 - y0 + 1; const ym = Math.min(ch - 1, y0 + Math.round(bh * 0.06)); let a = cw, b = -1; for (let xx = 0; xx < cw; xx++) if (op(xx, ym)) { if (xx < a) a = xx; if (xx > b) b = xx; }
+    _frames.set(url, { y0: y0 / ch, bh: bh / ch, hx: b < 0 ? 0.5 : (a + b) / 2 / cw });
+    clearTimeout(_frameWait); _frameWait = setTimeout(() => render(), 80);
+  });
+  return null;
+}
+/**
+ * A driver's portrait inside a positioned frame (the card): their own full body, else their photo, else their team's
+ * (or the default) driver. x: where the head sits across the frame (0–1); span: how much of the figure fills the
+ * frame's height (0.42: head to waist). Nobody is mirrored. '' when there is no picture.
+ */
+function portrait(c, id, s, { x = 0.62, span = 0.42, top = 0.05, cls = '' } = {}) {
+  const own = bodyOf(c, id); const photo = driverPhoto(c, id); const b = own || (photo ? null : bodyFor(c, id, s));
+  if (b) {
+    const f = bodyFrame(b.url) || { y0: 0.02, bh: 0.96, hx: 0.5 };
+    return `<span class="pt ${cls}" data-look="${esc(b.look || 'center')}"><img class="pt-body" src="${esc(b.url)}" alt="" style="--span:${(span * f.bh).toFixed(4)};--y0:${f.y0.toFixed(4)};--hx:${f.hx.toFixed(4)};--x:${x * 100}%;--top:${top * 100}%"></span>`;
+  }
+  return photo ? `<span class="pt ${cls}"><img class="pt-head" src="${esc(photo)}" alt="" style="--x:${x * 100}%"></span>` : '';
+}
 /** The face to show for a driver: their photo, else a head cut from their full-body picture (or its fallbacks). */
 function headOf(c, id, s = curSeason()) { return driverPhoto(c, id) || bodyHead(bodyFor(c, id, s)?.url); }
 /** headOf for the story graphics, waiting for the cut. */
