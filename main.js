@@ -101,6 +101,22 @@ function appShortcuts() {
   const ad = app.getPath('appData');
   return [path.join(app.getPath('desktop'), 'Pitwall.lnk'), path.join(ad, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Pitwall.lnk'), path.join(ad, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', 'Pitwall.lnk')];
 }
+/*
+  The taskbar button: Windows draws it from the app's ID (the same one the installer gives the shortcuts) and the
+  window's relaunch icon, not from the window's own icon, so without these it showed the .exe's icon (Electron's: the
+  build doesn't write Pitwall's into the .exe). Running from source gets its own ID, so it isn't grouped with the
+  installed Pitwall.
+*/
+const APP_ID = app.isPackaged ? 'app.pitwall.f1career' : 'app.pitwall.f1career.dev';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+const savedAppIcon = () => { try { const x = fs.readdirSync(dataDir()).find(f => /^app-icon-[0-9a-f]{10}\.ico$/.test(f)); return x ? path.join(dataDir(), x) : null; } catch { return null; } };
+function taskbarIcon(ico) {
+  if (process.platform !== 'win32' || !win || win.isDestroyed() || !ico) return;
+  try {
+    win.setAppDetails({ appId: APP_ID, appIconPath: ico, appIconIndex: 0, relaunchDisplayName: 'Pitwall',
+      relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${app.getAppPath()}"` });
+  } catch { /* the window's own icon stays */ }
+}
 ipcMain.handle('app:icon', (_e, png) => {
   try {
     const img = png ? nativeImage.createFromDataURL(png) : nativeImage.createFromPath(APP_ICON_DEFAULT); if (img.isEmpty()) return { ok: false };
@@ -109,6 +125,7 @@ ipcMain.handle('app:icon', (_e, png) => {
     // (a new name for each picture: Windows keeps a shortcut's icon by its file's path, so a file changed in place could go on showing the old one)
     const data = icoFrom(img); const ico = path.join(dataDir(), `app-icon-${require('crypto').createHash('sha1').update(data).digest('hex').slice(0, 10)}.ico`);
     if (!fs.existsSync(ico)) fs.writeFileSync(ico, data);
+    taskbarIcon(ico);
     let changed = 0;
     for (const lnk of appShortcuts()) {
       try { if (!fs.existsSync(lnk)) continue; const L = shell.readShortcutLink(lnk); if (path.resolve(L.target || '').toLowerCase() !== path.resolve(process.execPath).toLowerCase()) continue;
@@ -129,7 +146,8 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#0B0F17',
     title: 'Pitwall',
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    // the logo's icon from last time, so the taskbar shows it before the window has drawn it again
+    icon: savedAppIcon() || path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -138,6 +156,7 @@ function createWindow() {
       sandbox: true,
     },
   });
+  taskbarIcon(savedAppIcon());
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   // the interface's size: what's picked in Settings (100% unless changed). Text and controls keep their size in a
   // bigger window, and the parts that can grow (pages, the helmet editor's view) take the extra room, as in other apps.
