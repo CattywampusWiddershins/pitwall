@@ -59,7 +59,7 @@ function renderDashboard() {
     </div>
 
     <div class="dh-card"><div class="dh-h"><h2 class="f1-h3">Recent results</h2><button class="btn sm ghost" data-act="nav" data-view="calendar">Full calendar</button></div>
-      ${played.length ? `<div class="dh-res">${played.slice(-7).reverse().map(({ r, i, br }) => `<button class="dh-rc" data-act="open-round" data-round="${r.id}">${flagHtml(roundFlagCode(r), 20) ? `<span class="f1-flag">${flagHtml(roundFlagCode(r), 20)}</span>` : ''}<span class="dh-g">R${i + 1} · ${esc(r.name)}</span>${pos(br.r)}<span class="dh-q">${br.q ? `Q P${br.q}` : 'Q –'}${br.s != null ? ` · S ${typeof br.s === 'number' ? 'P' + br.s : esc(br.s)}` : ''}${br.fl ? ' · <span class="fl">FL</span>' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No sessions logged yet.</div>'}</div>
+      ${played.length ? `<div class="dh-res">${played.slice(-7).map(({ r, i, br }) => `<button class="dh-rc" data-act="open-round" data-round="${r.id}">${flagHtml(roundFlagCode(r), 20) ? `<span class="f1-flag">${flagHtml(roundFlagCode(r), 20)}</span>` : ''}<span class="dh-g">R${i + 1} · ${esc(r.name)}</span>${pos(br.r)}<span class="dh-q">${br.q ? `Q P${br.q}` : 'Q –'}${br.s != null ? ` · S ${typeof br.s === 'number' ? 'P' + br.s : esc(br.s)}` : ''}${br.fl ? ' · <span class="fl">FL</span>' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No sessions logged yet.</div>'}</div>
 
     <div class="dh-two">
       <div><div class="dh-h"><h2 class="f1-h3">Teammate battle</h2><button class="btn sm ghost" data-act="nav" data-view="h2h">Details</button></div>${mate ? mateGfx(c, s, mate) : '<div class="empty">No teammate this season.</div>'}</div>
