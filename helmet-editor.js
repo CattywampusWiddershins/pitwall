@@ -178,6 +178,58 @@ function bc1Encode(px, w, h) {
 const halve = (px, w, h) => { const w2 = w >> 1, h2 = h >> 1, o = Buffer.alloc(w2 * h2 * 4); for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) for (let c = 0; c < 4; c++) { const q = (a, b) => px[((y * 2 + b) * w + x * 2 + a) * 4 + c]; o[(y * w2 + x) * 4 + c] = (q(0, 0) + q(1, 0) + q(0, 1) + q(1, 1) + 2) >> 2; } return o; };
 const half2float = (h) => { const s = h >> 15, e = (h >> 10) & 31, f = h & 1023; return (s ? -1 : 1) * (e === 0 ? f / 1024 * 2 ** -14 : (1 + f / 1024) * 2 ** (e - 15)); };
 
+// ---- car numbers: each team's numbers as the game draws them (teams/<team>/textures/<team>_driver_<n>.tif.mipmaps,
+// 1 to 99). A picture is BC3 or BC1 with the driver's name and one to three copies of the number. Its size: the
+// .tif.image header in the team's archive has the biggest level kept there (width and height at 12 and 16), doubled
+// for each level in the .mipmaps file (the count after the file name in the mip table); the top level is one LZ4
+// block at the start of the file. The number is the tallest band of rows; of its copies (groups of columns), the
+// lightest is taken.
+function bc3Decode(d, w, h) {
+  const o = Buffer.alloc(w * h * 4); let p = 0;
+  for (let by = 0; by < h / 4; by++) for (let bx = 0; bx < w / 4; bx++) {
+    const a0 = d[p], a1 = d[p + 1]; const A = [a0, a1];
+    if (a0 > a1) for (let i = 1; i < 7; i++) A.push(((7 - i) * a0 + i * a1) / 7 | 0); else { for (let i = 1; i < 5; i++) A.push(((5 - i) * a0 + i * a1) / 5 | 0); A.push(0, 255); }
+    const lo = d.readUInt32LE(p + 2), hi = d.readUInt16LE(p + 6); const ai = (k) => k < 10 ? (lo >>> (3 * k)) & 7 : k === 10 ? ((lo >>> 30) | ((hi & 1) << 2)) & 7 : (hi >>> (3 * k - 32)) & 7;
+    const ca = d.readUInt16LE(p + 8), cb = d.readUInt16LE(p + 10), bits = d.readUInt32LE(p + 12); const CA = c565(ca), CB = c565(cb);
+    const C = [CA, CB, CA.map((x, i) => (2 * x + CB[i]) / 3 | 0), CA.map((x, i) => (x + 2 * CB[i]) / 3 | 0)]; p += 16;
+    for (let k = 0; k < 16; k++) { const q = ((by * 4 + (k >> 2)) * w + bx * 4 + (k & 3)) * 4; const c = C[(bits >>> (2 * k)) & 3]; o[q] = c[0]; o[q + 1] = c[1]; o[q + 2] = c[2]; o[q + 3] = A[ai(k)]; }
+  }
+  return o;
+}
+/** BC1 with its one-bit transparency (colour 3 of a 3-colour block is clear). */
+function bc1Alpha(d, w, h) {
+  const o = Buffer.alloc(w * h * 4); let p = 0;
+  for (let by = 0; by < h / 4; by++) for (let bx = 0; bx < w / 4; bx++) {
+    const a = d.readUInt16LE(p), b = d.readUInt16LE(p + 2), bits = d.readUInt32LE(p + 4); p += 8; const A = c565(a), B = c565(b);
+    const C = a > b ? [A, B, A.map((x, i) => (2 * x + B[i]) / 3 | 0), A.map((x, i) => (x + 2 * B[i]) / 3 | 0)] : [A, B, A.map((x, i) => (x + B[i]) / 2 | 0), null];
+    for (let k = 0; k < 16; k++) { const col = C[(bits >>> (2 * k)) & 3]; const q = ((by * 4 + (k >> 2)) * w + bx * 4 + (k & 3)) * 4; if (col) { o[q] = col[0]; o[q + 1] = col[1]; o[q + 2] = col[2]; o[q + 3] = 255; } }
+  }
+  return o;
+}
+function pngEncode(rgba, w, h) {
+  const chunk = (t, dt) => { const l = Buffer.alloc(4); l.writeUInt32BE(dt.length); const td = Buffer.concat([Buffer.from(t), dt]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
+  const raw = Buffer.alloc((w * 4 + 1) * h); for (let y = 0; y < h; y++) rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+function numberCrop(o, w, h) {
+  const op = (x, y) => o[(y * w + x) * 4 + 3] > 40; const rowOn = (y) => { for (let x = 0; x < w; x++) if (op(x, y)) return true; return false; };
+  const runs = []; let st = -1, gap = 0;
+  for (let y = 0; y <= h; y++) { const on = y < h && rowOn(y); if (on) { if (st < 0) st = y; gap = 0; } else if (st >= 0 && (++gap > 3 || y === h)) { runs.push([st, y - gap]); st = -1; gap = 0; } }
+  if (!runs.length) return null;
+  const [top, bot] = runs.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
+  const colOn = (x) => { for (let y = top; y <= bot; y++) if (op(x, y)) return true; return false; };
+  const need = Math.max(8, (bot - top) * 0.25); const groups = []; let g0 = -1, last = -1;
+  for (let x = 0; x <= w; x++) { const on = x < w && colOn(x); if (on) { if (g0 < 0) g0 = x; last = x; } else if (g0 >= 0 && (x - last > need || x === w)) { groups.push([g0, last]); g0 = -1; } }
+  const light = ([a, b]) => { let s = 0, n = 0; for (let y = top; y <= bot; y += 2) for (let x = a; x <= b; x += 2) { const q = (y * w + x) * 4; if (o[q + 3] > 200) { s += o[q] + o[q + 1] + o[q + 2]; n++; } } return n ? s / n : 0; };
+  const [x0, x1] = groups.reduce((m, g) => light(g) > light(m) + 30 ? g : m, groups[0]);
+  const cw = x1 - x0 + 1, ch = bot - top + 1; const c = Buffer.alloc(cw * ch * 4);
+  for (let r = 0; r < ch; r++) o.copy(c, r * cw * 4, ((top + r) * w + x0) * 4, ((top + r) * w + x1 + 1) * 4);
+  return { rgba: c, w: cw, h: ch };
+}
+// Pitwall's teams by the game's folder names (some still the old team's)
+const NUM_TEAMS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'lotus', aston: 'force_india', rb: 'toro_rosso', sauber: 'sauber', audi: 'sauber', cadillac: 'gm_cadillac' };
+
 module.exports = function createHelmetEditor({ dataDir }) {
   const root = () => path.join(dataDir(), 'editor');
   const cacheDir = () => path.join(root(), 'cache');
@@ -570,6 +622,37 @@ module.exports = function createHelmetEditor({ dataDir }) {
     delete d.pitwallDesign; d.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); d.at = new Date().toISOString(); d.kind = ['helmet', 'car', 'sticker'].includes(d.kind) ? d.kind : 'helmet';
     save(d); return { ok: true, id: d.id, kind: d.kind, name: d.name };
   }
+  /**
+   * A team's car number as the game draws it, as a PNG data URL (cut out once, then kept in the editor folder), or
+   * null when there's no drawing (a team the game doesn't have, a number outside 1–99, or no game on this PC).
+   * team: Pitwall's team id; year: the season (2026 on: the 2026 cars).
+   */
+  const numDir = () => path.join(root(), 'numbers');
+  const numMiss = new Set();
+  function carNumber(team, n, year) {
+    const folder = NUM_TEAMS[team]; n = Math.round(+n);
+    if (!folder || !(n >= 1 && n <= 99)) return null;
+    const pkg = +year >= 2026 ? 'f1_2026_vehicle_package' : 'f1_2025_vehicle_package';
+    const file = path.join(numDir(), `${pkg}_${folder}_${n}.png`); const key = file;
+    try { return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64'); } catch { /* not cut out yet */ }
+    if (numMiss.has(key)) return null;
+    try {
+      const game = findGame(); if (!game) { numMiss.add(key); return null; }
+      const erp = path.join(game, '2025_asset_groups', pkg, 'teams', folder, 'wep', folder + '.erp');
+      const b = fs.readFileSync(erp); const E = readErp(b);
+      const r = E.res.find(x => x.id.endsWith(`/${folder}_driver_${n}.tif.image`)); if (!r) { numMiss.add(key); return null; }
+      // the header has the size of the biggest level kept in the archive; each level in the .mipmaps file doubles it
+      const hd = fragOf(b, E, r.frags[0]); const tb = fragOf(b, E, r.frags[2]); const z = tb.indexOf(0); const nBig = tb.readUInt32LE(z + 1);
+      const w = hd.readUInt32LE(12) << nBig, h = hd.readUInt32LE(16) << nBig;
+      if (!w || !h || w > 4096 || h > 4096) { numMiss.add(key); return null; }
+      // the top level's size (the mip table after the file name): w × h is BC3, half that BC1
+      const size = Number(tb.readBigUInt64LE(z + 1 + 4 + 2 + 16)); const bc1 = size === w * h / 2;
+      const mm = fs.readFileSync(path.join(game, pkg, 'teams', folder, 'textures', `${folder}_driver_${n}.tif.mipmaps`));
+      const top = lz4Block(mm, 0, bc1 ? w * h / 2 : w * h)[0]; const cut = numberCrop(bc1 ? bc1Alpha(top, w, h) : bc3Decode(top, w, h), w, h); if (!cut) { numMiss.add(key); return null; }
+      const png = pngEncode(cut.rgba, cut.w, cut.h); fs.mkdirSync(numDir(), { recursive: true }); fs.writeFileSync(file, png);
+      return 'data:image/png;base64,' + png.toString('base64');
+    } catch { numMiss.add(key); return null; }
+  }
   function remove(id) { if (!okId(id)) return false; try { fs.rmSync(path.join(designsDir(), id + '.json'), { force: true }); return true; } catch { return false; } }
-  return { load, carLoad, carModel, carExport, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
+  return { load, carLoad, carModel, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
 };

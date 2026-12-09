@@ -38,8 +38,9 @@ const UI_STYLES = [
 ];
 const uiStyle = () => UI_STYLES.some(x => x[0] === state.uiStyle) ? state.uiStyle : 'classic';
 const LOOK_PALETTES = { broadcast: ['#15151E', '#1F1F27', '#26262F', '#2E2E38', '#363642', '#0E0E14'], paddock: ['#F4F4F1', '#FFFFFF', '#F7F7F4', '#EDEDE8', '#DCDCD5', '#FFFFFF'] };
-/** Your uploaded fonts: a display face (headings, numbers; regular and bold) and a body face. */
-const FONT_SLOTS = [['display', 'Display (headings and numbers)', 400], ['displayBold', 'Display, bold', 700], ['body', 'Body text', 400]];
+/** Your uploaded fonts: a display face (headings, numbers; regular and bold), a body face, and one for first names (a
+ *  script, as F1 has used since 2025: the driver pages and the graphics; without one, first names use the display face). */
+const FONT_SLOTS = [['display', 'Display (headings and numbers)', 400], ['displayBold', 'Display, bold', 700], ['body', 'Body text', 400], ['first', 'First names (driver pages and graphics)', 400]];
 let sysFonts = null; // fonts installed on this PC, once listed: [{ full, family }]
 /** A copy of an installed font's file, as a data URL (for devices that don't have it): null where it can't be read. */
 async function localFontData(name) {
@@ -61,16 +62,16 @@ function applyFonts() {
   const face = (fam, k, w) => !F[k] ? '' : `@font-face { font-family: "${fam}"; src: ${[F[k].local ? `local("${q(F[k].local)}")` : '', F[k].data ? `url("${F[k].data}")` : ''].filter(Boolean).join(', ')}; font-weight: ${w}; font-display: swap; }`;
   const fallback = (k) => F[k]?.local ? `"${q(F[k].family || F[k].local)}", ` : '';
   const disp = F.display || F.displayBold; const bodyF = F.body;
-  el.textContent = [face('PW Display', 'display', '100 599'), face('PW Display', 'displayBold', '600 900'), face('PW Body', 'body', '100 900'),
-    `:root { ${disp ? `--font-display: "PW Display", ${fallback('display') || fallback('displayBold')}"Bahnschrift", "Barlow Condensed", sans-serif;` : ''} ${bodyF ? `--font-body: "PW Body", ${fallback('body')}"Segoe UI", system-ui, sans-serif;` : ''} }`].join('\n');
+  el.textContent = [face('PW Display', 'display', '100 599'), face('PW Display', 'displayBold', '600 900'), face('PW Body', 'body', '100 900'), face('PW First', 'first', '100 900'),
+    `:root { ${disp ? `--font-display: "PW Display", ${fallback('display') || fallback('displayBold')}"Bahnschrift", "Barlow Condensed", sans-serif;` : ''} ${bodyF ? `--font-body: "PW Body", ${fallback('body')}"Segoe UI", system-ui, sans-serif;` : ''} ${F.first ? `--font-first: "PW First", ${fallback('first')}var(--font-display);` : ''} }`].join('\n');
 }
 function fontsPanel() {
   const F = state.fonts || {};
   return `<div class="panel"><div class="panel-h"><h2>Fonts</h2><span class="muted" style="font-size:12px">Use your own, such as F1’s fonts</span></div><div class="panel-b stack">
-    ${FONT_SLOTS.map(([k, l]) => `<div class="row" style="gap:8px"><span style="min-width:240px">${l}</span>${F[k] ? `<span class="muted" style="font-size:12px;font-family:${k === 'body' ? 'var(--font-body)' : 'var(--font-display)'};${k === 'displayBold' ? 'font-weight:700' : ''}">${esc(F[k].local ? `${F[k].local} (installed${F[k].data ? ', copied for your phone' : ''})` : F[k].name)}</span>${F[k].local && !F[k].data ? `<button class="btn sm" data-act="font-embed" data-k="${k}">Copy for your phone</button>` : ''}<button class="btn sm ghost" data-act="font-clear" data-k="${k}">Remove</button>` : `<label class="btn sm">Upload<input type="file" accept=".ttf,.otf,.woff,.woff2,font/*" data-ch="font-upload" data-k="${k}" hidden></label><span class="muted" style="font-size:12px">or</span><input type="text" list="sys-fonts" placeholder="An installed font…" data-ch="font-local" data-k="${k}" style="width:240px">`}</div>`).join('')}
+    ${FONT_SLOTS.map(([k, l]) => `<div class="row" style="gap:8px"><span style="min-width:240px">${l}</span>${F[k] ? `<span class="muted" style="font-size:12px;font-family:${k === 'body' ? 'var(--font-body)' : k === 'first' ? 'var(--font-first)' : 'var(--font-display)'};${k === 'displayBold' ? 'font-weight:700' : ''}">${esc(F[k].local ? `${F[k].local} (installed${F[k].data ? ', copied for your phone' : ''})` : F[k].name)}</span>${F[k].local && !F[k].data ? `<button class="btn sm" data-act="font-embed" data-k="${k}">Copy for your phone</button>` : ''}<button class="btn sm ghost" data-act="font-clear" data-k="${k}">Remove</button>` : `<label class="btn sm">Upload<input type="file" accept=".ttf,.otf,.woff,.woff2,font/*" data-ch="font-upload" data-k="${k}" hidden></label><span class="muted" style="font-size:12px">or</span><input type="text" list="sys-fonts" placeholder="An installed font…" data-ch="font-local" data-k="${k}" style="width:240px">`}</div>`).join('')}
     <datalist id="sys-fonts">${(sysFonts || []).map(x => `<option value="${esc(x.full)}">${esc(x.family)}</option>`).join('')}</datalist>
     <div class="row" style="gap:8px">${sysFonts ? `<span class="muted" style="font-size:12px">${plural(sysFonts.length, 'installed font')} listed: start typing a name to pick one</span>` : `<button class="btn sm ghost" data-act="font-list">List my installed fonts</button><span class="muted" style="font-size:12px">or type a font’s name</span>`}</div>
-    <p class="muted" style="font-size:12px;margin:0">F1’s fonts belong to Formula 1, so they can’t come with Pitwall: if you have them, upload the files here (TTF, OTF or WOFF). For the F1 look, use Formula1 Display Regular for display, Formula1 Display Bold for bold, and Titillium Web (free) or Formula1 Display Regular for body text. Fonts are kept with your data, so a paired phone or tablet shows them too (an installed font is copied in when you pick it).</p></div></div>`;
+    <p class="muted" style="font-size:12px;margin:0">F1’s fonts belong to Formula 1, so they can’t come with Pitwall: if you have them, upload the files here (TTF, OTF or WOFF). For the F1 look, use Formula1 Display Regular for display, Formula1 Display Bold for bold, Titillium Web (free) or Formula1 Display Regular for body text, and Northwell (a script by Set Sail Studios, sold separately) for first names. Fonts are kept with your data, so a paired phone or tablet shows them too (an installed font is copied in when you pick it).</p></div></div>`;
 }
 /*
   The app's icon: your logo (the one at the top left: yours if you uploaded one, else the F1 logo that comes with
@@ -368,10 +369,11 @@ function bodyFrame(url) {
 /**
  * A driver's portrait inside a positioned frame (the card): their own full body, else their photo, else their team's
  * (or the default) driver. x: where the head sits across the frame (0–1); span: how much of the figure fills the
- * frame's height (0.42: head to waist). Nobody is mirrored. '' when there is no picture.
+ * frame's height (0.42: head to waist); generic: false keeps to the driver's own pictures. Nobody is mirrored. ''
+ * when there is no picture.
  */
-function portrait(c, id, s, { x = 0.62, span = 0.42, top = 0.05, cls = '' } = {}) {
-  const own = bodyOf(c, id); const photo = driverPhoto(c, id); const b = own || (photo ? null : bodyFor(c, id, s));
+function portrait(c, id, s, { x = 0.62, span = 0.42, top = 0.05, cls = '', generic = true } = {}) {
+  const own = bodyOf(c, id); const photo = driverPhoto(c, id); const b = own || (photo || !generic ? null : bodyFor(c, id, s));
   if (b) {
     const f = bodyFrame(b.url) || { y0: 0.02, bh: 0.96, hx: 0.5 };
     return `<span class="pt ${cls}" data-look="${esc(b.look || 'center')}"><img class="pt-body" src="${esc(b.url)}" alt="" style="--span:${(span * f.bh).toFixed(4)};--y0:${f.y0.toFixed(4)};--hx:${f.hx.toFixed(4)};--x:${x * 100}%;--top:${top * 100}%"></span>`;

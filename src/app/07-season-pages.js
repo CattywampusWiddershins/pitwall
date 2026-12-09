@@ -28,7 +28,7 @@ function renderDashboard() {
   return `<div class="page">
     <section class="hero">
       <div class="stripes"></div>${carPhoto(c, team?.id) ? `<img class="hero-car" src="${esc(carPhoto(c, team.id))}" alt="">` : ''}
-      <div class="hero-pic">${avatar(c, s, PLAYER, 96)}<div class="big-num">${esc(s.drivers[PLAYER]?.number ?? c.profile.number)}</div></div>
+      <div class="hero-pic">${avatar(c, s, PLAYER, 96)}${(() => { const n = s.drivers[PLAYER]?.number ?? c.profile.number; const u = team && team.id !== MYTEAM && carNumUrl(team.id, n, s.year); return u ? `<img class="big-num game" src="${esc(u)}" alt="${esc(n)}">` : `<div class="big-num">${esc(n)}</div>`; })()}</div>
       <div style="position:relative;z-index:1;min-width:0">
         <span class="label">${s.year} season · ${esc(team?.name)}${isPrincipal(c) ? ' · lead driver' : ''}</span>
         <div class="name">${esc(dName(s, PLAYER))}</div>

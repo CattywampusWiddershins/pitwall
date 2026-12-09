@@ -387,12 +387,6 @@ function renderReview() {
 function nameParts(nm) { const ln = lastName(nm || ''); const fn = nm && nm.endsWith(ln) ? nm.slice(0, nm.length - ln.length).trim() : ''; return [fn, ln || nm || '']; }
 /** A tile with a colour edge: label, figure (with the green career figure) and a line under it. */
 const lvTile = (label, v, extra = '', sub = '') => `<div class="lv-tile"><small>${label}</small><b>${v}${extra}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
-/** Points season by season as bars, the seasons of your career lit up. rows: [{ year, pts, career }]. */
-function lvSeasons(rows, title = 'Points, season by season') {
-  if (rows.length < 2) return '';
-  const max = Math.max(1, ...rows.map(x => x.pts));
-  return `<div class="panel"><div class="panel-h"><h2>${title}</h2><span class="muted" style="font-size:12px">Brighter: your career</span></div><div class="panel-b"><div class="lv-seasons">${rows.map(x => `<div class="${x.career ? 'career' : ''}" style="height:${Math.max(1, x.pts / max * 100)}%" title="${x.year}: ${fmtPts(x.pts)} points"><em>${fmtPts(x.pts)}</em><span>${String(x.year).slice(2)}</span></div>`).join('')}</div></div></div>`;
-}
 const refName = (id) => D.DRIVERS[id]?.name || D.HIST_DRIVERS[id] || id;
 const fmtPts = (v) => Number.isInteger(v) ? String(v) : v.toFixed(1);
 /** What the green numbers count: everything added in this career, or just this season (a setting). */
@@ -468,27 +462,71 @@ function renderDrivers() {
   return `<div class="page">
     <div class="page-head"><div><h1>Drivers</h1><div class="sub">Real F1 career totals, plus every race logged in your career (in green: added in the career, or this season).</div></div>
       <div class="row">${addScopeSeg()}${sortSel('drv-sort-sel', k, [['wins', 'Wins'], ['titles', 'Titles'], ['podiums', 'Podiums'], ['poles', 'Poles'], ['starts', 'Starts'], ['pts', 'Points'], ['fls', 'Fastest laps'], ['winPct', 'Win %'], ['name', 'Name']])}<div class="seg">${[['grid', `${s.year} grid`], ['all', 'All drivers']].map(([v, l]) => `<button data-act="drv-scope" data-v="${v}" class="${scope === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
-    <div class="lv-grid drv">${rows.map(r => driverCard(c, s, r, name(r.id), known[r.id], ctx[ctx.length - 1])).join('')}</div>
+    <div class="f1-dgrid">${rows.map(r => driverCard(c, s, r, name(r.id), known[r.id], ctx[ctx.length - 1], k === 'wins' && scope === 'grid' ? '' : k)).join('')}</div>
   </div>`;
 }
 const sortSel = (ch, v, opts) => `<label class="row muted" style="gap:6px;font-size:13px">Sort <select data-ch="${ch}" style="width:auto">${opts.map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-/** A driver as a card in their team's colours: standing in front of their number, this season's place and points,
- *  the name stacked and the career totals along the bottom. */
-function driverCard(c, s, r, nm, entry, now = null) {
+/*
+  Car numbers as the game draws them: each team's own number for every number from 1 to 99, read from F1 25 on this PC
+  by the main process (cut out once and kept there). A team the game doesn't have (yours, My Team), or no game (a phone
+  or the browser), shows the number in the display font.
+*/
+const _carNums = new Map(); let _carNumWait = null;
+function carNumUrl(teamId, n, year) {
+  if (!window.api?.carNumber || !teamId || !(+n >= 1 && +n <= 99)) return null;
+  const k = `${teamId}:${+n}:${year >= 2026 ? 26 : 25}`; if (_carNums.has(k)) return _carNums.get(k);
+  _carNums.set(k, null);
+  window.api.carNumber(teamId, +n, year).then(u => { if (!u) return; _carNums.set(k, u); clearTimeout(_carNumWait); _carNumWait = setTimeout(() => render(), 60); }).catch(() => {});
+  return null;
+}
+/** A driver's number in their team's look: the game's drawing, else the display font. t: their team (or null). */
+function carNum(s, t, n, cls = '') {
+  if (n == null || n === '') return '';
+  const u = t && t.id !== MYTEAM && carNumUrl(t.id, n, s.year);
+  return u ? `<img class="carnum ${cls}" src="${esc(u)}" alt="${esc(n)}">` : `<span class="carnum txt ${cls}">${esc(n)}</span>`;
+}
+/** The country of a nationality (South African: South Africa), from the flags; the nationality where it isn't known. */
+let _natCountry = null;
+function natCountry(nat) {
+  if (!_natCountry) { _natCountry = { gb: 'United Kingdom' }; for (const [k, v] of Object.entries(A.country || {})) _natCountry[v] ||= k; }
+  return _natCountry[A.nat?.[nat]] || nat;
+}
+/** A round flag (the F1 pages' look). */
+const roundFlag = (nat) => { const f = natFlag(nat, 22); return f ? `<span class="f1-flag">${f}</span>` : ''; };
+const ordinal = (n) => n == null ? '–' : n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+/** The team-colour panel the F1 pages are drawn on: its colour and the ink that reads on it. */
+const f1Paint = (col) => `--c:${col};--i:${contrastInk(col)}`;
+/** A figure on the Statistics pages: label above, the value big. */
+const f1Stat = (label, v, extra = '') => `<div><small>${label}</small><b>${v}${extra}</b></div>`;
+/** A line of the summary card: label left, value right. */
+const f1Kv = (label, v, extra = '', title = '') => `<div class="f1-kv" ${title ? `title="${esc(title)}"` : ''}><small>${label}</small><b>${v}${extra}</b></div>`;
+/** "1 (×27)": a best finish and how often, where that's known (a win: the wins; else from the career's seasons). */
+function bestTimes(best, wins, seasons, realBest) {
+  if (best == null) return '–'; if (best === 1) return `1 <small>(×${wins})</small>`;
+  if (realBest != null && realBest <= best) return String(best); // real races before the career count too, and those aren't kept race by race
+  const n = seasons.reduce((a, x) => a + Object.values(x.o?.byRound || {}).filter(b => b.r === best).length, 0);
+  return n ? `${best} <small>(×${n})</small>` : String(best);
+}
+/**
+ * A driver as a card in their team's colours, as on F1's site: first name light and surname bold, the team, their
+ * number in the team's own look, the flag, and their portrait on the right. Top right: this season's place and points,
+ * or the figure the list is sorted by.
+ */
+function driverCard(c, s, r, nm, entry, now = null, sortBy = '') {
   const t = teamOf(s, r.id); const col = t?.color || '#5E6A82';
-  const add = (key, fmt) => plus(r.tot[key] - r.from[key], fmt);
   const nat = r.id === PLAYER_ID ? c.profile.nationality : r.bio?.nat;
   const row = t && now?.done ? now.ds.find(x => x.id === r.id) : null;
+  const [fn, ln] = nameParts(nm);
+  const SORTED = { wins: 'WINS', titles: 'TITLES', podiums: 'PODIUMS', poles: 'POLES', starts: 'STARTS', pts: 'PTS', fls: 'FASTEST LAPS' };
+  const chip = SORTED[sortBy] ? `${sortBy === 'titles' ? r.tot.titles.length : sortBy === 'pts' ? fmtPts(r.tot.pts) : r.tot[sortBy]} ${SORTED[sortBy]}` : sortBy === 'winPct' ? (r.tot.starts ? `${(r.tot.wins / r.tot.starts * 100).toFixed(1)}% WINS` : '') : row ? `P${row.pos} · ${fmtPts(row.pts)} PTS` : '';
   // on the grid: their picture, else their team's default driver; off it, only a picture of their own
-  const body = t ? bodyFor(c, r.id, s) : bodyOf(c, r.id);
-  const [fn, ln] = nameParts(nm); const age = ageNow(c, r.id);
-  const stat = (label, v, extra = '') => `<div><small>${label}</small>${v}${extra}</div>`;
-  return `<button class="lv-drv ${r.id === PLAYER ? 'me' : ''}" data-n="${esc(entry?.number ?? '')}" style="--c:${col}" data-act="open-driver" data-id="${r.id}">
-    ${r.id === PLAYER ? `<span class="lv-tag">${isPrincipal(c) ? 'Lead driver' : 'You'}</span>` : r.bio?.fictional ? '<span class="lv-tag">Fictional</span>' : ''}
-    ${row ? `<div class="lv-hd"><div class="p">P${row.pos}</div><div class="pt">${fmtPts(row.pts)} PTS</div></div>` : ''}
-    ${body ? `<img class="lv-body" src="${esc(body.url)}" alt="" loading="lazy">` : `<span class="lv-face">${avatar(c, s, r.id, 120)}</span>`}
-    <div class="lv-nm">${fn ? `<span>${esc(fn)}</span>` : ''}<b>${esc(ln)}</b><i>${natFlag(nat, 11)} ${t ? esc(t.name) : r.bio?.feeder ? esc(r.bio.feeder) : 'Not on the grid'}${age != null ? ` · ${age}` : ''}</i></div>
-    <div class="lv-foot"><div class="lv-stats">${stat('Titles', r.tot.titles.length || '–')}${stat('Wins', r.tot.wins, add('wins'))}${stat('Podiums', r.tot.podiums, add('podiums'))}${stat('Poles', r.tot.poles, add('poles'))}${stat('Starts', r.tot.starts, add('starts'))}</div></div>
+  const pic = portrait(c, r.id, s, { generic: !!t, cls: 'f1-pt' });
+  return `<button class="f1-dcard f1-paint ${r.id === PLAYER ? 'me' : ''}" style="${f1Paint(col)}" data-act="open-driver" data-id="${r.id}">
+    ${pic || `<span class="f1-face">${avatar(c, s, r.id, 96)}</span>`}
+    ${chip ? `<span class="f1-chip">${chip}</span>` : ''}${r.id === PLAYER ? `<span class="f1-tag">${isPrincipal(c) ? 'Lead driver' : 'You'}</span>` : r.bio?.fictional ? '<span class="f1-tag">Fictional</span>' : ''}
+    <span class="f1-fn">${esc(fn)}</span><span class="f1-ln">${esc(ln)}</span>
+    <span class="f1-tm">${t ? esc(t.name) : r.bio?.feeder ? esc(r.bio.feeder) : 'Not on the grid'}</span>
+    ${carNum(s, t, entry?.number)}${roundFlag(nat)}
   </button>`;
 }
 
@@ -521,27 +559,31 @@ function renderDriver() {
 
   return `<div class="page">
     <div class="row"><button class="btn sm ghost" data-act="nav" data-view="drivers">${ICON.left} All drivers</button></div>
-    <section class="lv-hero" style="--c:${col}">
-      <div class="l"><div>
-        <div class="kick">${team ? `<button data-act="open-team" data-id="${team.id}" class="link-btn">${esc(team.name)}</button>` : `Not on the ${s.year} grid`}${d.number ? ` · #${esc(d.number)}` : ''}${nat ? ` · ${natFlag(nat, 12)} ${esc(nat)}` : ''}${age != null ? ` · ${age}` : ''}${isMe ? ` · <span class="tag">${isPrincipal(c) ? 'Your lead driver' : 'You'}</span>` : ''}${bio?.fictional ? ' · <span class="tag">Fictional</span>' : ''}</div>
-        <h1>${(() => { const [fn, ln] = nameParts(name); return `${fn ? `<span>${esc(fn)}</span>` : ''}${esc(ln)}`; })()}</h1></div>
-        <div class="facts">${[me && team ? [`${s.year}`, (() => { const p = driverStandings(s).find(x => x.id === id); return p && roundsDone(s) ? `P${p.pos} · ${fmtPts(p.pts)} pts` : 'Not started'; })()] : null,
-          [ 'Debut', bio?.debut || (seasons[0] ? `${seasons[0].s.year} ${gpShort(activeRounds(seasons[0].s)[0])}` : '–') ], firstWin ? ['First win', firstWin] : null,
-          isYou ? null : ['Contract', contractTxt(c, latestSeason(), id)]].filter(Boolean).map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div>
-      </div>
-      <div class="r">${d.number ? `<span class="num">${esc(d.number)}</span>` : ''}${(() => { const b = team ? bodyFor(c, id, s) : bodyOf(c, id); return b ? `<img class="big" src="${esc(b.url)}" alt="">` : `<span class="face">${avatar(c, s, id, 160)}</span>`; })()}</div>
+    <section class="f1-dhero f1-paint" style="${f1Paint(col)}">
+      <div class="l">${(() => { const [fn, ln] = nameParts(name); return `${fn ? `<span class="f1-sig">${esc(fn)}</span>` : ''}<h1 class="f1-big fit">${esc(ln)}</h1>`; })()}
+        <div class="f1-meta">${nat ? `<span>${roundFlag(nat)} ${esc(natCountry(nat))}</span>` : ''}${team ? `<button data-act="open-team" data-id="${team.id}" class="link-btn">${esc(team.name)}</button>` : `<span>Not on the ${s.year} grid</span>`}${d.number ? `<span>${esc(d.number)}</span>` : ''}</div>
+        <div class="f1-facts">${[age != null ? ['Age', String(age)] : null, ['Debut', bio?.debut || (seasons[0] ? `${seasons[0].s.year} ${gpShort(activeRounds(seasons[0].s)[0])}` : '–')], firstWin ? ['First win', firstWin] : null,
+          isYou ? null : ['Contract', contractTxt(c, latestSeason(), id)]].filter(Boolean).map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join('')}</div></div>
+      <div class="r">${carNum(s, team, d.number, 'f1-bgnum')}${portrait(c, id, s, { x: 0.55, span: 0.6, top: 0.06, generic: !!team, cls: 'f1-pt' }) || `<span class="f1-face big">${avatar(c, s, id, 160)}</span>`}
+        <div class="f1-badges">${isMe ? `<span class="f1-tag">${isPrincipal(c) ? 'Your lead driver' : 'You'}</span>` : ''}${bio?.fictional ? '<span class="f1-tag">Fictional</span>' : ''}${titles.length ? `<span class="f1-tag">${titles.length}× champion</span>` : ''}</div></div>
     </section>
     <div class="lv-tools">${inCareer ? `<button class="btn sm" data-act="driver-h2h" data-id="${id}">${isMe ? 'Head to head' : 'Compare with you'}</button>` : ''}${isYou ? '' : `<button class="btn sm" data-act="tr-new" data-driver="${id}">${ICON.swap} Transfer</button>`}${pictureControls('driver', id, !!driverPhoto(c, id))}</div>
     ${bodyControls(c, id, { thumb: false })}
     ${numberOneToggle(c, id)}
 
-    <div class="row add-scope-row">${addScopeSeg()}</div>
-    <div class="lv-tiles" style="--c:${col}">
-      ${lvTile('Titles', titles.length || '–', '', titles.length ? titles.join(', ') : tot.bestChamp ? `Best: P${tot.bestChamp}` : '')}
-      ${lvTile('Wins', tot.wins, plus(add('wins')))}${lvTile('Podiums', tot.podiums, plus(add('podiums')))}${lvTile('Poles', tot.poles, plus(add('poles')))}
-      ${lvTile('Starts', tot.starts, plus(add('starts')))}${lvTile('Fastest laps', tot.fls, plus(add('fls')))}${lvTile('Points', fmtPts(tot.pts), plus(add('pts'), fmtPts))}
+    <div class="f1-stats">
+      <div><h2 class="f1-h">Statistics</h2>${me ? (() => { const p = driverStandings(s).find(x => x.id === id); const spr = me.sprPts || 0; const top10 = me.posCount.slice(0, 10).reduce((a, b) => a + b, 0); return `<h3 class="f1-h3">${s.year} season</h3>
+        <div class="f1-sblock">${f1Stat('Season position', p && roundsDone(s) ? ordinal(p.pos) : '–')}${f1Stat('Season points', fmtPts(me.pts))}<hr>
+          ${f1Stat('Grand Prix races', me.starts)}${f1Stat('Grand Prix points', fmtPts(me.pts - spr))}${f1Stat('Grand Prix wins', me.wins)}${f1Stat('Grand Prix podiums', me.podiums)}
+          ${f1Stat('Grand Prix poles', me.poles)}${f1Stat('Grand Prix top 10s', top10)}${f1Stat('Fastest laps', me.fls)}${f1Stat('DNFs', me.dnfs)}
+          ${spr ? `<hr>${f1Stat('Sprint points', fmtPts(spr))}${f1Stat('Average finish', fmtAvg(avg(me.finPos)))}` : ''}</div>`; })() : `<p class="muted">Not on the ${s.year} grid.</p>`}</div>
+      <div class="f1-scard"><div class="row" style="justify-content:space-between;align-items:center"><h3 class="f1-h3">Career stats</h3>${addScopeSeg()}</div>
+        ${f1Kv('Grands Prix entered', tot.starts, plus(add('starts')))}${f1Kv('Career points', fmtPts(tot.pts), plus(add('pts'), fmtPts))}
+        ${f1Kv('Highest race finish', bestTimes(tot.bestFinish, tot.wins, seasons, bio?.starts ? bio.bestFinish : null))}${f1Kv('Wins', tot.wins, plus(add('wins')))}
+        ${f1Kv('Podiums', tot.podiums, plus(add('podiums')))}${f1Kv('Pole positions', tot.poles, plus(add('poles')))}${f1Kv('Fastest laps', tot.fls, plus(add('fls')))}
+        ${f1Kv('World championships', titles.length, '', titles.length ? titles.join(', ') : tot.bestChamp ? `Best: P${tot.bestChamp}` : '')}</div>
     </div>
-    <div style="--c:${col}">${lvSeasons(seasons.filter(x => x.o.starts).map(x => ({ year: x.s.year, pts: x.o.pts, career: !isHist(x.s) })))}</div>
+    <div class="f1-redbar"></div>
 
     <div class="panel"><div class="panel-h"><h2>Career by season</h2><span class="muted" style="font-size:12px">Green figures are what this driver has added in your career</span></div><div class="panel-b tight table-wrap"><table>
       <thead><tr><th>Season</th><th>Team</th><th class="num">Pos</th><th class="num">Starts</th><th class="num">Pts</th><th class="num">Wins</th><th class="num">Pod</th><th class="num">Poles</th><th class="num">FL</th><th class="num">DNF</th><th class="num">Avg finish</th></tr></thead>
@@ -642,26 +684,27 @@ function renderTeams() {
   return `<div class="page">
     <div class="page-head"><div><h1>Teams</h1><div class="sub">Real F1 team records, plus every race logged in your career (in green: added in the career, or this season).</div></div>
       <div class="row">${addScopeSeg()}${sortSel('tm-sort-sel', k, [['conTitles', 'Constructors’ titles'], ['drvTitles', 'Drivers’ titles'], ['wins', 'Wins'], ['poles', 'Poles'], ['podiums', 'Podiums'], ['starts', 'Starts'], ['winPct', 'Win %'], ['name', 'Name']])}<div class="seg">${[['grid', `${s.year} grid`], ['all', 'All teams']].map(([v, l]) => `<button data-act="tm-scope" data-v="${v}" class="${scope === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
-    <div class="lv-grid">${rows.map(r => teamCard(c, s, r, ctx[ctx.length - 1])).join('')}</div>
+    <div class="f1-tgrid">${rows.map(r => teamCard(c, s, r, ctx[ctx.length - 1], k === 'conTitles' && scope === 'grid' ? '' : k)).join('')}</div>
   </div>`;
 }
-/** A team as a card in its livery: this season's place and points, its car and logo, its drivers and the record. */
-function teamCard(c, s, r, now = null) {
+/** A team as a card in its colours, as on F1's site. sortBy: the figure the list is sorted by (shown in the corner). */
+function teamCard(c, s, r, now = null, sortBy = '') {
   const t = s.teams.find(x => x.id === r.id); const bio = D.TEAM_BIO[r.id];
-  const add = (key) => plus(r.tot[key] - r.from[key]);
-  const row = t && now?.done ? now.cs.find(x => x.team.id === r.id) : null; const lead = now?.cs?.[0]?.pts || 0;
+  const row = t && now?.done ? now.cs.find(x => x.team.id === r.id) : null;
   const logo = teamLogoUrl(c, r.id) || teamLogoUrl(c, teamRoot(r.id)); const car = carPhoto(c, r.id);
   const short = bio?.short || r.meta.name.slice(0, 3).toUpperCase();
   const sub = r.id === MYTEAM && c.myTeam ? [c.myTeam.founded && `Since ${c.myTeam.founded}`, c.myTeam.engine].filter(Boolean).join(' · ') : [bio?.since && `Since ${bio.since}`, bio?.engine].filter(Boolean).join(' · ');
-  const stat = (label, v, extra = '') => `<div><small>${label}</small>${v}${extra}</div>`;
-  const who = (d) => { const [fn, ln] = nameParts(dName(s, d)); return `<span>${avatar(c, s, d, 26)}${fn ? esc(fn) + ' ' : ''}<b>${esc(ln)}</b></span>`; };
-  return `<button class="lv-team ${r.id === s.playerTeamId ? 'me' : ''}" style="--c:${r.meta.color}" data-act="open-team" data-id="${r.id}">
-    <div class="lv-top"><div class="lv-pos">${row ? 'P' + row.pos : esc(short)}<small>${t ? `${s.year} · ${row ? fmtPts(row.pts) + ' PTS' : 'NOT STARTED'}` : r.meta.lastYear ? `LAST RACED ${r.meta.lastYear}` : 'NOT ON THE GRID'}</small></div><div class="lv-nm">${esc(r.meta.name)}<span>${esc(sub)}</span></div></div>
-    ${logo ? `<img class="lv-logo" src="${esc(logo)}" alt="">` : ''}${r.src?.fictional ? '<span class="lv-tag">Fictional</span>' : ''}
-    ${car ? `<img class="lv-car" src="${esc(car)}" alt="" loading="lazy">` : `<div class="lv-ph">${esc(short)}</div>`}
-    <div class="lv-foot"><div class="lv-who">${t ? t.drivers.filter(Boolean).map(who).join('') : '<span class="muted">Not on the grid</span>'}</div>
-      <div class="lv-stats">${stat('Constr.', r.tot.conTitles.length || '–')}${stat('Drivers’', r.tot.drvTitles || '–')}${stat('Wins', r.tot.wins, add('wins'))}${stat('Poles', r.tot.poles, add('poles'))}${stat('Podiums', r.tot.podiums, add('podiums'))}</div>
-      ${row ? `<div class="lv-pts"><span class="t"><i style="width:${lead ? Math.max(1, row.pts / lead * 100) : 0}%"></i></span>${fmtPts(row.pts)} PTS</div>` : ''}</div>
+  // F1's look: the name, both drivers with small portraits, the logo in a circle, the car side-on; this season's place
+  // and points bottom right (or the figure the list is sorted by)
+  const SORTED = { conTitles: [r.tot.conTitles.length, 'TITLES'], drvTitles: [r.tot.drvTitles, 'DRIVERS’ TITLES'], wins: [r.tot.wins, 'WINS'], poles: [r.tot.poles, 'POLES'], podiums: [r.tot.podiums, 'PODIUMS'], starts: [r.tot.starts, 'STARTS'], winPct: [r.tot.starts ? (r.tot.wins / r.tot.starts * 100).toFixed(1) + '%' : '–', 'WINS'] }[sortBy];
+  const corner = SORTED ? `<b>${SORTED[0]}</b><small>${SORTED[1]}</small>` : row ? `<b>P${row.pos}</b><small>${fmtPts(row.pts)} PTS</small>` : `<b>${esc(short)}</b><small>${t ? 'NOT STARTED' : r.meta.lastYear ? `LAST RACED ${r.meta.lastYear}` : 'NOT ON THE GRID'}</small>`;
+  const who = (d) => { const [fn, ln] = nameParts(dName(s, d)); return `<span><span class="f1-av">${portrait(c, d, s, { x: 0.5, span: 0.16, top: 0.06 }) || avatar(c, s, d, 22)}</span>${fn ? esc(fn) + ' ' : ''}<b>${esc(ln)}</b></span>`; };
+  return `<button class="f1-tcard f1-paint ${r.id === s.playerTeamId ? 'me' : ''}" style="${f1Paint(r.meta.color)}" data-act="open-team" data-id="${r.id}">
+    <span class="f1-tn">${esc(r.meta.name)}</span>
+    <span class="f1-who">${t ? t.drivers.filter(Boolean).map(who).join('') : `<span>${esc(sub) || 'Not on the grid'}</span>`}</span>
+    ${logo ? `<span class="f1-lg"><img src="${esc(logo)}" alt=""></span>` : ''}${r.src?.fictional ? '<span class="f1-tag">Fictional</span>' : ''}
+    ${car ? `<img class="f1-car" src="${esc(car)}" alt="" loading="lazy">` : `<span class="f1-ph">${esc(short)}</span>`}
+    <span class="f1-corner">${corner}</span>
   </button>`;
 }
 
@@ -678,30 +721,35 @@ function renderTeam() {
   const st = seasonStats(s); const cs = constructorStandings(s, st);
   const cur = cs.find(x => x.team.id === id);
   const lineup = onGrid ? onGrid.drivers.filter(Boolean) : [];
-  const col2 = isMine ? c.myTeam.color2 : bio.color2 || meta.color;
   // every driver who has raced for the team in this career
   const alumni = {};
   for (const x of seasons) for (const d of x.drivers) { const o = seasonStatsCache(x.s)[d]; const a = (alumni[d] ||= { id: d, s: x.s, seasons: [], pts: 0, wins: 0, podiums: 0 }); a.seasons.push(x.s.year); a.s = x.s; a.pts += o?.pts || 0; a.wins += o?.wins || 0; a.podiums += o?.podiums || 0; }
   return `<div class="page">
     <div class="row"><button class="btn sm ghost" data-act="nav" data-view="teams">${ICON.left} All teams</button></div>
-    <section class="lv-hero" style="--c:${meta.color}">
-      <div class="l"><div>
-        <div class="kick">${onGrid ? `${s.year} constructors · ${cur && roundsDone(s) ? `P${cur.pos} · ${fmtPts(cur.pts)} pts` : 'season not started'}` : `Not on the ${s.year} grid`}${src?.fictional ? ' · <span class="tag">Fictional</span>' : ''}${isMine ? ' · <span class="tag">Your team</span>' : ''}</div>
-        <h1>${esc(meta.name)}</h1></div>
-        <div class="facts">${[lineup.length ? ['Drivers', lineup.map(d => lastName(dName(s, d))).join(', ')] : null, [ 'Base', isMine ? c.myTeam.base : bio.base ], [ 'Power unit', isMine ? c.myTeam.engine : bio.engine ],
-          ['Team principal', isMine ? c.myTeam.principal || `${c.profile.first} ${c.profile.last}` : bio.principal]].filter(x => x && x[1]).map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div>
-      </div>
-      <div class="r">${teamLogoUrl(c, id) ? `<img class="lg" src="${esc(teamLogoUrl(c, id))}" alt="">` : ''}${carPhoto(c, id) ? `<img class="big car" src="${esc(carPhoto(c, id))}" alt="">` : `<span class="face">${teamLogo(c, meta, 120)}</span>`}</div>
+    <section class="f1-thero f1-paint" style="${f1Paint(meta.color)}">
+      ${carPhoto(c, id) ? `<img class="f1-tcar" src="${esc(carPhoto(c, id))}" alt="">` : `<span class="f1-tface">${teamLogo(c, meta, 120)}</span>`}
+      <div class="f1-band"><i></i><h1 class="fit">${esc(meta.name)}</h1><i></i></div>
+      <div class="f1-names">${lineup.length ? lineup.map(d => `<button class="link-btn" data-act="open-driver" data-id="${d}">${esc(dName(s, d))}</button>`).join('') : `<span>Not on the ${s.year} grid</span>`}</div>
+      ${teamLogoUrl(c, id) ? `<span class="f1-lgc"><img src="${esc(teamLogoUrl(c, id))}" alt=""></span>` : ''}
+      <div class="f1-facts c">${[['Base', isMine ? c.myTeam.base : bio.base], ['Power unit', isMine ? c.myTeam.engine : bio.engine], ['Team principal', isMine ? c.myTeam.principal || `${c.profile.first} ${c.profile.last}` : bio.principal]].filter(x => x[1]).map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join('')}</div>
+      <div class="f1-badges">${src?.fictional ? '<span class="f1-tag">Fictional</span>' : ''}${isMine ? '<span class="f1-tag">Your team</span>' : ''}</div>
     </section>
     <div class="lv-tools">${isMine ? `<button class="btn sm" data-act="nav" data-view="dashboard">Manage team</button>${window.api?.editor ? '<button class="btn sm" data-act="myteam-livery" title="Your car picture from a livery you made in the Editor, seen from the side like the other teams\' cars">Use a livery design</button>' : ''}` : pictureControls('team', id, !!teamLogoUrl(c, id))}${pictureControls('car', id, !!carPhoto(c, id), 'car picture')}${fallbackControls('team', D.TEAM_BIO[id]?.lineage?.[0] || id)}<span class="muted" style="font-size:11px">Default driver: a full body in ${esc(meta.name)} kit, shown for any of its drivers without a picture.</span></div>
 
-    <div class="row add-scope-row">${addScopeSeg()}</div>
-    <div class="lv-tiles" style="--c:${meta.color}">
-      ${lvTile('Constructors’', tot.conTitles.length || '–', '', tot.conTitles.length ? tot.conTitles.join(', ') : tot.bestCon ? `Best: P${tot.bestCon}` : '')}
-      ${lvTile('Drivers’', tot.drvTitles || '–', plus(titlesAdded))}${lvTile('Wins', tot.wins, plus(add('wins')))}${lvTile('Poles', tot.poles, plus(add('poles')))}
-      ${lvTile('Podiums', tot.podiums, plus(add('podiums')))}${lvTile('Starts', tot.starts, plus(add('starts')))}${lvTile('Fastest laps', tot.fls, plus(add('fls')))}
+    ${lineup.length ? (() => { const known = allKnownDrivers(c, s); const ctx = careerCtx(c); return `<h2 class="f1-h">Drivers</h2>
+    <div class="f1-dpair">${lineup.map(d => driverCard(c, s, { id: d, ...driverRecord(c, d, ctx) }, d === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : known[d]?.name || dName(s, d), known[d], ctx[ctx.length - 1])).join('')}</div>`; })() : ''}
+    <div class="f1-redbar"></div>
+    <div class="f1-stats">
+      <div><h2 class="f1-h">Statistics</h2>${onGrid ? (() => { const x = seasons.find(y => y.s === s); const ds = (x?.drivers || lineup).map(d => st[d]).filter(Boolean); const sum = (f) => ds.reduce((a, o) => a + f(o), 0); const pts = cur?.pts || 0; return `<h3 class="f1-h3">${s.year} season</h3>
+        <div class="f1-sblock">${f1Stat('Season position', cur && roundsDone(s) ? ordinal(cur.pos) : '–')}${f1Stat('Season points', fmtPts(pts))}<hr>
+          ${f1Stat('Grand Prix races', roundsDone(s))}${f1Stat('Grand Prix points', fmtPts(pts - sum(o => o.sprPts || 0)))}${f1Stat('Grand Prix wins', sum(o => o.wins))}${f1Stat('Grand Prix podiums', sum(o => o.podiums))}
+          ${f1Stat('Grand Prix poles', sum(o => o.poles))}${f1Stat('Grand Prix top 10s', sum(o => o.posCount.slice(0, 10).reduce((a, b) => a + b, 0)))}${f1Stat('Fastest laps', sum(o => o.fls))}${f1Stat('DNFs', sum(o => o.dnfs))}</div>`; })() : `<p class="muted">Not on the ${s.year} grid.</p>`}</div>
+      <div class="f1-scard"><div class="row" style="justify-content:space-between;align-items:center"><h3 class="f1-h3">Team summary</h3>${addScopeSeg()}</div>
+        ${f1Kv('Grands Prix entered', tot.starts, plus(add('starts')))}${f1Kv(`Points since ${HIST_FROM}`, fmtPts(tot.pts), plus(add('pts'), fmtPts))}
+        ${f1Kv('Highest race finish', tot.bestFinish == null ? '–' : tot.bestFinish === 1 ? `1 <small>(×${tot.wins})</small>` : String(tot.bestFinish))}${f1Kv('Podiums', tot.podiums, plus(add('podiums')))}
+        ${f1Kv('Highest grid position', tot.poles ? `1 <small>(×${tot.poles})</small>` : (() => { const q = Math.min(...seasons.flatMap(y => y.drivers.map(d => seasonStatsCache(y.s)[d]?.bestQ ?? 99))); return q < 99 ? String(q) : '–'; })())}${f1Kv('Pole positions', tot.poles, plus(add('poles')))}
+        ${f1Kv('Fastest laps', tot.fls, plus(add('fls')))}${f1Kv('Constructors’ championships', tot.conTitles.length, '', tot.conTitles.length ? tot.conTitles.join(', ') : tot.bestCon ? `Best: P${tot.bestCon}` : '')}${f1Kv('Drivers’ championships', tot.drvTitles, plus(titlesAdded))}</div>
     </div>
-    <div style="--c:${meta.color}">${lvSeasons(seasons.filter(x => x.done).map(x => ({ year: x.s.year, pts: x.o.pts, career: !isHist(x.s) })))}</div>
 
     <div class="panel"><div class="panel-h"><h2>Record by season</h2><span class="muted" style="font-size:12px">Green figures are what the team has added in your career</span></div><div class="panel-b tight table-wrap"><table>
       <thead><tr><th>Season</th><th>Entered as</th><th class="num">Pos</th><th class="num">Starts</th><th class="num">Pts</th><th class="num">Wins</th><th class="num">Pod</th><th class="num">Poles</th><th class="num">FL</th><th>Drivers</th></tr></thead>

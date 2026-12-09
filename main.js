@@ -388,6 +388,8 @@ ipcMain.handle('editor:car-export', edOpen((_e, rgba, name, year) => helmetEd.ca
 ipcMain.handle('editor:show', edOpen((_e, file) => { if (typeof file === 'string' && path.resolve(file).startsWith(path.join(dataDir(), 'editor'))) shell.showItemInFolder(path.resolve(file)); return true; }));
 ipcMain.handle('editor:save-png', edOpen(async (_e, bytes, name) => { const { canceled, filePath } = await dialog.showSaveDialog({ title: 'Save the helmet texture', defaultPath: (String(name || 'helmet').replace(/[^\w\- ]+/g, '') || 'helmet') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] }); if (canceled) return false; fs.writeFileSync(filePath, Buffer.from(bytes)); return true; }));
 ipcMain.handle('editor:list', edOpen(() => helmetEd.list()));
+// each team's car numbers as the game draws them (for everyone: read from F1 25 on this PC, cut out once)
+ipcMain.handle('game:car-number', (_e, team, n, year) => helmetEd.carNumber(String(team || ''), n, year));
 ipcMain.handle('editor:save', edOpen((_e, d) => helmetEd.save(d)));
 ipcMain.handle('editor:open', edOpen((_e, id) => helmetEd.open(id)));
 ipcMain.handle('editor:remove', edOpen((_e, id) => helmetEd.remove(id)));

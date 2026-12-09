@@ -58,6 +58,8 @@ function gfxKit(g) {
   const css = getComputedStyle(document.documentElement);
   const disp = (css.getPropertyValue('--font-display') || '').trim() || '"Bahnschrift", "Arial Narrow", sans-serif';
   const body = (css.getPropertyValue('--font-body') || '').trim() || disp;
+  // first names: your own font for them (Settings → Fonts), else none (they stay in the graphic's usual type)
+  const first = state.fonts?.first ? (css.getPropertyValue('--font-first') || '').trim() || null : null;
   const font = (size, weight = 700, fam = disp) => `${weight} ${size}px ${fam}`;
   const text = (t, x, y, { size = 32, weight = 700, color = '#FFFFFF', align = 'left', fam = disp, max = 0 } = {}) => {
     let sz = size; g.font = font(sz, weight, fam); if (max) while (sz > 12 && g.measureText(t).width > max) { sz -= 2; g.font = font(sz, weight, fam); }
@@ -86,7 +88,7 @@ function gfxKit(g) {
     o.drawImage(im, 0, 0, dw, dh); o.globalCompositeOperation = 'source-in'; o.fillStyle = color; o.fillRect(0, 0, oc.width, oc.height);
     g.drawImage(oc, align === 'center' ? x + (w - dw) / 2 : align === 'right' ? x + w - dw : x, y + (h - dh) / 2);
   };
-  return { font, text, img, body, disp, wrap, logo };
+  return { font, text, img, body, disp, first, wrap, logo };
 }
 /** The usual header: red stripes either side of the logo, in red. */
 async function gfxHeader(g, k, W = GFX_W) {
@@ -673,7 +675,9 @@ async function gfxAward(c, s, kind, ri) {
   if (fig) { g.fillStyle = 'rgba(21,21,30,0.86)'; g.beginPath(); g.roundRect(X - 24, 250, GFX_W - X + 4, GFX_H - 280, 18); g.fill(); } // the card beside them
   // the name and team, and the headline figure
   k.text(lastName(trName(c, s, id)).toUpperCase(), X, fig ? 325 : 690, { size: fig ? 92 : 110, weight: 900, max: fig ? CW : 640 });
-  k.text(`${trName(c, s, id).split(' ').slice(0, -1).join(' ').toUpperCase()}  ·  ${(tm?.name || '').toUpperCase()}`, X + 4, fig ? 390 : 770, { size: 30, weight: 600, color: '#D0D6E2', max: fig ? CW : 640, fam: k.body });
+  const fname = trName(c, s, id).split(' ').slice(0, -1).join(' ');
+  if (k.first && fname) k.text(fname, X + 4, fig ? 262 : 620, { size: fig ? 50 : 58, weight: 400, fam: k.first, max: fig ? CW : 640 }); // in your first-name font, above the surname
+  k.text(k.first ? (tm?.name || '').toUpperCase() : `${fname.toUpperCase()}  ·  ${(tm?.name || '').toUpperCase()}`, X + 4, fig ? 390 : 770, { size: 30, weight: 600, color: '#D0D6E2', max: fig ? CW : 640, fam: k.body });
   const big = kind === 'dots' ? String(pick.dotd) : votePct(pick.votes);
   const bx = fig ? X : GFX_W - 330, by = fig ? 430 : 600, bw = fig ? 250 : 270, bh = fig ? 170 : 190;
   g.fillStyle = kind === 'dots' ? goldFill(g, bx, by, bw, bh) : '#22D04A'; g.beginPath(); g.roundRect(bx, by, bw, bh, 18); g.fill();
@@ -750,9 +754,10 @@ async function gfxPole(g, k, c, s, { ri, k: key = 'Q' }) {
   const ink = gfxLum(col) > 150 ? '#15151E' : '#FFFFFF';
   k.text(`ROUND ${ri + 1}`, GFX_W - 56, 70, { size: 34, weight: 800, color: ink, align: 'right' });
   k.text(r.venue.toUpperCase(), GFX_W - 56, 110, { size: 28, weight: 600, color: ink, align: 'right', max: 460 });
-  const [first, ...rest] = trName(c, s, id).toUpperCase().split(' ');
-  gfxSpaced(g, k, first, GFX_W - 60, 560, { size: 30, color: ink, spacing: 0.55, align: 'right' });
-  gfxSpaced(g, k, rest.join(' '), GFX_W - 60, 604, { size: 30, color: ink, spacing: 0.55, align: 'right' });
+  const [first, ...rest] = trName(c, s, id).split(' ');
+  if (k.first) k.text(first, GFX_W - 60, 556, { size: 52, weight: 400, color: ink, align: 'right', fam: k.first, max: 460 }); // your first-name font
+  else gfxSpaced(g, k, first.toUpperCase(), GFX_W - 60, 560, { size: 30, color: ink, spacing: 0.55, align: 'right' });
+  gfxSpaced(g, k, rest.join(' ').toUpperCase(), GFX_W - 60, 604, { size: 30, color: ink, spacing: 0.55, align: 'right' });
   g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 30; k.text('POLE', GFX_W / 2, 1060, { size: 360, weight: 900, color: '#FFFFFF', align: 'center', max: GFX_W - 60 }); g.restore();
   await k.logo(GFX_W - 230, GFX_H - 110, 180, 60, '#FFFFFF', 'right');
 }

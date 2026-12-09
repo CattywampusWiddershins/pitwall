@@ -29,7 +29,7 @@ function seasonStats(s, upto = Infinity) {
       sd.results.forEach((x, i) => {
         const o = get(x.d); const pos = i + 1;
         const pts = pointsFor(k, pos, x.st, x.pts);
-        o.pts += pts;
+        o.pts += pts; if (k === 'SPR') o.sprPts = (o.sprPts || 0) + pts; // sprint points (the rest are the Grands Prix')
         // constructors' points stay with the team the driver raced for that weekend, even after a move
         const tid = teamAt(s, x.d, ri)?.id;
         if (tid) { const T = (teams[tid] ||= { pts: 0, wins: 0, podiums: 0 }); T.pts += pts; if (k === 'R' && !OUT.includes(x.st)) { if (pos === 1) T.wins++; if (pos <= 3) T.podiums++; } }
