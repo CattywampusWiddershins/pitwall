@@ -443,7 +443,7 @@ function engBriefing(t = ' ') {
   const say = (p) => { let lap = 0; return p.seq.map((cp, k) => { lap += p.lens[k]; const W = p.windows?.[k]; const ty = (k && p.seq[k - 1] === cp ? 'fresh ' : '') + engTyres(cp); return k < p.seq.length - 1 ? `${ty} to lap ${lap}${W && W[1] > W[0] ? ` (laps ${W[0]} to ${W[1]})` : ''}` : `${ty} to the flag`; }).join(', then '); };
   const stops = (p) => ['No stop', 'One stop', 'Two stops', 'Three stops'][p.stops] || `${p.stops} stops`;
   // ours
-  let ours = null; try { const { mine } = strategyRuns(s, r); if (Object.keys(mine).length >= 2) ours = optimalStrategies(mine, n, { loss: PL, sets: setsLeft(c, s, r).sets })[0] || null; } catch { }
+  let ours = null; try { const { mine } = strategyRuns(s, r); if (Object.keys(mine).length >= 2) ours = racePlans(career(), s, r, mine, n, { loss: PL, sets: setsLeft(career(), s, r).sets })[0] || null; } catch { }
   // the grid's, and the forecast
   let F = null; try { F = raceForecast(s, r); } catch { }
   let theirs = F?.plan || null; if (!theirs) try { const G = gridRuns(s, r); if (Object.keys(G).length >= 2) theirs = optimalStrategies(G, n, { loss: PL })[0] || null; } catch { }

@@ -409,7 +409,7 @@ function tyrePresetsModal() {
  * compound (their wear, freshest first): a plan can't use more sets of a compound than you have, and a used set starts
  * its stint as old as its wear makes it (so it is slower and has less life left).
  */
-function optimalStrategies(runs, n, { loss = PIT_LOSS, sets = null } = {}) {
+function optimalStrategies(runs, n, { loss = PIT_LOSS, sets = null, all = false } = {}) {
   const comps = Object.keys(runs).map(Number); const res = [];
   const life = (c) => Math.max(3, Math.min(n, runs[c].life ?? Math.round(n * 0.7)));
   const perLap = (c) => runs[c].wear ?? (runs[c].life ? WEAR_LIMIT / runs[c].life : null); // % wear a lap
@@ -448,14 +448,79 @@ function optimalStrategies(runs, n, { loss = PIT_LOSS, sets = null } = {}) {
   }
   // the same stints in another order time the same (fuel is left out): keep one of them
   const seen = new Set();
-  return res.sort((a, b) => a.t - b.t).filter(p => { const k = p.seq.map((c, i) => c + ':' + p.lens[i]).sort().join(); return !seen.has(k) && seen.add(k); }).slice(0, 3);
+  return res.sort((a, b) => a.t - b.t).filter(p => { const k = p.seq.map((c, i) => c + ':' + p.lens[i]).sort().join(); return !seen.has(k) && seen.add(k); }).slice(0, all ? Infinity : 3);
+}
+/*
+  Race day: the plan that finishes highest, not the one quickest on paper. Where passing is hard (Monaco), an extra
+  stop that's quicker on paper drops you behind cars you then can't get past, so it plays out slower. Each of your
+  candidate plans (the three quickest, and the quickest with each number of stops) is raced 300 times with the live
+  race's model (13-live-race.js, simRace): the grid from qualifying, or before it in the order of everyone's quickest
+  practice lap; each car at its own pace (its quickest practice lap against the field's) on the grid's quickest plan,
+  its stop a lap or two either way; passing as hard as the track's overtaking difficulty. The plans are ranked by the
+  average finishing place, the race time breaking near ties. Each keeps its odds: { mean, mode, pMode, best, worst, from }.
+*/
+const START_GAP = 300; // ms between cars after the first lap, in grid order
+const _raceDay = new Map();
+function raceDayField(s, r) {
+  const w = s.weekends[r.id]; const Q = w?.sessions?.Q; const drivers = new Set([PLAYER]);
+  for (const k of strategyKeys(s, r).keys) { const g = w?.sessions?.[k]?.game; if (g?.laps && !w.sessions[k].estimated) Object.keys(g.laps).forEach(d => drivers.add(d)); }
+  const ref = {}; for (const d of drivers) { const x = Object.values(practiceRuns(s, r, d))[0]; if (x?.ref && isFinite(x.ref)) ref[d] = x.ref; }
+  if (ref[PLAYER] == null) return null;
+  const med = median(Object.values(ref));
+  let order, from;
+  if (Q?.done && Q.results?.some(x => x.d === PLAYER)) { order = Q.results.filter(x => !OUT.includes(x.st)).map(x => x.d); from = 'qualifying'; }
+  else { order = [...drivers].filter(d => ref[d] != null).sort((a, b) => ref[a] - ref[b]); from = 'practice'; }
+  if (!order.includes(PLAYER) || order.length < 2) return null;
+  return { order, from, off: (d) => ref[d] != null ? Math.max(-2500, Math.min(2500, ref[d] - med)) : 0 };
+}
+/** A plan as planLaps takes it: the first stint, then the rest. */
+function planAsLive(runs, p) {
+  const perLap = runs[p.seq[0]]?.wear ?? (runs[p.seq[0]]?.life ? WEAR_LIMIT / runs[p.seq[0]].life : null);
+  const age = p.wears?.[0] && perLap ? p.wears[0] / perLap : 0;
+  return { cur: p.seq[0], age, p: { k: p.lens[0], stints: p.seq.slice(1).map((c, i) => ({ c, L: p.lens[i + 1], wear: p.wears?.[i + 1] || 0 })) } };
+}
+/** Your plans for the race, best predicted finish first (with .odds), or the quickest on paper when there's no field to race. */
+function racePlans(c, s, r, runs, n, opts = {}) {
+  const quick = optimalStrategies(runs, n, opts); if (!quick.length) return quick;
+  let F = null, grid = null; try { F = raceDayField(s, r); grid = strategyRuns(s, r).grid; } catch { F = null; }
+  const gp = F && Object.keys(grid).length >= 2 ? optimalStrategies(grid, n, { loss: opts.loss })[0] : null;
+  if (!F || !gp) return quick;
+  const every = optimalStrategies(runs, n, { ...opts, all: true });
+  const cands = [...quick]; for (const p of every) if (!cands.some(q => q.stops === p.stops)) cands.push(p);
+  const pass = overtakeOf(c, trackOf(r)).p; const loss = opts.loss ?? PIT_LOSS;
+  const sig = (p) => p.seq.map((x, i) => x + ':' + p.lens[i] + ':' + (p.wears?.[i] || 0)).join(',');
+  const key = `${s.index}:${r.id}:${F.from}:${F.order.join()}:${pass}:${loss}:${n}:${sig(gp)}:${cands.map(sig).join('|')}:${Object.values(runs).map(x => Math.round(x.base) + '/' + Math.round(x.deg)).join()}`;
+  let odds = _raceDay.get(key);
+  if (!odds) {
+    // the others: the grid's quickest plan at their own pace, the stop a lap or two either way
+    const L0 = planAsLive(grid, gp); const me = F.order.indexOf(PLAYER);
+    const ok = (dk) => dk === 0 || (L0.p.k + dk >= 1 && L0.p.k + dk < n && L0.p.stints[0].L - dk >= 1);
+    const rivalV = RIVAL_JITTER.filter(([dk]) => ok(dk)).map(([dk, w]) => ({ w, ...planLaps(grid, L0.cur, 0, { k: L0.p.k + dk, stints: L0.p.stints.map((y, k) => k === 0 ? { ...y, L: y.L - dk } : y) }, n, loss) }));
+    const cars = F.order.map((d, i) => i === me ? null : { g: i * START_GAP, V: rivalV.map(v => ({ w: v.w, laps: v.laps.map(ms => ms + F.off(d)), pits: v.pits })) }).filter(Boolean);
+    cars.forEach(x => { const tot = x.V.reduce((a, v) => a + v.w, 0); let acc = 0; x.V.forEach(v => { acc += v.w / tot; v.cum = acc; }); });
+    odds = cands.map(p => {
+      const P = planAsLive(runs, p); const mine = { g: me * START_GAP, ...planLaps(runs, P.cur, P.age, P.p, n, loss) };
+      const dist = Array(cars.length + 2).fill(0);
+      for (let run = 0; run < SIM_RUNS; run++) {
+        const rnd = mulberry(`raceday-${run}`);
+        const all = [mine, ...cars.map(x => { const u = rnd(); const v = x.V.find(v => u <= v.cum) || x.V[x.V.length - 1]; return { g: x.g, laps: v.laps, pits: v.pits }; })];
+        dist[simRace(all, n, pass, rnd).indexOf(0) + 1]++;
+      }
+      const D = dist.map(v => v / SIM_RUNS); const seen = D.map((v, k) => v >= 0.01 ? k : null).filter(v => v); const mode = D.indexOf(Math.max(...D));
+      return { mean: D.reduce((a, v, k) => a + v * k, 0), mode, pMode: D[mode], best: Math.min(...seen), worst: Math.max(...seen), from: F.from, start: me + 1 };
+    });
+    _raceDay.set(key, odds); if (_raceDay.size > 20) _raceDay.delete(_raceDay.keys().next().value);
+  }
+  return cands.map((p, i) => ({ ...p, odds: odds[i] })).sort((a, b) => Math.abs(a.odds.mean - b.odds.mean) < 0.05 ? a.t - b.t : a.odds.mean - b.odds.mean).slice(0, 3);
 }
 /** One strategy block: the quickest plans and the numbers behind them. */
 function strategyBlock(title, runs, n, note, opts = {}) {
-  const plans = optimalStrategies(runs, n, opts);
-  const fmtGap = (ms) => ms < 50 ? 'Fastest' : `+${(ms / 1000).toFixed(1)} s`;
+  const plans = opts.plans || optimalStrategies(runs, n, opts); const minT = Math.min(...plans.map(p => p.t)); const O = plans[0]?.odds;
+  const fmtGap = (ms) => ms < 50 ? (O ? 'Quickest on paper' : 'Fastest') : `+${(ms / 1000).toFixed(1)} s${O ? ' on paper' : ''}`;
+  const oddsTxt = (o) => o ? ` · likely P${o.mode} (${Math.round(o.pMode * 100)}%), P${o.mean.toFixed(1)} on average` : '';
   return `<div class="panel-b stack" style="gap:8px;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between"><span class="label" style="margin:0">${esc(title)}</span><span class="muted" style="font-size:12px">${esc(note)}</span></div>
-    ${plans.length ? `<div class="strat-bars">${plans.map((p, i) => { let lap = 0; const st = p.seq.map((cp, k) => { const from = lap + 1; lap += p.lens[k]; return { c: cp, from, to: lap }; }); const word = ['', 'one', 'two', 'three'][p.stops] + '-stopper'; const name = i === 0 ? `<b>The quickest</b> ${word}` : p.t - plans[0].t < 3000 ? `<b>Very close</b> ${word}` : p.stops > plans[0].stops ? `<b>Aggressive</b> ${word}` : p.stops < plans[0].stops ? `<b>Conservative</b> ${word}` : `<b>Alternative</b> ${word}`; const used = opts.sets && p.wears.some(x => x > 0) ? `<small class="muted strat-sets">${p.seq.map((cp, k) => `${p.wears[k] ? `used ${COMPOUNDS[cp][1].toLowerCase()} (${p.wears[k]}%)` : `new ${COMPOUNDS[cp][1].toLowerCase()}`}`).join(' → ')}</small>` : ''; return `<div class="strat-row">${stintBar(st, n, { windows: p.windows })}<div class="strat-name"><span>${name}</span><small class="muted">${fmtGap(p.t - plans[0].t)}</small></div>${used}</div>`; }).join('')}</div>` : '<div class="muted" style="font-size:13px">No plan fits: on these runs the tyres would not last the distance.</div>'}
+    ${plans.length ? `<div class="strat-bars">${plans.map((p, i) => { let lap = 0; const st = p.seq.map((cp, k) => { const from = lap + 1; lap += p.lens[k]; return { c: cp, from, to: lap }; }); const word = ['', 'one', 'two', 'three'][p.stops] + '-stopper'; const name = O && i === 0 ? `<b>Best finish</b> ${word}` : O && p.t === minT ? `<b>Quickest on paper</b> ${word}` : i === 0 ? `<b>The quickest</b> ${word}` : p.t - plans[0].t < 3000 ? `<b>Very close</b> ${word}` : p.stops > plans[0].stops ? `<b>Aggressive</b> ${word}` : p.stops < plans[0].stops ? `<b>Conservative</b> ${word}` : `<b>Alternative</b> ${word}`; const used = opts.sets && p.wears.some(x => x > 0) ? `<small class="muted strat-sets">${p.seq.map((cp, k) => `${p.wears[k] ? `used ${COMPOUNDS[cp][1].toLowerCase()} (${p.wears[k]}%)` : `new ${COMPOUNDS[cp][1].toLowerCase()}`}`).join(' → ')}</small>` : ''; return `<div class="strat-row">${stintBar(st, n, { windows: p.windows })}<div class="strat-name"><span>${name}</span><small class="muted">${fmtGap(p.t - minT)}${oddsTxt(p.odds)}</small></div>${used}</div>`; }).join('')}</div>` : '<div class="muted" style="font-size:13px">No plan fits: on these runs the tyres would not last the distance.</div>'}
+    ${O ? `<p class="muted" style="font-size:12px;margin:0">Ranked by where each plan is likely to finish, not its time on paper: the race run ${SIM_RUNS} times from P${O.start}${O.from === 'qualifying' ? ' on the grid' : ', your place on a grid ordered by everyone’s quickest practice lap (qualifying will replace it)'}, the others on the grid’s quickest plan, and passing as hard as it is here (${100 - Math.round(overtakeOf(career(), opts.tid).p * 100)}% overtaking difficulty). An extra stop that’s quicker on paper can finish lower when it drops you behind cars you can’t get past.</p>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Tyre</th><th class="num">Pace</th><th class="num">Fall-off / lap</th><th class="num">Wear / lap</th><th class="num">Life</th></tr></thead><tbody>
       ${DRY.filter(cp => runs[cp]).map(cp => { const x = runs[cp]; return `<tr><td>${tyreChip(cp)} ${COMPOUNDS[cp][1]}${x.src ? `<div class="muted" style="font-size:11px">${esc(x.src)}</div>` : ''}</td><td class="num mono">${fmtLap(x.base)}${x.paceNote ? `<div class="muted" style="font-size:11px;font-family:var(--font-body)">${esc(x.paceNote)}</div>` : ''}</td><td class="num">+${(x.deg / 1000).toFixed(3)} s${x.degNote ? `<div class="muted" style="font-size:11px">${esc(x.degNote)}</div>` : ''}</td><td class="num">${x.wear != null ? x.wear.toFixed(1) + '%' : '–'}${x.wearNote ? `<div class="muted" style="font-size:11px">${esc(x.wearNote)}</div>` : ''}</td><td class="num">${x.life ? plural(x.life, 'lap') : '–'}</td></tr>`; }).join('')}
     </tbody></table></div></div>`;
@@ -518,7 +583,7 @@ function strategyAdvicePanel(c, s) {
   return `<div class="panel">${head}
     ${SK.dropped.length ? `<div class="panel-b"><div class="callout">${esc(listJoin(SK.dropped.map(x => SESSION_SHORT[x.k] || x.k)))} left out: your ${COMPOUNDS[SK.dropped[0].c][1].toLowerCase()}s wore ${SK.dropped[0].a.toFixed(1)}% a lap there against ${SK.dropped[0].b.toFixed(1)}% in ${SESSION_SHORT[SK.dropped[0].j] || SK.dropped[0].j}, so the tyre-wear setting probably changed. Only the later sessions count, for you and the grid.</div></div>` : ''}
     ${enough(grid) ? strategyBlock('From the whole grid', grid, n, `long runs from ${plural(Math.max(0, ...Object.values(grid).map(x => x.drivers || 0)), 'driver')}`, { loss: PL.green }) : short('From the whole grid', grid, 'long runs from the grid')}
-    ${enough(mine) ? strategyBlock('From your runs', mine, n, 'your car, your driving, the sets you have left', { loss: PL.green, sets: SL.sets }) : short('From your runs', mine, 'of your own running')}
+    ${enough(mine) ? strategyBlock('From your runs', mine, n, 'your car, your driving, the sets you have left', { loss: PL.green, sets: SL.sets, tid, plans: racePlans(c, s, r, mine, n, { loss: PL.green, sets: SL.sets }) }) : short('From your runs', mine, 'of your own running')}
     <div class="panel-b muted" style="font-size:12px;border-top:1px solid var(--line)">${plural(n, 'lap')} at your race distance. A tyre is done at ${WEAR_LIMIT}% wear. Pace is on an empty tank and without extra boost (sessions logged from 3.4 on), so runs on different fuel loads compare fairly; a run on a set that was already worn counts as the new set it was. Fuel burn is the same for every plan, so it is left out of the totals.
       <div class="row pit-loss" style="gap:8px;margin-top:6px;flex-wrap:wrap"><span>Pit loss at ${esc(D.TRACKS[tid]?.circuit || r.name)}${PL.learned ? ` (from your last race here, ${plural(PL.learned.stops, 'stop')})` : PL.own ? ' (yours)' : ''}:</span>${[['green', 'green flag'], ['vsc', 'VSC'], ['sc', 'safety car']].map(([k, l]) => `<label class="row" style="gap:4px"><input type="number" step="0.5" min="0" max="60" value="${(PL[k] / 1000).toFixed(1)}" data-ch="pit-loss" data-track="${tid}" data-k="${k}" style="width:64px"> s ${l}</label>`).join('')}${PL.own ? `<button class="btn sm ghost" data-act="pit-loss-reset" data-track="${tid}">Default</button>` : ''}</div>
       ${overtakeRow(c, tid)}</div></div>`;

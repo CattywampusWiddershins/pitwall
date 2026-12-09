@@ -542,26 +542,7 @@ function raceOdds(s, r, L, me, idOf, ST, plans) {
     for (let run = from; run < to; run++) {
       const rnd = mulberry(`odds-${run}`);
       const all = [mine, ...cars.map(x => { const u = rnd(); const v = x.V.find(v => u <= v.cum) || x.V[x.V.length - 1]; return { g: x.g, laps: v.laps, pits: v.pits }; })];
-      const t = all.map(x => x.g); const lastPit = all.map(() => -1); const failed = new Map();
-      const order = all.map((_, k) => k).sort((a, b) => t[a] - t[b]);
-      for (let j = 0; j < left; j++) {
-        for (let k = 0; k < n; k++) t[k] += all[k].laps[j];
-        const pits = (k) => all[k].pits.has(j);
-        for (let a = 1; a < n; a++) {
-          let k = a;
-          while (k > 0) {
-            const X = order[k], Y = order[k - 1]; if (t[X] >= t[Y]) break;
-            if (pits(X) || pits(Y)) { order[k] = Y; order[k - 1] = X; k--; continue; } // through the pit lane: no fight
-            if (sc && j === 0) { t[X] = t[Y] + 200; break; } // no passing behind the safety car
-            const f = `${X}:${Y}:${lastPit[X]}:${lastPit[Y]}`; const at = failed.get(f); const go = at == null || j - at >= RETRY_LAPS;
-            const pe = 1 - Math.pow(1 - pass, Math.max(0.4, Math.min(3, (all[Y].laps[j] - all[X].laps[j]) / 500)));
-            if (go && rnd() < pe) { t[X] += passCost(pass); order[k] = Y; order[k - 1] = X; t[Y] = Math.max(t[Y], t[X] + PASS_GAIN); k--; }
-            else { if (go) failed.set(f, j); t[X] = t[Y] + STUCK_GAP; break; }
-          }
-        }
-        for (let k = 0; k < n; k++) if (pits(k)) lastPit[k] = j;
-        if (sc === 1 && j === 0) for (let k = 1; k < n; k++) t[order[k]] = t[order[k - 1]] + (rnd() < 0.9 ? 300 + rnd() * 700 : 1000 + rnd() * 1000); // the restart
-      }
+      const order = simRace(all, left, pass, rnd, sc);
       dist[order.indexOf(0) + 1]++;
     }
     if (to < SIM_RUNS) return dist;
@@ -589,6 +570,35 @@ function raceOdds(s, r, L, me, idOf, ST, plans) {
   }
   const out = plans.map(p => simOne(p)); keep(out); // (not map(simOne): map would pass the index and the list as from and to, and no race would run)
   return out;
+}
+/**
+ * One simulated race, lap by lap: all = [{ g (ms behind at the start), laps: [ms], pits: Set of lap indexes }]. A car
+ * that pits is placed by its time; one that catches the car ahead gets a go at it (likelier with more pace), and stays
+ * stuck behind when it fails, trying again RETRY_LAPS later. sc: 1 safety car, 2 virtual, for the first lap. Returns
+ * the finishing order (indexes into all).
+ */
+function simRace(all, left, pass, rnd, sc = 0) {
+  const n = all.length; const t = all.map(x => x.g); const lastPit = all.map(() => -1); const failed = new Map();
+  const order = all.map((_, k) => k).sort((a, b) => t[a] - t[b]);
+  for (let j = 0; j < left; j++) {
+    for (let k = 0; k < n; k++) t[k] += all[k].laps[j];
+    const pits = (k) => all[k].pits.has(j);
+    for (let a = 1; a < n; a++) {
+      let k = a;
+      while (k > 0) {
+        const X = order[k], Y = order[k - 1]; if (t[X] >= t[Y]) break;
+        if (pits(X) || pits(Y)) { order[k] = Y; order[k - 1] = X; k--; continue; } // through the pit lane: no fight
+        if (sc && j === 0) { t[X] = t[Y] + 200; break; } // no passing behind the safety car
+        const f = `${X}:${Y}:${lastPit[X]}:${lastPit[Y]}`; const at = failed.get(f); const go = at == null || j - at >= RETRY_LAPS;
+        const pe = 1 - Math.pow(1 - pass, Math.max(0.4, Math.min(3, (all[Y].laps[j] - all[X].laps[j]) / 500)));
+        if (go && rnd() < pe) { t[X] += passCost(pass); order[k] = Y; order[k - 1] = X; t[Y] = Math.max(t[Y], t[X] + PASS_GAIN); k--; }
+        else { if (go) failed.set(f, j); t[X] = t[Y] + STUCK_GAP; break; }
+      }
+    }
+    for (let k = 0; k < n; k++) if (pits(k)) lastPit[k] = j;
+    if (sc === 1 && j === 0) for (let k = 1; k < n; k++) t[order[k]] = t[order[k - 1]] + (rnd() < 0.9 ? 300 + rnd() * 700 : 1000 + rnd() * 1000); // the restart
+  }
+  return order;
 }
 /** The chance plan A finishes ahead of plan B (taking the two as independent). */
 function beatsOdds(A, B) { let tot = 0, below = 0; for (let i = 1; i < A.dist.length; i++) { below = 0; for (let j = i + 1; j < B.dist.length; j++) below += B.dist[j]; tot += A.dist[i] * below; } return tot; }
