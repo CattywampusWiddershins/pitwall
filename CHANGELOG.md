@@ -2,6 +2,18 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.7.0
+
+- **Stories is now a social platform.** Your career's news plays out as a feed on a social network of your own, called boxbox to start with. In Settings → Social platform you can give it a different name, upload a logo, and pick its colour and font. The old Stories page is still there as Classic view.
+  - **Who posts:** F1's account posts results, records, previews, the Friday analysis, Driver of the Day, Fan Voice and the standings. The outlets post your interviews, contact, rivalries and rumours. The full article is still there under each post, with its graphics.
+  - **Drivers and teams:** drivers post their poles and wins (grand slams and hat-tricks get said), and their team posts too, both with the winner video. Drivers reply under qualifying and race results and congratulate each other. They don't post about rumours or rivalries; the outlets cover those.
+  - **The race as it happens:** between lights out and the result, contact and late passes for the lead are posted at the lap they happened. Fans react to everything, and F1 and the outlets post the big moments: a penalty, title contenders, or rivals. Fans' own posts can be switched off.
+  - **Fans:** fans reply to everything and post their own takes, each with their own name, handle and way of writing, and no line repeats under one post.
+  - **Followers:** every driver and team has followers. A following grows with points, wins, podiums, poles, places gained and Driver of the Day, and shrinks with retirements and contact. Hit a popular driver and their fans come for you in the replies and unfollow you. Trending topics and the most-followed drivers sit beside the feed.
+  - **You:** post, reply, like, and edit your bio and handle. A post can be about one of your moments: a pole, a win, a podium, Driver of the Day or a record, and its graphics and video come with it. It can also be about a rivalry, including a new one you start from the post box, and your rival's fans answer back.
+  - **Videos:** videos are made from your results, played in the post and saved as an MP4. There is one for the starting grid after qualifying, the Driver of the Day vote, the race winner, the world champion (in gold), the constructors' champions, and the title showdowns going into the last race. The title race is an animated graph showing only the drivers still in it, and every other graph (the decider, the title lap by lap, rivalries, the season review) is animated too. First names use your first-name font.
+- **Dashboard:** recent results run oldest to newest, with the latest on the right.
+
 ## 7.6.1
 
 - **The dashboard's header, tidied.** The car stays above the change in shade at any window width, and your portrait ends where the shade changes. Your name sits on the white stripes in the darker band, with your first name centred above your surname, and the chips for your place, points, lead and predicted finish sit above the stripes, so nothing overlaps.
