@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.4.4
+
+- **Race strategy: the plan that finishes highest, not the one quickest on paper.** Where passing is hard, an extra stop that's quicker on paper drops you behind cars you can't get past, so it plays out slower. Your plans are now ranked by where they're likely to finish. Each one is raced 300 times with the same overtaking model as Live Race, from the qualifying grid (before qualifying, a grid in order of everyone's quickest practice lap), with the other cars on the grid's quickest plan. At Monaco a one-stop now comes first, with where it's likely to finish and how much slower it is on paper. The plan you pick, Live Session's list and the engineer's race plan follow the same order. Where passing is easy, the quickest plan on paper usually still comes first.
+- **Your logo as Pitwall's icon.** The logo at the top left (the F1 logo, or one you uploaded in Settings) is now Pitwall's icon, on a dark rounded square: on the taskbar while it runs, and on the Pitwall shortcuts on the desktop, in the Start menu and pinned to the taskbar. Change the logo and the icon follows. Windows can take a moment to show it.
+
 ## 7.4.3
 
 - **Editor: the car's cockpit, properly tidy.** Odd flat panels and floating pieces were still showing in the cockpit of both cars. F1 25's car model has a second copy of every part that isn't placed on the car, and Pitwall was drawing it, so the sidepods, the cockpit tub, the mirrors, the wheels and the steering wheel were piled up in the middle of the car. That copy is left out now. The curved panel behind the cockpit opening is also back where it belongs.
