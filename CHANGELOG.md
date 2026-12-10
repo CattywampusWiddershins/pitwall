@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.8.0
+
+- **Every team's real car, from the game.** Pitwall can now make the teams' car pictures from F1 25 itself: each team's own car, with its own livery and sponsors. All the cars are seen from the same side, at the same size, just like My Team's. Use "Cars from F1 25" on the Teams page for all the teams at once, or "Car from F1 25" on a team's page for one.
+  - **Pick the year:** Pitwall asks whether you want the 2025 or the 2026 cars.
+  - The new pictures show everywhere the cars do, in all your careers. "Default car picture" on a team's page brings the old one back.
+  - This needs the desktop app, with F1 25 installed on the same computer.
+- **My Team's car has its whole floor.** The sides of the floor were missing in the Editor's 3D view and in the car picture. To update your car's picture, use "Use a livery design" on your team's page again.
+
 ## 7.7.3
 
 - **Comments that fit.** Comments under an interview now react to what you were asked and what you answered. Talk about winning your home race and the comments are about the home win; say sorry for contact and people notice. The same goes for the other drivers' interviews. A comment only names a driver who is part of the story, so nobody praises someone else for your interview any more.

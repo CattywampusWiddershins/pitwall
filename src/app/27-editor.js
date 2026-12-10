@@ -1309,29 +1309,65 @@ async function edComposeLivery(D, car) {
     return cv;
   } finally { ED.design = was; }
 }
+function edPicRenderer() { if (!ED.three) { const R0 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); R0.outputEncoding = THREE.sRGBEncoding; ED.three = { R: R0, headless: true }; } return ED.three.R; }
+/** The scene's car from its left side (the nose to the left) on a see-through background, as a 1000 x 563 picture.
+    Every car is taken from the same place at the same scale (all the game's cars stand on the same point; the longest is 5.7 m). */
+function edCarShot(scene) {
+  const R3 = edPicRenderer();
+  const PW = 2000, PH = 1126; const width = 5.8, height = width * PH / PW; const cy = 0.24, cz = 0.3;
+  const cam = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.1, 60); cam.position.set(20, cy, cz); cam.up.set(0, 1, 0); cam.lookAt(0, cy, cz);
+  const rt = new THREE.WebGLRenderTarget(PW, PH); rt.texture.encoding = THREE.sRGBEncoding;
+  R3.setRenderTarget(rt); R3.setClearColor(0x000000, 0); R3.clear(); R3.render(scene, cam);
+  const px = new Uint8Array(PW * PH * 4); R3.readRenderTargetPixels(rt, 0, 0, PW, PH, px); R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); rt.dispose();
+  const big = edCanvas(PW, PH), bg2 = big.getContext('2d'), im = bg2.createImageData(PW, PH);
+  for (let y = 0; y < PH; y++) im.data.set(px.subarray((PH - 1 - y) * PW * 4, (PH - y) * PW * 4), y * PW * 4); // (the render target's rows start at the bottom)
+  bg2.putImageData(im, 0, 0);
+  const out = edCanvas(1000, 563), og = out.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(big, 0, 0, 1000, 563);
+  return out.toDataURL('image/webp', 0.92);
+}
 async function edRenderCarPicture(D) {
-  if (!ED.three) { const R0 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); R0.outputEncoding = THREE.sRGBEncoding; ED.three = { R: R0, headless: true }; }
+  edPicRenderer();
   const car = await edEnsureCar(D.year || 2026); if (!car) throw new Error('Couldn’t read the car from F1 25.');
-  const cv = await edComposeLivery(D, car); const C = car, R3 = ED.three.R;
+  const cv = await edComposeLivery(D, car); const C = car;
   // the whole car (a part shown alone in the editor is put back after), the studio look, no background
   const meshes = [C.liv, ...(C.bare || [C.rest])]; const was = meshes.map(m => ({ idx: m.geometry.index, vis: m.visible }));
   for (const m of meshes) { if (m.geometry.index.count !== m.userData.full.length) m.geometry.setIndex(new THREE.BufferAttribute(m.userData.full, 1)); m.visible = true; }
   const img0 = C.tex.image; C.tex.image = cv; C.tex.needsUpdate = true; const bg = C.scene.background; edApplyLook(C.lookSet, { light: 'studio', finish: 'gloss' }); C.scene.background = null;
   try {
-    const box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m);
-    const PW = 2000, PH = 1126; const width = (box.max.z - box.min.z) * 1.03, height = width * PH / PW; const cy = (box.min.y + box.max.y) / 2, cz = (box.min.z + box.max.z) / 2;
-    const cam = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.1, 60); cam.position.set(20, cy, cz); cam.up.set(0, 1, 0); cam.lookAt(0, cy, cz); // (from the car's left side: the nose to the left)
-    const rt = new THREE.WebGLRenderTarget(PW, PH); rt.texture.encoding = THREE.sRGBEncoding;
-    R3.setRenderTarget(rt); R3.setClearColor(0x000000, 0); R3.clear(); R3.render(C.scene, cam);
-    const px = new Uint8Array(PW * PH * 4); R3.readRenderTargetPixels(rt, 0, 0, PW, PH, px); R3.setRenderTarget(null); R3.setClearColor(0x000000, 1); rt.dispose();
-    const big = edCanvas(PW, PH), bg2 = big.getContext('2d'), im = bg2.createImageData(PW, PH);
-    for (let y = 0; y < PH; y++) im.data.set(px.subarray((PH - 1 - y) * PW * 4, (PH - y) * PW * 4), y * PW * 4); // (the render target's rows start at the bottom)
-    bg2.putImageData(im, 0, 0);
-    const out = edCanvas(1000, 563), og = out.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(big, 0, 0, 1000, 563);
-    return out.toDataURL('image/webp', 0.92);
+    return edCarShot(C.scene);
   } finally {
     meshes.forEach((m, i) => { m.geometry.setIndex(was[i].idx); m.visible = was[i].vis; }); C.tex.image = img0; C.tex.needsUpdate = true; C.scene.background = bg; edApplyLook(C.lookSet); if (bg && C.scene.background !== bg) C.scene.background = bg;
   }
+}
+/*
+  A real team's car picture: the team's own car and livery from F1 25, taken the same way as My Team's, so every car is
+  seen from the same place. The paint has two textures, the colours and the logos over them (with their own coordinates,
+  uvD); the carbon parts have the logos alone, over dark carbon. The textures go to the graphics card as the game has them.
+*/
+async function edTeamCarPicture(team, year) {
+  const R3 = edPicRenderer(); const r = await edApi().teamCar(team, year); if (!r?.ok) throw new Error(r?.error || 'Couldn’t read the car from F1 25.');
+  const buf = (b, T) => new T(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); const bin = [];
+  const FMT = { bc1: ['WEBGL_compressed_texture_s3tc', THREE.RGB_S3TC_DXT1_Format], bc3: ['WEBGL_compressed_texture_s3tc', THREE.RGBA_S3TC_DXT5_Format], bc7: ['EXT_texture_compression_bptc', THREE.RGBA_BPTC_Format] };
+  const tex = (t) => { if (!t || !FMT[t.fmt] || !R3.extensions.get(FMT[t.fmt][0])) return null;
+    const x = new THREE.CompressedTexture([{ data: buf(t.data, Uint8Array), width: t.w, height: t.h }], t.w, t.h, FMT[t.fmt][1]); x.encoding = THREE.sRGBEncoding; x.minFilter = x.magFilter = THREE.LinearFilter; x.wrapS = x.wrapT = THREE.RepeatWrapping; x.needsUpdate = true; bin.push(x); return x; };
+  const scene = new THREE.Scene(); const hemi = new THREE.HemisphereLight(), k1 = new THREE.DirectionalLight(), k2 = new THREE.DirectionalLight(); k1.position.set(3, 5, 4); k2.position.set(-4, 2, -3); scene.add(hemi, k1, k2);
+  const T = { paint: tex(r.tex.paint), decal: tex(r.tex.decal), detail: tex(r.tex.detail), wheel: tex(r.tex.wheel) }; if (!T.paint) throw new Error('This computer can’t read the car’s colours.');
+  const logos = (m) => { if (!T.decal) return m; m.onBeforeCompile = (s) => { s.uniforms.uDecal = { value: T.decal };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 uvD; varying vec2 vUvD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUvD = uvD;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDecal; varying vec2 vUvD;').replace('#include <map_fragment>', '#include <map_fragment>\nvec4 dcl = texture2D(uDecal, vUvD); diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dcl).rgb, dcl.a);'); }; m.customProgramCacheKey = () => 'team-logos'; return m; };
+  const side = THREE.DoubleSide; const M = {
+    liv: logos(new THREE.MeshPhysicalMaterial({ map: T.paint, metalness: 0.1, side })),
+    carbon: logos(new THREE.MeshPhysicalMaterial({ color: 0x0c0d0f, roughness: 0.6, metalness: 0.1, clearcoat: 0.2, clearcoatRoughness: 0.25, side })),
+    detail: new THREE.MeshStandardMaterial({ map: T.detail, color: T.detail ? 0xffffff : 0x131518, roughness: 0.55, metalness: 0.15, side }),
+    wheel: new THREE.MeshStandardMaterial({ map: T.wheel, color: T.wheel ? 0xffffff : 0x24262a, roughness: 0.4, metalness: 0.4, side }),
+    rest: new THREE.MeshPhysicalMaterial({ color: 0x131518, roughness: 0.5, metalness: 0.2, clearcoat: 0.45, clearcoatRoughness: 0.25, side }),
+    tyre: new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.9, side }), metal: new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.35, metalness: 0.8, side }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x0b0d10, roughness: 0.05, metalness: 0.1, clearcoat: 1, side }) };
+  for (const [k, m] of Object.entries(M)) { bin.push(m); const p = r[k]; if (!p?.idx?.byteLength) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(buf(p.pos, Float32Array), 3)); if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(buf(p.uv, Float32Array), 2)); if (p.uv2) g.setAttribute('uvD', new THREE.BufferAttribute(buf(p.uv2, Float32Array), 2));
+    g.setIndex(new THREE.BufferAttribute(buf(p.idx, Uint32Array), 1)); g.computeVertexNormals(); bin.push(g); const x = new THREE.Mesh(g, m); scene.add(x); }
+  edApplyLook({ scene, hemi, k1, k2, paint: [M.liv], bare: [M.carbon, M.detail, M.wheel, M.rest, M.metal, M.glass] }, { light: 'studio', finish: 'gloss' }); scene.background = null;
+  try { return edCarShot(scene); } finally { for (const x of bin) x.dispose(); }
 }
 /*
   A flat sticker on the car, mirrored: the copy goes where the other side of the car is in the texture. The sticker's

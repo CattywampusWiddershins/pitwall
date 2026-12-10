@@ -469,28 +469,62 @@ module.exports = function createHelmetEditor({ dataDir }) {
   */
   // the 2026 car: every part's lod 0 mesh (the body, sidepods, nose, engine cover, wings…, already placed in the car's
   // space). Each mesh names its draw calls' materials after its index buffer; the ones called "body" are the paint (the
-  // livery), with their texture coordinates in the call's fourth stream. Left out: the damaged floors, the open DRS flap,
+  // livery), with their texture coordinates in the call's fourth stream. (floor_damage_l and _r are the floor's sides, whole.) Left out: the open DRS flap,
   // the rain-bead and shadow layers (copies of surfaces), and the steering wheel with its paddles and dials (they hang off
   // the driver's hand and are placed by the driver's animation: with no driver they sat at the car's origin, in the cockpit).
   const CAR3D = {
-    2026: { tyres: 'f1_2026_vehicle_package/teams/common.erp', erp: 'f1_2026_vehicle_package/teams/myteam_mercedes/wep/myteam_mercedes.erp', skip: /^(floor_damage_[lr]|rearwingmoving_top_2|steering_wheel|left_paddle|right_paddle|mix_dial|tyre_dial)$/ },
-    2025: { tyres: 'f1_2025_vehicle_package/teams/common_fom.erp', erp: 'f1_2025_vehicle_package/teams/common_fom.erp', skip: /^(floor_damage_[lr]|rearwingmoving_top_2|steering_wheel|left_paddle|right_paddle|mix_dial|tyre_dial)$/ },
+    2026: { tyres: 'f1_2026_vehicle_package/teams/common.erp', erp: 'f1_2026_vehicle_package/teams/myteam_mercedes/wep/myteam_mercedes.erp', skip: /^(rearwingmoving_top_2|steering_wheel|left_paddle|right_paddle|mix_dial|tyre_dial)$/ },
+    2025: { tyres: 'f1_2025_vehicle_package/teams/common_fom.erp', erp: 'f1_2025_vehicle_package/teams/common_fom.erp', skip: /^(rearwingmoving_top_2|steering_wheel|left_paddle|right_paddle|mix_dial|tyre_dial)$/ },
   };
   const edBareKind = (name) => name === 'wheel' || name === 'disc' ? 'metal' : name === 'glass' || name === 'lcd' || name === 'digi revs' ? 'glass' : 'rest';
-  function carModel(year = 2026, uvSel = [3, 0]) { // (uvSel: the stream and pair holding the livery's texture coordinates; the Hamilton livery's material reads the 4th stream's first pair, unique to each side, where the F1 75's read the 5th)
+  /*
+    The real teams' cars: each team has an archive with its own car (teams/<team>/wep/<team>.erp, the same kind of model as
+    My Team's) and its own textures. The paint is two pictures: the colours (<team>_paint_d or _c; the paint material says
+    which), and the logos over them (<team>_decal_da, with transparency), each with its own texture coordinates: the two
+    pairs of the 4th stream. The carbon parts carry logos from the same picture.
+  */
+  const teamCarErp = (year, folder) => `f1_${year}_vehicle_package/teams/${folder}/wep/${folder}.erp`;
+  /** A texture as the graphics card takes it: { fmt ('bc1' | 'bc3' | 'bc7'), w, h, data }, its biggest level up to `most` wide; null when it can't be read. */
+  function gameTexture(game, b, E, name, most = 2048) {
+    const R = E.res.find(x => x.type === 'GfxSurfaceRes' && x.id.endsWith(`/${name}.tif.image`)); if (!R) return null;
+    const h = fragOf(b, E, R.frags[0]); const code = h.readUInt32LE(8); const fmt = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 69: 'bc7', 70: 'bc7' }[code]; if (!fmt) return null;
+    const bytes = (w, hh) => Math.max(1, w / 4) * Math.max(1, hh / 4) * (fmt === 'bc1' ? 8 : 16); const w0 = h.readUInt32LE(12), h0 = h.readUInt32LE(16);
+    if (R.frags[2]) try { // the loose file's levels, the biggest first
+      const meta = fragOf(b, E, R.frags[2]); const m0 = 1 + meta[0]; const loose = meta.toString('latin1', 1, m0); const n = meta[m0 + 1]; const mm = fs.readFileSync(path.join(game, loose));
+      for (let k = 0; k < n; k++) { const w = w0 << (n - k), hh = h0 << (n - k); if (w > most && k < n - 1) continue;
+        const e = m0 + 6 + 26 * k, off = Number(meta.readBigUInt64LE(e + 1)), packed = Number(meta.readBigUInt64LE(e + 9)), size = Number(meta.readBigUInt64LE(e + 17)); if (size !== bytes(w, hh)) break;
+        const raw = mm.subarray(off, off + packed); return { fmt, w, h: hh, data: Buffer.from(packed === size ? raw : lz4Block(raw, 0, size)[0]) }; }
+    } catch { /* the archive's own levels */ }
+    return { fmt, w: w0, h: h0, data: Buffer.from(fragOf(b, E, R.frags[1]).subarray(0, bytes(w0, h0))) };
+  }
+  /** The first texture a material uses for its colours. */
+  function materialMap(b, E, name) { const R = E.res.find(x => x.type === 'GfxMaterialRes' && x.id.endsWith(`/${name}.material`)); if (!R) return null; const t = fragOf(b, E, R.frags[0]).toString('latin1'); return (t.match(/eaid:\/\/[^\0]+?\/([^\0\/]+)\.tif/) || [])[1] || null; }
+  /** Which of Pitwall's teams have a car in this install: { 2025: [ids], 2026: [ids] }. */
+  function teamCars() {
+    const game = findGame(); const out = { 2025: [], 2026: [] }; if (!game) return out;
+    for (const y of [2025, 2026]) for (const [id, folder] of Object.entries(NUM_TEAMS)) if (id !== (y === 2026 ? 'sauber' : 'audi') && fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(y, folder)))) out[y].push(id);
+    return out;
+  }
+  /** A real team's car with its livery: carModel's parts, and the pictures on them. */
+  function teamCar(team, year = 2026) {
+    const folder = NUM_TEAMS[team]; const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found.' };
+    if (!folder || !fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(year, folder)))) return { ok: false, error: `F1 25 has no ${year} car for this team.` };
+    return carModel(year, [3, 0], folder);
+  }
+  function carModel(year = 2026, uvSel = [3, 0], team = null) { // (uvSel: the stream and pair holding the livery's texture coordinates; the Hamilton livery's material reads the 4th stream's first pair, unique to each side, where the F1 75's read the 5th)
     const game = findGame(); if (!game) return { ok: false, error: 'F1 25 wasn’t found.' };
-    const c = CAR3D[year]; if (!c) return { ok: false, error: `The ${year} car can only be edited flat for now.` };
+    const c = team && CAR3D[year] ? { ...CAR3D[year], erp: teamCarErp(year, team) } : CAR3D[year]; const idf = team ? `/${team}.idf` : 'fom_car.idf'; if (!c) return { ok: false, error: `The ${year} car can only be edited flat for now.` };
     try {
       const b = fs.readFileSync(path.join(game, '2025_asset_groups', c.erp)); const E = readErp(b);
       const res = (key) => { const r = E.res.find(x => x.id.endsWith(key)); if (!r) throw new Error('Missing ' + key); return r; };
-      const vbs = {}; const vb = (k) => vbs[k] ||= (() => { const r = res(`fom_car.idf?lod=all&vb=${k}`); const h = fragOf(b, E, r.frags[0]); return { st: h.readUInt32LE(4), d: fragOf(b, E, r.frags[1]) }; })();
-      const ib = fragOf(b, E, res('fom_car.idf?lod=all&ib=0').frags[1]);
+      const vbs = {}; const vb = (k) => vbs[k] ||= (() => { const r = res(`${idf}?lod=all&vb=${k}`); const h = fragOf(b, E, r.frags[0]); return { st: h.readUInt32LE(4), d: fragOf(b, E, r.frags[1]) }; })();
+      const ibR = res(`${idf}?lod=all&ib=0`), ib = fragOf(b, E, ibR.frags[1]), ib4 = fragOf(b, E, ibR.frags[0]).readUInt32LE(4) === 4; // (some teams' lists have four bytes a number)
       // where each part sits: the car model's node list (from byte 236, 120 bytes each: index, name offset, parent,
       // position, rotation as a quaternion, scale), named from the string table that starts at "Scene Root". The
       // sidepods, nose, engine cover and front wings are modelled round their own middle; the body, halo and rear wing
       // are already in place (their nodes are at the origin).
       const place = {};
-      { const md = fragOf(b, E, res('fom_car.idf?model').frags[0]); const nt = md.toString('latin1'); const sb = nt.indexOf('Scene Root\0');
+      { const md = fragOf(b, E, res(`${idf}?model`).frags[0]); const nt = md.toString('latin1'); const sb = nt.indexOf('Scene Root\0');
         for (let o = 236, i = 0; sb > 0 && o + 120 <= md.length && md.readUInt32LE(o) === i; o += 120, i++) {
           const s = sb + md.readUInt32LE(o + 4); const name = nt.slice(s, nt.indexOf('\0', s)); const parent = md.readUInt32LE(o + 8); if (parent !== 0 && parent !== i) continue;
           place[name] = { p: [0, 1, 2].map(k => md.readFloatLE(o + 12 + k * 4)), q: [0, 1, 2, 3].map(k => md.readFloatLE(o + 24 + k * 4)) }; } }
@@ -499,21 +533,23 @@ module.exports = function createHelmetEditor({ dataDir }) {
         return (x, y, z) => [m[0] * x + m[1] * y + m[2] * z + px, m[3] * x + m[4] * y + m[5] * z + py, m[6] * x + m[7] * y + m[8] * z + pz]; };
       // (parts: each part's run of the index list, for showing one part alone; the rest of the car by what it's made of:
       // the tyres, the metal brake discs, glass and screens, and the carbon and details, each shown as such)
-      const liv = { pos: [], uv: [], idx: [], parts: [] }; const bare = Object.fromEntries(['rest', 'tyre', 'metal', 'glass'].map(k => [k, { pos: [], idx: [], parts: [] }]));
+      const liv = { pos: [], uv: [], uv2: [], idx: [], parts: [] }; const bare = Object.fromEntries(['rest', 'tyre', 'metal', 'glass', ...(team ? ['carbon', 'detail', 'wheel'] : [])].map(k => [k, { pos: [], idx: [], uv: [], uv2: [], parts: [] }]));
+      const TEAM_UV = { liv: [[3, 0], [3, 1]], carbon: [null, [3, 1]], detail: [[3, 0], null], wheel: [[3, 0], null] }; const kindT = (nm) => /^carbon_tile/.test(nm) ? 'carbon' : nm === 'detail' ? 'detail' : nm === 'wheel' ? 'wheel' : edBareKind(nm);
       // (the unnamed lod 0 mesh is every part again, unplaced: the parts made round their own middle, like the sidepods,
       // the cockpit tub, the mirrors and the wheels, came out piled up at the car's origin, inside the cockpit. Some part
       // names are cut short of their node's: "driver_surroun" sits at "driver_surround", "hal" at "halo".)
-      for (const mr of E.res.filter(x => x.type === 'GfxMeshRes' && /fom_car\.idf\?lod=0&.+&mesh$/.test(x.id))) {
+      for (const mr of E.res.filter(x => x.type === 'GfxMeshRes' && x.id.includes(`${idf}?lod=0&`) && /\?lod=0&.+&mesh$/.test(x.id))) {
         const part = mr.id.match(/lod=0&(.*)&mesh$/)[1]; if (c.skip.test(part)) continue; const T = xf(place[part] || Object.entries(place).find(([k]) => k.startsWith(part))?.[1]); const l0 = liv.idx.length, r0 = Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, B.idx.length]));
         const m = fragOf(b, E, mr.frags[0]); const n = m.readUInt32LE(0); const txt = m.toString('latin1');
         const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
         const ibAt = txt.indexOf('&ib=0\0'); const names = ibAt < 0 ? [] : txt.slice(ibAt + 6).split('\0').slice(0, n);
         for (let k = 0; k < n; k++) {
           const o = 76 + k * 88; if (o + 88 > m.length) break; const u = (i) => m.readUInt32LE(o + i * 4);
-          const ns = u(0), start = u(3), count = u(4), base = u(5); if (count < 3 || names[k] === 'rainbeads' || names[k] === 'shadow') continue; const bufs = [...Array(ns)].map((_, i) => list[u(14 + i)]);
-          const P = vb(bufs[0]); if (P.st !== 12) continue; const L = names[k] === 'body' && ns > uvSel[0] ? [bufs[uvSel[0]], uvSel[1]] : null; const into = L ? liv : bare[edBareKind(names[k])]; const UV = L ? vb(L[0]) : null;
+          const ns = u(0), start = u(3), count = u(4), base = u(5); if (count < 3 || names[k] === 'rainbeads' || names[k] === 'shadow' || team && names[k] === 'number') continue; const bufs = [...Array(ns)].map((_, i) => list[u(14 + i)]);
+          const P = vb(bufs[0]); if (P.st !== 12) continue; const L = names[k] === 'body' && ns > uvSel[0] ? [bufs[uvSel[0]], uvSel[1]] : null; const kn = L ? 'liv' : team ? kindT(names[k]) : edBareKind(names[k]); const into = L ? liv : bare[kn]; const UV = L ? vb(L[0]) : null;
+          const TU = team ? (TEAM_UV[kn] || []).map(q => q && ns > q[0] ? [vb(bufs[q[0]]), q[1] * 4] : null) : null;
           const map = new Map(); const first = into.pos.length / 3;
-          for (let i = 0; i < count; i++) { const v = ib.readUInt16LE((start + i) * 2) + base; let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); const x = P.d.readFloatLE(v * 12), y = P.d.readFloatLE(v * 12 + 4), z = P.d.readFloatLE(v * 12 + 8); into.pos.push(...(T ? T(x, y, z) : [x, y, z])); if (UV) { const q = v * UV.st + L[1] * 4; into.uv.push(half2float(UV.d.readUInt16LE(q)), half2float(UV.d.readUInt16LE(q + 2))); } } into.idx.push(first + j); }
+          for (let i = 0; i < count; i++) { const v = (ib4 ? ib.readUInt32LE((start + i) * 4) : ib.readUInt16LE((start + i) * 2)) + base; let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); const x = P.d.readFloatLE(v * 12), y = P.d.readFloatLE(v * 12 + 4), z = P.d.readFloatLE(v * 12 + 8); into.pos.push(...(T ? T(x, y, z) : [x, y, z])); if (TU) TU.forEach((t, j2) => { if (!t) return; const q = v * t[0].st + t[1]; into[j2 ? 'uv2' : 'uv'].push(half2float(t[0].d.readUInt16LE(q)), half2float(t[0].d.readUInt16LE(q + 2))); }); else if (UV) { const q = v * UV.st + L[1] * 4; into.uv.push(half2float(UV.d.readUInt16LE(q)), half2float(UV.d.readUInt16LE(q + 2))); } } into.idx.push(first + j); }
         }
         if (liv.idx.length > l0) liv.parts.push({ name: part, start: l0, count: liv.idx.length - l0 }); for (const [k, B] of Object.entries(bare)) if (B.idx.length > r0[k]) B.parts.push({ name: part, start: r0[k], count: B.idx.length - r0[k] });
       }
@@ -534,7 +570,12 @@ module.exports = function createHelmetEditor({ dataDir }) {
           into.parts.push({ name: wheel, start: r0t, count: into.idx.length - r0t });
         }
       } catch { } // (no tyres: the rims alone, as before)
-      const out = (B) => ({ pos: f32(B.pos), idx: u32(B.idx), parts: B.parts });
+      const out = (B) => ({ pos: f32(B.pos), idx: u32(B.idx), parts: B.parts, ...(B.uv.length ? { uv: f32(B.uv) } : {}), ...(B.uv2.length ? { uv2: f32(B.uv2) } : {}) });
+      if (team) {
+        const tex = (name) => name ? gameTexture(game, b, E, name) : null;
+        return { ok: true, year, team, liv: out(liv), ...Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, out(B)])),
+          tex: { paint: tex(materialMap(b, E, `${team}_paint`) || `${team}_paint_d`), decal: tex(`${team}_decal_da`), detail: tex(`${team}_details_d`), wheel: tex(`${team}_wheel_d`) } };
+      }
       return { ok: true, year, liv: { pos: f32(liv.pos), uv: f32(liv.uv), idx: u32(liv.idx), parts: liv.parts }, rest: out(bare.rest), tyre: out(bare.tyre), metal: out(bare.metal), glass: out(bare.glass) };
     } catch (e) { return { ok: false, error: 'Couldn’t read the car from F1 25: ' + e.message }; }
   }
@@ -654,5 +695,5 @@ module.exports = function createHelmetEditor({ dataDir }) {
     } catch { numMiss.add(key); return null; }
   }
   function remove(id) { if (!okId(id)) return false; try { fs.rmSync(path.join(designsDir(), id + '.json'), { force: true }); return true; } catch { return false; } }
-  return { load, carLoad, carModel, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
+  return { load, carLoad, carModel, teamCar, teamCars, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
 };

@@ -384,6 +384,8 @@ ipcMain.handle('editor:export', edOpen((_e, rgba, name, kind, res, wing) => helm
 ipcMain.handle('editor:target', edOpen((_e, id) => helmetEd.setTarget(id)));
 ipcMain.handle('editor:car-load', edOpen((_e, year) => helmetEd.carLoad(year)));
 ipcMain.handle('editor:car-model', edOpen((_e, year) => helmetEd.carModel(year)));
+ipcMain.handle('editor:team-car', edOpen((_e, team, year) => helmetEd.teamCar(String(team || ''), +year)));
+ipcMain.handle('editor:team-cars', edOpen(() => helmetEd.teamCars()));
 ipcMain.handle('editor:car-export', edOpen((_e, rgba, name, year) => helmetEd.carExport(rgba, name, year)));
 ipcMain.handle('editor:show', edOpen((_e, file) => { if (typeof file === 'string' && path.resolve(file).startsWith(path.join(dataDir(), 'editor'))) shell.showItemInFolder(path.resolve(file)); return true; }));
 ipcMain.handle('editor:save-png', edOpen(async (_e, bytes, name) => { const { canceled, filePath } = await dialog.showSaveDialog({ title: 'Save the helmet texture', defaultPath: (String(name || 'helmet').replace(/[^\w\- ]+/g, '') || 'helmet') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] }); if (canceled) return false; fs.writeFileSync(filePath, Buffer.from(bytes)); return true; }));

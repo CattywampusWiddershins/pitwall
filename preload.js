@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('api', {
     setTarget: (id) => ipcRenderer.invoke('editor:target', id),
     carLoad: (year) => ipcRenderer.invoke('editor:car-load', year),
     carModel: (year) => ipcRenderer.invoke('editor:car-model', year),
+    teamCar: (team, year) => ipcRenderer.invoke('editor:team-car', team, year),
+    teamCars: () => ipcRenderer.invoke('editor:team-cars'),
     carExport: (rgba, name, year) => ipcRenderer.invoke('editor:car-export', rgba, name, year),
     show: (dir) => ipcRenderer.invoke('editor:show', dir),
     savePng: (bytes, name) => ipcRenderer.invoke('editor:save-png', bytes, name),

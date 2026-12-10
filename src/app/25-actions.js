@@ -786,6 +786,27 @@ Object.assign(actions, {
       c.myTeam.car = await edRenderCarPicture(D); c.myTeam.carDesign = id; store.save(); closeModal(); render(); toast('Car picture saved');
     } catch (e) { closeModal(); toast(e.message || 'Couldn’t make the picture'); }
   },
+  // the real teams' car pictures from their own cars and liveries in F1 25: which year's car, for one team or them all
+  async 'team-cars'(el) {
+    const id = el.dataset.id || ''; let have = { 2025: [], 2026: [] }; try { have = await edApi().teamCars(); } catch { }
+    if (!have[2025].length && !have[2026].length) { modal(`<div class="modal-h"><h2>Cars from F1 25</h2><button class="icon-btn" data-act="modal-close">${ICON.x}</button></div><div class="modal-b"><p class="muted">Pitwall couldn’t find F1 25 on this computer. If it is installed, open the Editor once and pick the game’s folder there.</p></div><div class="modal-f"><button class="btn" data-act="nav" data-view="editor">Open the Editor</button><button class="btn ghost" data-act="modal-close">Cancel</button></div>`); return; }
+    const name = id ? teamMeta(career(), id).name : ''; const yr = latestSeason()?.year >= 2026 ? 2026 : 2025; const years = [yr, yr === 2026 ? 2025 : 2026];
+    modal(`<div class="modal-h"><h2>${id ? `${esc(name)}’s car from F1 25` : 'Every team’s car from F1 25'}</h2><button class="icon-btn" data-act="modal-close">${ICON.x}</button></div>
+      <div class="modal-b"><p>Which year’s car?</p><p class="muted">Pitwall takes ${id ? 'the team’s' : 'each team’s'} own car and livery from the game and makes its picture from the side. All the cars are seen from the same place. ${id ? 'It replaces this team’s car picture' : 'They replace the teams’ car pictures'} in all your careers; you can go back to the default on the team’s page.</p>
+        ${id ? '<label class="row" style="gap:8px;margin-top:12px"><input type="checkbox" id="tc-all"> Do this for all the teams</label>' : ''}</div>
+      <div class="modal-f">${years.map((y, i) => { const ok = have[y].length; return `<button class="btn ${i ? '' : 'primary'}" data-act="team-cars-go" data-id="${esc(id)}" data-y="${y}" ${ok ? '' : 'disabled title="Not in this copy of F1 25"'}>${y} car${id ? '' : 's'}</button>`; }).join('')}<button class="btn ghost" data-act="modal-close">Cancel</button></div>`);
+  },
+  async 'team-cars-go'(el) {
+    const y = +el.dataset.y, id = el.dataset.id, all = !id || !!$('#tc-all')?.checked; let ids = [id]; if (all) try { ids = (await edApi().teamCars())[y]; } catch { }
+    const failed = []; let n = 0, err = ''; const nm = (t) => teamMeta(career(), t)?.name || t;
+    modal(`<div class="modal-h"><h2>Taking the picture${ids.length > 1 ? 's' : ''}…</h2></div><div class="modal-b"><p class="muted" id="tc-now"></p></div>`);
+    for (const t of ids) {
+      const p = $('#tc-now'); if (p) p.textContent = `${nm(t)}${ids.length > 1 ? ` (${ids.indexOf(t) + 1} of ${ids.length})` : ''}`; await new Promise(r => setTimeout(r, 30)); // (so the name shows)
+      try { setPic('cars', t, await edTeamCarPicture(t, y)); n++; } catch (e) { failed.push(nm(t)); err = e.message; }
+    }
+    if (n) store.save(); closeModal(); render();
+    toast(!n ? err || 'Couldn’t make the picture' : failed.length ? `${n} car pictures saved. Not done: ${failed.join(', ')}` : n > 1 ? `${n} car pictures saved` : 'Car picture saved');
+  },
   'update-page'() { if (updateInfo?.page) window.api.updates.open(updateInfo.page); },
   'update-notes'() { updateNotesModal(); },
   'update-later'() { if (updateInfo) updateInfo.later = true; render(); toast('The update installs when you close Pitwall'); },
