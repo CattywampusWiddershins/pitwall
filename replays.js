@@ -79,6 +79,7 @@ module.exports = function createReplays(dir) {
     // the weather and your tyre sets only when they change
     const w = JSON.stringify(m.weather || null); if (w !== R.last.w) { S.w = m.weather || null; R.last.w = w; }
     const ts = JSON.stringify(m.tyreSets || null); if (ts !== R.last.ts) { S.ts = m.tyreSets || null; R.last.ts = ts; }
+    if (m.mot) { S.mk = m.mot.k; S.m = m.mot.at; } // where each car is and which way it's going (in dev mode, for the 3D replay)
     R.samples.push(S);
     // every lap time (and the fuel at the end of each lap) as the history comes in
     for (const x of m.field) {

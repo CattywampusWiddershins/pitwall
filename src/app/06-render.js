@@ -167,6 +167,7 @@ function render() {
   fitText(main);
   if (typeof socVideoPosters === 'function') setTimeout(socVideoPosters, 0); // the videos' first frames in Stories
   if (typeof flAnimate === 'function') flAnimate();
+  if (typeof r3Mount === 'function') r3Mount(); // the 3D replay's view, kept alive across redraws
   if (ui.modal?.kind === 'next' && typeof drawNextSeasonModal === 'function') drawNextSeasonModal(); // the calendar edited inside it
   if (typeof champBarView === 'function') main.querySelectorAll('.champ-bar').forEach(champBarView);
   main.scrollTop = keepScroll ? top : 0;

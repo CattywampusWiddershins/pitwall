@@ -95,6 +95,7 @@ function allMotion(b, L) {
   for (let i = 0; i < L.cars; i++) {
     const o = HEADER + i * w; if (o + 12 > b.length) break; const m = { x: b.readFloatLE(o), z: b.readFloatLE(o + 8) };
     // a spin: moving at speed more than 60° away from the way the car points (velocity at 12, forward direction at 24, normalised to 32767)
+    if (o + 24 <= b.length) { m.vx = b.readFloatLE(o + 12); m.vz = b.readFloatLE(o + 20); }
     if (o + 30 <= b.length) { const vx = b.readFloatLE(o + 12), vz = b.readFloatLE(o + 20), fx = b.readInt16LE(o + 24) / 32767, fz = b.readInt16LE(o + 28) / 32767; const v = Math.hypot(vx, vz), f = Math.hypot(fx, fz); m.v = v; m.spin = v > 8 && f > 0.5 && (vx * fx + vz * fz) / (v * f) < 0.5; }
     out.push(m);
   }
@@ -336,6 +337,8 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     msg.field = (s.field || []).slice(0, n).map((x, i) => ({ i, pos: x.pos, lap: x.lap, last: x.last, cur: x.cur, s1: x.s1, s2: x.s2, sector: x.sector, gapF: x.front, gapL: x.lead, pit: x.pit, st: x.status, stops: x.stops, dist: Math.round(x.dist),
       c: s.tyres?.[i]?.c ?? null, age: s.tyres?.[i]?.age ?? null, fuel: s.tyres?.[i]?.fuel != null ? Math.round(s.tyres[i].fuel * 10) / 10 : null, fuelLaps: (s.fuel[i] || []).slice(-8), fuelN: (s.fuel[i] || []).length, wear: s.wearNow?.[i] != null ? Math.round(s.wearNow[i] * 10) / 10 : null, laps: (s.laps[i] || []).slice(-6), nLaps: (s.laps[i] || []).length,
       stints: s.stints[i]?.length ? s.stints[i].map(t => [t.visual, t.end]) : null, ...bests(s.laps[i]), ds: x.ds, inv: !!x.invalid, pen: x.pen || 0, warn: x.warn || 0 }));
+    // every car's place on the map and the way it's going (decimetres, decimetres a second), with the session's clock (ms): for the 3D replay
+    const dm = (v) => Math.round((v || 0) * 10); msg.mot = s.motAll ? { k: Math.round((s.clock || 0) * 1000), at: s.motAll.slice(0, n).map(m => m && isFinite(m.x) ? [dm(m.x), dm(m.z), dm(m.vx), dm(m.vz)] : 0) } : null;
     msg.sc = s.sc.now; msg.scPeriods = s.sc.periods; msg.weather = s.info.weather; msg.player = s.player; msg.tyreSets = withSetLaps(s); msg.setup = s.setup || null; // (setup: the setup advisor)
     msg.myDmg = s.myDmg || null; // your car's damage, part by part
     msg.recentColl = s.collisions.slice(-8); msg.recentPens = s.penalties.slice(-10); // contact and penalties, for the race engineer

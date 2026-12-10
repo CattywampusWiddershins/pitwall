@@ -207,12 +207,13 @@ function replayPrune(c) {
 function replayView(c) {
   setTimeout(() => replayShow(true));
   return `<div class="page">
-    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${liveLayoutSeg()}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
+    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${r3Switch()}${liveLayoutSeg()}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
     <div class="panel rp-controls"><div class="panel-b row" style="gap:12px;flex-wrap:wrap;align-items:center">
       <button class="btn primary" data-act="rp-play" id="rp-play">${RP.playing ? 'Pause' : 'Play'}</button>
       <div class="rp-seekbox"><div class="rp-marks">${RP.data.meta.lapByLap ? '' : replayMarks()}</div><input type="range" id="rp-seek" data-ch="rp-seek" min="0" max="${Math.ceil(RP.dur)}" step="1" value="${Math.floor(RP.T)}"></div>
       <span id="rp-clock" class="num" style="min-width:150px"></span>
       <label class="row" style="gap:6px">Speed <input type="range" data-ch="rp-speed" min="1" max="20" step="1" value="${RP.speed}" style="width:120px"><b id="rp-speed">${RP.speed}x</b></label></div>${replayMomentsHtml() ? `<div class="panel-b" style="border-top:1px solid var(--line)">${replayMomentsHtml()}</div>` : ''}</div>
+    ${r3Box('race')}
     <div class="rp-grid"><div class="panel"><div class="panel-h"><h2>The field</h2><span class="muted" style="font-size:12px" id="rp-lap"></span></div><div class="panel-b"><div class="rp-vis" id="rp-vis" style="height:${RP_H}px"></div></div></div>
       <div class="stack" style="gap:16px"><div class="panel"><div class="panel-h"><h2>Track</h2><span class="muted" style="font-size:12px" id="rp-trk-note"></span></div><div class="panel-b"><div class="rp-track" id="rp-track"></div><div class="rp-flt" id="rp-flt"></div></div></div><div id="rp-dash"></div><div class="panel"><div class="panel-h"><h2>Positions</h2></div><div class="panel-b" id="rp-chart"></div></div></div></div></div>`;
 }

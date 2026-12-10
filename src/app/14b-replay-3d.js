@@ -1,0 +1,428 @@
+/* Pitwall — the 3D replay. Part of the renderer, split into files that load in order (see index.html). */
+'use strict';
+/* ------------------------------------------------------------ the replay in 3D */
+/*
+  Race Replay and the fastest laps, in 3D (dev mode only for now): the track and the cars from F1 25 itself, read on this
+  PC each time (replay-3d.js) and never saved. Only the track is there: what's between the barriers, and the barriers.
+  Everything past them is plain dark, with nothing in it.
+
+  Where a car is comes from the recording. From 8.0 one holds every car's own place and speed each second, so the cars
+  are exactly where they were, side by side. An older one has only how far round the lap each car was: those follow the
+  racing line, and step aside for each other when they're level. A fastest lap has its own line through every corner.
+
+  One view (one canvas) serves the whole app: it moves into whichever page shows a .r3 box, and draws only while that
+  box is on the page and something has changed.
+*/
+const R3 = { R: null, el: null, world: null, loading: null, err: '', cars: new Map(), src: null, drawn: [], cam: { view: 'chase', yaw: 0, pitch: 0.2, dist: 10 }, now: null, head: 0, names: true, lines: false, raf: 0, dirty: true };
+const R3_BG = 0x0a0b0d;
+const R3_VIEWS = {
+  chase: ['Follow', { yaw: 0, pitch: 0.2, dist: 10 }], side: ['Side', { yaw: -1.45, pitch: 0.12, dist: 9 }], front: ['Front', { yaw: 2.75, pitch: 0.14, dist: 9 }],
+  onboard: ['Onboard', { yaw: 0, pitch: 0.06, dist: 0 }], above: ['Above', { yaw: 0, pitch: 1.5, dist: 110 }], track: ['Whole track', { yaw: 0, pitch: 1.05, dist: 0 }],
+};
+const r3Can = () => DEV_MODE && !!window.api?.replay3d;
+const r3On = () => r3Can() && !!ui.r3;
+/** The 2D / 3D switch (nothing outside dev mode). */
+const r3Switch = () => r3Can() ? `<div class="seg">${[['', '2D'], ['1', '3D']].map(([v, l]) => `<button data-act="r3-mode" data-v="${v}" class="${!!ui.r3 === !!v ? 'on' : ''}">${l}</button>`).join('')}</div>` : '';
+/** The box the view moves into. mode: 'race' (the replay open) or 'laps' (the fastest laps compared). */
+const r3Box = (mode) => r3On() ? `<div class="r3" data-r3mode="${mode}"></div>` : '';
+
+/* ---- the view ---- */
+function r3View() {
+  if (R3.el) return R3.el;
+  const el = R3.el = document.createElement('div'); el.className = 'r3-in';
+  el.innerHTML = `<canvas></canvas><div class="r3-tags"></div>
+    <div class="r3-bar r3-top"><div class="r3-grp"><button class="r3-b" data-r3="prev" title="The car ahead">‹</button><select data-r3="who" title="The car in view"></select><button class="r3-b" data-r3="next" title="The car behind">›</button></div>
+      <div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
+    <div class="r3-gap"></div>
+    <div class="r3-bar r3-foot"><button class="r3-b r3-play" data-r3="play">Play</button><input type="range" data-r3="seek" min="0" max="1000" value="0"><span class="r3-clock num"></span><select data-r3="speed" title="Speed"></select></div>
+    <div class="r3-msg"></div>`;
+  el.addEventListener('click', (e) => { const b = e.target.closest('button[data-r3]'); if (b) r3Click(b.dataset.r3, b.dataset.v); });
+  el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
+  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); });
+  const cv = el.querySelector('canvas'); let from = null;
+  cv.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y; if (Math.abs(dx) + Math.abs(dy) > 3) from.moved = true; if (!from.moved) return;
+    const onb = R3.cam.view === 'onboard', s = onb ? -0.004 : 0.006; R3.cam.yaw = from.yaw - dx * s; R3.cam.pitch = Math.max(onb ? -0.6 : 0.02, Math.min(1.55, from.pitch + dy * s)); R3.dirty = true;
+  });
+  const up = (e) => { if (from && !from.moved && e.type === 'pointerup') r3Pick(e); from = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); if (R3.cam.view === 'onboard') return; R3.cam.dist = Math.max(3.2, Math.min(6000, R3.cam.dist * Math.exp(Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 600)))); R3.dirty = true; }, { passive: false });
+  new ResizeObserver(() => r3Size()).observe(el);
+  return el;
+}
+function r3Size() {
+  const el = R3.el; if (!R3.R || !el?.isConnected) return; const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
+  R3.R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); R3.dirty = true;
+}
+function r3Click(k, v) {
+  if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; }
+  if (k === 'names') R3.names = !R3.names;
+  if (k === 'lines') R3.lines = !R3.lines;
+  if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else R3.el.requestFullscreen?.().catch(() => { }); }
+  if (k === 'play') R3.src?.play();
+  if (k === 'prev' || k === 'next') { const L = R3.src?.order() || []; if (!L.length) return; const i = L.indexOf(R3.focus); r3Focus(L[(i + (k === 'prev' ? -1 : 1) + L.length) % L.length]); }
+  R3.dirty = true; r3Ui();
+}
+function r3Focus(i) { R3.focus = i; R3.headSet = false; if (R3.cam.view === 'track') R3.cam = { view: 'chase', ...R3_VIEWS.chase[1] }; R3.dirty = true; r3Ui(); }
+/** A click on a car: the view goes to it. */
+function r3Pick(e) {
+  const b = R3.R.domElement.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, bd = 40; const v = new THREE.Vector3();
+  for (const c of R3.drawn) { if (!c.on) continue; v.copy(c.g.position); v.y += 0.6; v.project(R3.camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - x, (1 - v.y) / 2 * b.height - y); if (d < bd) { bd = d; best = c; } }
+  if (best && best.i !== R3.focus) r3Focus(best.i);
+}
+function r3Ui() {
+  const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x);
+  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('[data-r3="lines"]').classList.toggle('on', R3.lines);
+  const sel = q('[data-r3="who"]'); if (sel.dataset.k !== S.key) { sel.dataset.k = S.key; sel.innerHTML = S.cars.map(c => `<option value="${c.i}">${esc(c.name)}</option>`).join(''); } sel.value = String(R3.focus);
+  const sp = q('[data-r3="speed"]'), now = S.speed(); const list = [...new Set([0.25, 0.5, 1, 2, 5, 10, 20, now])].sort((a, b) => a - b); if (S.laps) list.splice(list.findIndex(v => v > Math.max(2, now)), 99); const html = list.map(v => `<option value="${v}">${v}x</option>`).join(''); if (sp.innerHTML !== html) sp.innerHTML = html; sp.value = String(now);
+}
+const r3Msg = (t) => { const m = R3.el?.querySelector('.r3-msg'); if (m) { m.textContent = t || ''; m.classList.toggle('on', !!t); } };
+
+/* ---- what's in the picture ---- */
+function r3Start() {
+  if (R3.R) return true;
+  const cv = r3View().querySelector('canvas');
+  try { R3.R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }); } catch { R3.err = 'This computer can’t draw in 3D.'; return false; }
+  const R = R3.R; R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R3.camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 9000);
+  // what the cars' paint reflects: a dark room with soft lights overhead and along the sides
+  const room = new THREE.Scene(); const pane = (c, p, s) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c, c, c) })); m.position.set(...p); room.add(m); };
+  room.background = new THREE.Color(0x1a1d22); pane(6, [0, 9, 0], [5, 0.1, 14]); pane(2.2, [-10, 4, 0], [0.1, 3, 14]); pane(2.2, [10, 4, 0], [0.1, 3, 14]); pane(0.05, [0, -3, 0], [40, 0.1, 40]);
+  const gen = new THREE.PMREMGenerator(R); R3.env = gen.fromScene(room, 0.03).texture; gen.dispose();
+  return true;
+}
+const R3_FMT = { bc1: ['WEBGL_compressed_texture_s3tc', THREE.RGBA_S3TC_DXT1_Format], bc3: ['WEBGL_compressed_texture_s3tc', THREE.RGBA_S3TC_DXT5_Format], bc7: ['EXT_texture_compression_bptc', THREE.RGBA_BPTC_Format] };
+/** What came from the game, as numbers: f (floats), i (indexes), u (bytes). */
+function r3Read(r) { const ab = r.bin.buffer, o = r.bin.byteOffset || 0; return { f: (p) => new Float32Array(ab, o + p[0], p[1] / 4), i: (p) => new Uint32Array(ab, o + p[0], p[1] / 4), u: (p) => new Uint8Array(ab, o + p[0], p[1]) }; }
+function r3Tex(L, x) {
+  if (!x || !R3_FMT[x.fmt] || !R3.R.extensions.get(R3_FMT[x.fmt][0])) return null;
+  const mm = x.lv.map((p, i) => ({ data: L.u(p), width: Math.max(1, x.w >> i), height: Math.max(1, x.h >> i) }));
+  for (let i = mm.length; mm.length > 1 && (mm[i - 1].width > 1 || mm[i - 1].height > 1); i++) { const w = Math.max(1, x.w >> i), h = Math.max(1, x.h >> i), q = mm[i - 1].data; mm.push({ data: q.slice(0, Math.ceil(w / 4) * Math.ceil(h / 4) * (x.fmt === 'bc1' ? 8 : 16)), width: w, height: h }); } // (the game leaves out the smallest sizes, and without all of them far-off ground shimmers)
+  const t = new THREE.CompressedTexture(mm, x.w, x.h, R3_FMT[x.fmt][1]), last = mm[mm.length - 1], full = mm.length > 1 && last.width === 1 && last.height === 1;
+  t.minFilter = full ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = full ? 8 : 1; t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; return t;
+}
+/**
+ * What a piece of ground is, from its material's name: 'line' (white lines and grid boxes), 'kerb', 'soil' (grass and
+ * gravel), 'road' (asphalt and concrete), 'other', or 'none' (marks and blends that only dirty the road).
+ */
+function r3Kind(n, fx = '') {
+  if (/sponsor/.test(fx) && /terrain_decal/.test(n)) return 'kerb'; // (a mod's kerbs and lines)
+  if (/full_alpha|^terrain_alpha/.test(fx)) return 'none';
+  if (/hump|drain/.test(n)) return 'road';
+  if (/skid|detritus|bridge|crack|debris|alpha|pour|_tar_|tarline|macro_01|_mesh_|stain|puddle|lattice|detail/.test(n) && !/rumble|kerb/.test(n)) return 'none';
+  if (/line|marking|gridbox/.test(n) && !/kerb|rumble|drain|outline/.test(n)) return 'line';
+  if (/kerb|rumble|kurb|curb|sausage/.test(n)) return 'kerb';
+  if (/grass|gravel|sand|dirt|turf|mud|rock|bank|desert|landscape|terrain|earth|biome|macro|outer/.test(n) && !/track_outfield/.test(n)) return 'soil';
+  return /track|tarmac|road|pit|asphalt|runoff|concrete|conc_|cnc|paving|pavement|resurf/.test(n) ? 'road' : 'other';
+}
+/** The track in the scene: the ground cut at the barriers, the barriers, and the lines the cars follow. */
+function r3World(r) {
+  const L = r3Read(r); const S = new THREE.Scene(); S.background = new THREE.Color(R3_BG); S.fog = new THREE.Fog(R3_BG, 500, 1800); const bin = [];
+  S.add(new THREE.HemisphereLight(0xe4ebf5, 0x50545c, 0.85)); const sun = new THREE.DirectionalLight(0xfff6ea, 1.5);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { near: 1, far: 260 }); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.015; S.add(sun, sun.target);
+  const M = r.mask, mask = new THREE.DataTexture(L.u(M.d), M.w, M.h, THREE.LuminanceFormat); mask.unpackAlignment = 1; mask.minFilter = mask.magFilter = THREE.LinearFilter; mask.needsUpdate = true; bin.push(mask);
+  const rect = new THREE.Vector4(M.x, M.z, 1 / (M.w * M.cell), 1 / (M.h * M.cell));
+  const texs = {}; const tex = (id) => { if (!id) return null; if (texs[id] === undefined) { texs[id] = r3Tex(L, r.tex[id]); if (texs[id]) bin.push(texs[id]); } return texs[id]; };
+  const bg = new THREE.Color(R3_BG).toArray().map(q => q.toFixed(4)).join(','); const mats = {};
+  /* The ground's look: asphalt plain dark grey, kerbs in their own colours, lines white, and the run-off (grass, gravel,
+     painted areas) darker and with little colour, so the eye stays on the track. */
+  const LOOK = { line: 'c', kerb: 'mix(vec3(g), c, 1.1) * 0.9', grass: 'vec3(0.020, 0.024, 0.019) * (0.7 + g * 1.6)', gravel: 'vec3(0.046, 0.042, 0.037) * (0.75 + g * 0.8)', road: 'mix(vec3(0.034, 0.036, 0.040), vec3(g) * 0.2, 0.3)', paint: 'mix(vec3(0.034, 0.036, 0.040), c, 0.1)', other: 'mix(vec3(g), c, 0.4) * 0.3' };
+  const ground = (id) => {
+    if (mats[id] !== undefined) return mats[id];
+    const m = r.mats[id], n = (id || '').split('/').pop().replace('.material', ''), v = m?.v || {}, fx = m?.fx || ''; let kind = r3Kind(n, fx.split('/').pop()); if (kind === 'none') return (mats[id] = null); if (kind === 'soil') kind = /gravel|sand|dirt|desert/.test(n) ? 'gravel' : 'grass'; else if (kind === 'road' && /red|green|blue|yellow|white|orange|aqua|salmon|turf/.test(n)) kind = 'paint';
+    const map = kind === 'line' ? null : tex(m?.map); const k = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }); bin.push(k);
+    if (!map) k.color.set(kind === 'kerb' ? 0x8a2020 : 0x3a3d42).convertSRGBToLinear(); if (!map && v.me_paintLineColour) k.color.setRGB(...v.me_paintLineColour.map(x => kind === 'kerb' ? x * 0.6 : x));
+    const tint = v.me_baseMapTint || v.me_diffuseTint || v.me_diffuseColour; if (map && Array.isArray(tint)) k.color.setRGB(...tint.map(x => Math.min(1.5, x)));
+    if (kind === 'line' || /decal|drain|manhole/.test(n + fx)) { k.polygonOffset = true; k.polygonOffsetFactor = kind === 'line' ? -3 : -2; k.polygonOffsetUnits = kind === 'line' ? -6 : -4; }
+    if (kind === 'line' && !v.me_paintLineColour) k.color.set(/yellow/.test(n) ? 0xd9b520 : /red/.test(n) ? 0x9a2a2a : /black/.test(n) ? 0x101114 : 0xe9eaec).convertSRGBToLinear();
+    const ws = kind === 'line' ? 0 : v.me_baseMapWSM === 1 || v.me_diffuseWSM === 1 || /4way|^terrain/.test(fx) ? (/4way/.test(fx) ? 0.22 : v.me_baseMapUScale || v.me_diffuseWSMScale || 0.25) : 0; // (its picture laid over the world, not by its own coordinates)
+    k.onBeforeCompile = (q) => {
+      q.uniforms.uMask = { value: mask }; q.uniforms.uRect = { value: rect };
+      q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position.xz;');
+      if (ws) q.vertexShader = q.vertexShader.replace('#include <uv_vertex>', `#ifdef USE_UV\nvUv = position.xz * ${ws.toFixed(4)};\n#endif`);
+      q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; uniform sampler2D uMask; uniform vec4 uRect;')
+        .replace('#include <map_fragment>', `#include <map_fragment>\nfloat mk = texture2D(uMask, (vW - uRect.xy) * uRect.zw).r; if (mk < 0.06) discard; vec3 c = diffuseColor.rgb; float g = dot(c, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = max(vec3(0.0), ${LOOK[kind]});`)
+        .replace('#include <fog_fragment>', `gl_FragColor.rgb = mix(vec3(${bg}), gl_FragColor.rgb, smoothstep(0.06, 0.5, mk));\n#include <fog_fragment>`);
+    };
+    k.customProgramCacheKey = () => `r3g${ws.toFixed(4)}${kind}`; return (mats[id] = k);
+  };
+  const geo = (p) => { if (p._g) return p._g; const g = p._g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(L.f(p.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(L.f(p.nor), 3)); g.setAttribute('uv', new THREE.BufferAttribute(L.f(p.uv), 2)); g.setIndex(new THREE.BufferAttribute(L.i(p.idx), 1)); g.computeBoundingSphere(); bin.push(g); return g; };
+  for (const t of r.ground) { const k = ground(t.mat); if (!k) continue; const x = new THREE.Mesh(geo(t), k); x.receiveShadow = true; S.add(x); }
+  // the barriers: their own pictures, toned down
+  const wall = (id) => {
+    const key = 'w' + id; if (mats[key]) return mats[key]; const m = r.mats[id], n = (id || '').split('/').pop(), fx = m?.fx || ''; const map = tex(m?.map), see = /alpha|mask|fence|double/.test(fx) || /fence|mesh|wire|chain/.test(n);
+    const k = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, transparent: !!(see && map), depthWrite: !(see && map), alphaTest: see && map ? 0.04 : 0, opacity: 1 }); bin.push(k); if (!map) { k.color.set(0x5a5e66).convertSRGBToLinear(); if (see) { k.transparent = true; k.depthWrite = false; k.opacity = 0.12; } }
+    k.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat g = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(vec3(g), diffuseColor.rgb, 0.5) * 0.4;' + (see && map ? ' diffuseColor.a *= mix(0.45, 1.0, smoothstep(0.75, 1.0, diffuseColor.a));' : '')); };
+    k.customProgramCacheKey = () => 'r3w' + (see && map ? 's' : ''); return (mats[key] = k);
+  };
+  const groups = []; // the barriers by squares of 150 m, so only what's near and in view is drawn
+  for (const I of r.inst) {
+    const T = L.f(I.T), cell = {}; for (let i = 0; i < I.n; i++) (cell[Math.round(T[i * 16 + 12] / 150) + ',' + Math.round(T[i * 16 + 14] / 150)] ||= []).push(i);
+    const G = I.parts.map(p => [geo(p), wall(p.mat)]); if (!G.length) continue;
+    for (const ix of Object.values(cell)) {
+      const box = new THREE.Box3(), p = new THREE.Vector3(); const own = ix.map(i => new THREE.Matrix4().fromArray(T, i * 16));
+      for (const m of own) for (const [g] of G) { const s = g.boundingSphere, q = s.radius * m.getMaxScaleOnAxis(); p.copy(s.center).applyMatrix4(m); box.expandByPoint(p.clone().addScalar(q)).expandByPoint(p.clone().addScalar(-q)); }
+      const b = box.getBoundingSphere(new THREE.Sphere()); for (const [g, k] of G) { const x = new THREE.InstancedMesh(g, k, ix.length); own.forEach((m, j) => x.setMatrixAt(j, m)); x.frustumCulled = false; x.receiveShadow = true; S.add(x); groups.push({ x, b }); bin.push(x); }
+    }
+  }
+  const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h) });
+  const W = { S, sun, groups, bin, lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
+  // the pit lane's points by where they are along the lap
+  for (const p of W.pits) { p.at = new Float32Array(p.n); let prev = null; for (let i = 0; i < p.n; i++) { let s = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2).s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; } }
+  W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
+}
+/** A point on a line (the lap, or a pit lane): s metres along it and o metres to its right. { x, y, z, dx, dz (the way ahead) } */
+function r3At(W, l, s, o = 0) {
+  const n = l.n, P = l.P; const closed = l === W.lap; if (closed) s = ((s % W.len) + W.len) % W.len; let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (P[m * 5 + 4] <= s) a = m; else b = m - 1; }
+  const i = !closed && a === n - 1 ? n - 2 : a, j = (i + 1) % n; const s0 = P[i * 5 + 4], s1 = j > i ? P[j * 5 + 4] : W.len, u = s1 > s0 ? Math.min(1, Math.max(0, (s - s0) / (s1 - s0))) : 0; const L = (k) => P[i * 5 + k] + (P[j * 5 + k] - P[i * 5 + k]) * u;
+  const nx = L(2), nz = L(3), q = Math.hypot(nx, nz) || 1; const h = Math.max(0, Math.min(W.across - 1.001, o / W.gap + 12)), k = Math.floor(h), w = h - k; const H = (r) => l.H[r * W.across + k] * (1 - w) + l.H[r * W.across + k + 1] * w;
+  // (the way ahead turns smoothly from one piece of the line to the next)
+  const way = (p, r) => { const x = P[r * 5] - P[p * 5], z = P[r * 5 + 1] - P[p * 5 + 1], e = Math.hypot(x, z) || 1; return [x / e, z / e]; }; const p0 = closed ? (i - 1 + n) % n : Math.max(0, i - 1), p2 = closed ? (j + 1) % n : Math.min(n - 1, j + 1); const A = way(p0, j), B = way(i, p2); const dx = A[0] + (B[0] - A[0]) * u, dz = A[1] + (B[1] - A[1]) * u, e = Math.hypot(dx, dz) || 1;
+  return { x: L(0) + nx / q * o, z: L(1) + nz / q * o, y: H(i) * (1 - u) + H(j) * u, dx: dx / e, dz: dz / e };
+}
+/** The nearest place on a line to a point: { s, o, d }. near: about how far along it is, where that's known (a circuit can cross itself). */
+function r3Near(W, x, z, near = null, l = W.lap) {
+  const n = l.n, P = l.P, closed = l === W.lap; let bd = 1e12, bi = 0; const test = (i) => { const d = (P[i * 5] - x) ** 2 + (P[i * 5 + 1] - z) ** 2; if (d < bd) { bd = d; bi = i; } };
+  if (near != null) { const c = Math.round(((near % W.len) + W.len) % W.len / W.len * n); for (let k = -60; k <= 60; k++) test(((c + k) % n + n) % n); } else for (let i = 0; i < n; i++) test(i);
+  const i = !closed && bi === n - 1 ? n - 2 : bi, j = (i + 1) % n; const ex = x - P[i * 5], ez = z - P[i * 5 + 1]; const dx = P[j * 5] - P[i * 5], dz = P[j * 5 + 1] - P[i * 5 + 1], e = Math.hypot(dx, dz) || 1;
+  return { s: P[i * 5 + 4] + (ex * dx + ez * dz) / e, o: ex * P[i * 5 + 2] + ez * P[i * 5 + 3], d: Math.sqrt(bd) };
+}
+/** The game's distance round the lap, as metres along the line here. */
+function r3Dist(W, d) {
+  if (!W.dist) return d; const D1 = W.dist, n = D1.length, L = W.length; d = ((d % L) + L) % L; const i = Math.min(n - 1, Math.floor(d / 5)), a = D1[i]; let b = i + 1 < n ? D1[i + 1] : D1[0]; if (b - a < -W.len / 2) b += W.len; if (b - a > W.len / 2) b -= W.len;
+  return a + (b - a) * Math.min(1, (d - i * 5) / ((i + 1 < n ? 5 : L - i * 5) || 5));
+}
+
+/* ---- the cars ---- */
+/** A team's car, ready to put copies of in the scene. */
+async function r3Car(team, year, col, design) {
+  const key = `${team || 'own:' + (design || col)}:${year}`; if (R3.cars.has(key)) return R3.cars.get(key);
+  const job = (async () => {
+    const r = await window.api.replay3d.car(team, year); if (!r?.ok) throw new Error(r?.error || 'Couldn’t read the car'); const L = r3Read(r); const T = Object.fromEntries(Object.entries(r.tex).map(([k, t]) => [k, r3Tex(L, t)]));
+    if (!team && design) try { // your own livery, made in the Editor
+      const D0 = await edApi().open(design); if (D0 && ((D0.year || 2026) >= 2026) === (year >= 2026)) { edPicRenderer(); const cv = await edComposeLivery(D0, await edEnsureCar(D0.year || 2026)); T.paint = new THREE.CanvasTexture(cv); T.paint.flipY = false; T.paint.encoding = THREE.sRGBEncoding; T.paint.wrapS = T.paint.wrapT = THREE.RepeatWrapping; T.paint.anisotropy = 4; }
+    } catch { /* plain, in the team's colour */ }
+    const logos = (m) => { if (!T.decal) return m; m.onBeforeCompile = (s) => {
+      s.uniforms.uDecal = { value: T.decal }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 uvD; varying vec2 vUvD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUvD = uvD;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDecal; varying vec2 vUvD;').replace('#include <map_fragment>', '#include <map_fragment>\nvec4 dcl = texture2D(uDecal, vUvD); diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dcl).rgb, dcl.a);'); };
+      m.customProgramCacheKey = () => 'r3logos'; return m; };
+    const std = (o) => new THREE.MeshStandardMaterial({ envMap: R3.env, side: THREE.DoubleSide, ...o });
+    const M = { liv: logos(std({ map: T.paint || null, color: T.paint ? 0xffffff : new THREE.Color(col || '#888').convertSRGBToLinear(), roughness: 0.32, metalness: 0.1, envMapIntensity: 0.8 })), carbon: logos(std({ color: 0x0c0d0f, roughness: 0.5, envMapIntensity: 0.7 })), detail: std({ map: T.detail || null, color: T.detail ? 0xffffff : 0x131518, roughness: 0.5 }), wheel: std({ map: T.wheel || null, color: T.wheel ? 0xffffff : 0x24262a, roughness: 0.4, metalness: 0.3 }),
+      rest: std({ color: 0x131518, roughness: 0.5 }), tyre: std({ color: 0x0d0d0e, roughness: 0.85, envMapIntensity: 0.5 }), metal: std({ color: 0x24262a, roughness: 0.4, metalness: 0.6 }), glass: std({ color: 0x0b0d10, roughness: 0.08 }) };
+    const levels = [[], [], []]; for (const [k, p] of Object.entries(r.parts)) {
+      const at = { position: new THREE.BufferAttribute(L.f(p.pos), 3) }; if (p.uv) at.uv = new THREE.BufferAttribute(L.f(p.uv), 2); if (p.uv2) at.uvD = new THREE.BufferAttribute(L.f(p.uv2), 2);
+      p.idx.forEach((ix, i) => { const g = new THREE.BufferGeometry(); for (const n in at) g.setAttribute(n, at[n]); g.setIndex(new THREE.BufferAttribute(L.i(ix), 1)); if (!at.normal) { g.computeVertexNormals(); at.normal = g.attributes.normal; } levels[i].push([g, M[k]]); });
+    }
+    return { levels, low: r.low };
+  })().catch((e) => { R3.cars.delete(key); throw e; });
+  R3.cars.set(key, job); return job;
+}
+/** The helmet in the cockpit: a plain shell with a dark visor. */
+function r3Helmet(col) {
+  const g = new THREE.Group(); const a = new THREE.Mesh(R3.helm ||= new THREE.SphereGeometry(0.135, 20, 14), new THREE.MeshStandardMaterial({ color: new THREE.Color(col).convertSRGBToLinear(), roughness: 0.3, envMap: R3.env })); a.scale.set(0.92, 1, 1.12);
+  const v = new THREE.Mesh(R3.visor ||= new THREE.SphereGeometry(0.139, 20, 8, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.4, Math.PI * 0.2), R3.visorM ||= new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.1, envMap: R3.env })); v.scale.copy(a.scale); g.add(a, v); g.position.set(0, 0.5, 0.18); return g;
+}
+const R3_TRAIL = 150; // points in the line behind a car
+function r3Trail(col) {
+  const N = R3_TRAIL, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); const ix = []; for (let k = 0; k < N - 1; k++) ix.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2); g.setIndex(ix);
+  g.setAttribute('fade', new THREE.BufferAttribute(Float32Array.from({ length: N * 2 }, (_, k) => 1 - (k >> 1) / (N - 1)), 1));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12, uniforms: { uC: { value: new THREE.Color(col) } },
+    vertexShader: 'attribute float fade; varying float a; void main(){ a = fade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform vec3 uC; varying float a; void main(){ gl_FragColor = vec4(uC, min(0.85, a * 1.4)); }' });
+  const t = new THREE.Mesh(g, m); t.frustumCulled = false; t.visible = false; return t;
+}
+function r3ClearCars() { for (const c of R3.drawn) { c.g.parent?.remove(c.g); c.trail.parent?.remove(c.trail); c.trail.geometry.dispose(); c.trail.material.dispose(); c.tag.remove(); } R3.drawn = []; }
+/** Puts the cars of what's shown into the scene. */
+async function r3Cars(S, W) {
+  const run = R3.carRun = {}; r3ClearCars(); const tags = R3.el.querySelector('.r3-tags');
+  await Promise.all(S.cars.map(async (c) => {
+    let p = null; try { p = await r3Car(c.team, c.year, c.col, c.design); } catch { try { p = await r3Car(null, c.year, c.col); } catch (e) { R3.err = e.message; return; } } if (R3.carRun !== run || R3.world !== W) return;
+    const g = new THREE.Group(), lod = new THREE.LOD(); p.levels.forEach((L, i) => { const q = new THREE.Group(); for (const [a, m] of L) { const x = new THREE.Mesh(a, m); x.castShadow = x.receiveShadow = true; q.add(x); } if (i < 2) q.add(r3Helmet(c.col)); q.position.y = -p.low; lod.addLevel(q, [0, 28, 110][i]); }); g.add(lod); g.visible = false; W.S.add(g);
+    const tag = document.createElement('button'); tag.className = 'r3-tag'; tag.style.setProperty('--c', c.col); tag.innerHTML = `<i></i><b>${esc(c.abbr)}</b><small></small>`; tag.addEventListener('click', () => r3Focus(c.i)); tags.appendChild(tag);
+    const trail = r3Trail(c.col); W.S.add(trail); R3.drawn.push({ i: c.i, c, g, tag, trail, on: false }); R3.dirty = true;
+  }));
+}
+
+/* ---- drawing ---- */
+/** How far away the camera has to be to see the whole track. */
+function r3Fit() { const b = R3.world?.box; if (!b) return 1500; const s = b.getSize(new THREE.Vector3()); return Math.max(s.z * 1.6, s.x * 1.85 / (R3.camera.aspect || 1.7), 500); }
+const r3Ang = (a) => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+/** The height of the ground a little ahead of, or to the right of, a car's place. */
+function r3Ground(W, p, ahead, right) { const y = r3At(W, p.line, p.s + ahead, p.o + right).y; return p.w ? y * (1 - p.w) + r3At(W, p.line2, p.s2 + ahead, p.o2 + right).y * p.w : y; }
+/** One picture: every car put where it is, and the camera on the one in view. Says whether it should go on moving. */
+function r3Draw(dt) {
+  const W = R3.world, S = R3.src, cam = R3.camera, C = R3.cam; const t = S.time(); const P = S.poses(W, t); const up = new THREE.Vector3(), fw = new THREE.Vector3(), rt = new THREE.Vector3(), m = new THREE.Matrix4();
+  for (const c of R3.drawn) {
+    const p = P.get(c.i); c.on = !!p; c.g.visible = c.on; if (!p) continue; c.p = p; const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
+    fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2, p.z);
+  }
+  let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
+  const T = f ? f.g.position.clone() : W.box.getCenter(new THREE.Vector3()); let moving = false;
+  if (f) { const h = Math.atan2(f.p.dx, f.p.dz); if (!R3.headSet) { R3.head = h; R3.headSet = true; } else { const e = r3Ang(h - R3.head); R3.head += e * (Math.abs(e) > 2 ? 1 : 1 - Math.exp(-dt * 5)); moving = Math.abs(e) > 0.002; } }
+  const onb = C.view === 'onboard' && !!f; cam.fov = onb ? 72 : 45;
+  if (onb) { const q = f.g.quaternion, e = new THREE.Vector3(0, 1.06, 0.02).applyQuaternion(q).add(T); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(Math.sin(C.yaw), -C.pitch, Math.cos(C.yaw)).applyQuaternion(q))); }
+  else {
+    const dist = C.dist || r3Fit(); const a = (!f || C.view === 'above' ? 0 : R3.head) + Math.PI + C.yaw; if (f) T.y += 0.5; cam.up.set(0, 1, 0);
+    cam.position.set(T.x + Math.sin(a) * Math.cos(C.pitch) * dist, T.y + Math.sin(C.pitch) * dist, T.z + Math.cos(a) * Math.cos(C.pitch) * dist);
+    if (f && dist < 60) { const n = r3Near(W, cam.position.x, cam.position.z, f.p.s); if (n.d < 40) cam.position.y = Math.max(cam.position.y, r3At(W, W.lap, n.s, n.o).y + 0.35); } // (never under the ground)
+    cam.lookAt(T);
+  }
+  const zoom = onb ? 5 : C.dist || 1500; cam.near = Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
+  W.sun.target.position.copy(T); W.sun.position.copy(T).add(new THREE.Vector3(45, 110, 30)); W.sun.target.updateMatrixWorld(); const sh = Math.max(16, Math.min(120, zoom * 1.6)); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
+  const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach;
+  r3Trails(W, S, t); R3.R.render(W.S, cam); r3Tags(S, f, onb, zoom);
+  return moving;
+}
+/** The names over the cars: the one in view first, then the nearest; one that would cover another goes above it. */
+function r3Tags(S, f, onb, zoom) {
+  const cam = R3.camera, w = R3.el.clientWidth, h = R3.el.clientHeight, v = new THREE.Vector3(); const tags = [];
+  for (const c of R3.drawn) {
+    let on = R3.names && c.on && !(onb && c === f);
+    if (on) { v.copy(c.g.position); const d = v.distanceTo(cam.position); v.y += zoom > 300 ? 0 : 1.35; v.project(cam); on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (zoom > 100 || d < 420); if (on) tags.push({ c, d, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }); }
+    if (!on) c.tag.style.display = 'none';
+  }
+  tags.sort((a, b) => (a.c !== f) - (b.c !== f) || a.d - b.d); const had = [];
+  for (const q of tags) {
+    let y = q.y; for (let k = 0; k < 8; k++) { const hit = had.find(o => Math.abs(o.x - q.x) < 58 && Math.abs(o.y - y) < 19); if (!hit) break; y = hit.y - 19.5; } had.push({ x: q.x, y });
+    const st = q.c.tag.style; st.display = ''; st.transform = `translate(${q.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`; st.zIndex = String(q.c === f ? 999 : Math.max(1, 900 - Math.round(q.d / 10))); q.c.tag.classList.toggle('on', q.c === f);
+    const g = S.tag?.(q.c.i) || '', sm = q.c.tag.lastElementChild; if (sm.textContent !== g) sm.textContent = g;
+  }
+}
+/** The line each car has just driven, in its colour, fading out behind it. */
+function r3Trails(W, S, t) {
+  const every = S.trail || 0.04, N = R3_TRAIL; let at = null; if (R3.lines) { at = []; for (let k = 0; k < N; k++) at.push(t - k * every < 0 ? null : S.poses(W, t - k * every)); }
+  for (const c of R3.drawn) {
+    c.trail.visible = !!at && c.on; if (!c.trail.visible) continue; const A = c.trail.geometry.attributes.position, a = A.array, w = 0.2; let last = null, gone = false;
+    for (let k = 0; k < N; k++) {
+      let p = gone ? null : at[k]?.get(c.i) || null; if (p && last && Math.hypot(p.x - last.x, p.z - last.z) > 25) p = null;
+      if (!p) { gone = true; p = last; } else { p = { x: p.x, z: p.z, dx: p.dx, dz: p.dz, y: r3Ground(W, p, 0, 0) + 0.03 }; last = p; }
+      a[k * 6] = p.x - p.dz * w; a[k * 6 + 1] = p.y; a[k * 6 + 2] = p.z + p.dx * w; a[k * 6 + 3] = p.x + p.dz * w; a[k * 6 + 4] = p.y; a[k * 6 + 5] = p.z - p.dx * w;
+    }
+    A.needsUpdate = true;
+  }
+}
+
+/* ---- where the cars are ---- */
+/*
+  What's shown is a source: { key, cars, dur (s), time(), poses(world, t), order(), play, seek, speed… }. poses gives each
+  car's place at any moment: { x, z, dx, dz, line, s, o } (the line it's beside, how far along and how far to its right:
+  the road's height comes from those; w, line2, s2, o2: on its way between the track and the pit lane).
+*/
+/** Between two samples (b and c; a and d are the ones either side, or null): smooth, and never past either. */
+function r3Ease(a, b, c, d, u) {
+  const m = (p, q, r) => { const e = q - p, f = r - q; return e * f <= 0 ? 0 : 2 * e * f / (e + f); }; const k0 = a == null ? c - b : m(a, b, c), k1 = d == null ? c - b : m(b, c, d); const u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * k0 + (3 * u2 - 2 * u3) * c + (u3 - u2) * k1;
+}
+/** Who a car is, for the view: its name, letters, colour and the game's car for its team. */
+function r3Who(c, s, id, name = '?') {
+  const t = id ? teamOf(s, id) : null, own = t?.id === MYTEAM, year = s.year >= 2026 ? 2026 : 2025; const root = !t || own ? null : TEAM_CAR_IDS.has(t.id) ? t.id : TEAM_CAR_IDS.has(teamRoot(t.id)) ? teamRoot(t.id) : null;
+  const team = root === 'audi' && year < 2026 ? 'sauber' : root === 'sauber' && year >= 2026 ? 'audi' : root; return { id, name: id ? dName(s, id) : name, abbr: id ? dAbbr(s, id) : name.slice(0, 3).toUpperCase(), col: (id && teamColor(s, id)) || t?.color || '#8a8f98', team, year, design: own ? c.myTeam?.carDesign : null };
+}
+/** The race being replayed. */
+function r3Race(c) {
+  const D1 = RP.data, s = RP.s, smp = D1.samples; const ids = [...new Set([...(smp[0]?.f || []), ...(smp[Math.min(30, smp.length - 1)]?.f || [])].map(x => x[0]))];
+  const cars = ids.map(i => ({ i, ...r3Who(c, s, RP.idOf(i), D1.meta.parts?.find(p => p.idx === i)?.name) })); const at = smp.map(S => new Map(S.f.map(x => [x[0], x]))); const real = smp.some(S => S.m); const prog = {}; const pace = D1.meta.lapByLap ? r3Pace(c, s, RP.r) : null;
+  const live = () => RP.L.field || [];
+  /** Where a car is from its own recorded place and speed at both samples. */
+  const exact = (W, A, B, a, b, u, i, s0) => {
+    const ma = A.m[i], mb = B.m?.[i]; let x = ma[0] / 10, z = ma[1] / 10, dx = ma[2], dz = ma[3];
+    if (mb && B !== A && Math.hypot(mb[0] - ma[0], mb[1] - ma[1]) < 2000) {
+      const h = Math.min(2.5, Math.max(0.2, A.mk != null && B.mk > A.mk ? (B.mk - A.mk) / 1000 : B.t - A.t)), u2 = u * u, u3 = u2 * u;
+      const H = (p0, p1, v0, v1) => ((2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * v0 + (3 * u2 - 2 * u3) * p1 + (u3 - u2) * h * v1) / 10, V = (p0, p1, v0, v1) => (6 * u2 - 6 * u) * (p0 - p1) / h + (3 * u2 - 4 * u + 1) * v0 + (3 * u2 - 2 * u) * v1;
+      x = H(ma[0], mb[0], ma[2], mb[2]); z = H(ma[1], mb[1], ma[3], mb[3]); dx = V(ma[0], mb[0], ma[2], mb[2]); dz = V(ma[1], mb[1], ma[3], mb[3]);
+    }
+    let line = W.lap, N = r3Near(W, x, z, s0); if (a[6] || b[6]) for (const p of W.pits) { const e = r3Near(W, x, z, null, p); if (Math.abs(e.o) < Math.abs(N.o) && e.d < 12) { N = e; line = p; } }
+    const sp = Math.hypot(dx, dz); if (sp < 15) { const on = r3At(W, line, N.s, N.o); dx = on.dx; dz = on.dz; } else { dx /= sp; dz /= sp; } return { x, z, dx, dz, line, s: N.s, o: N.o, w: 0 }; // (near standstill: facing along the road)
+  };
+  return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, note: real ? '' : 'Recorded before 8.0: the cars follow the racing line',
+    time: () => RP.T, speed: () => RP.speed, playing: () => RP?.playing, play: () => actions['rp-play'](), seek: (t) => { RP.T = t; replayShow(true); },
+    setSpeed(v) { RP.speed = v; const b = document.getElementById('rp-speed'), r = document.querySelector('[data-ch="rp-speed"]'); if (b) b.textContent = v + 'x'; if (r) r.value = v; },
+    order: () => live().filter(x => x.pos > 0 && x.st === 2).sort((a, b) => a.pos - b.pos).map(x => x.i), tag: (i) => { const x = live().find(q => q.i === i); return x?.pos ? 'P' + x.pos : ''; },
+    poses(W, T) {
+      const out = new Map(); const n = smp.length, k = replayIdx(T), A = smp[k], B = smp[k + 1] || A; const u = B === A ? 0 : Math.min(1, Math.max(0, (T - A.t) / (B.t - A.t))); const shown = RP.flt && RP.flt.mode !== 'all' ? replayShown(live()) : null; const L = D1.meta.lapByLap ? 5000 : W.length;
+      // each car's whole distance, over the laps (the distance alone starts again every lap)
+      const way = (i) => prog[i] ||= (() => { const a = new Float64Array(n).fill(NaN); let was = null; for (let j = 0; j < n; j++) { const x = at[j].get(i); if (!x) continue; if (was) { const d = x[3] - was.d; a[j] = was.v + ((d + L / 2) % L + L) % L - L / 2; } else a[j] = x[3]; was = { v: a[j], d: x[3] }; } return a; })();
+      for (const { i } of cars) {
+        const a = at[k].get(i), b = at[Math.min(n - 1, k + 1)].get(i) || a; if (!a || !a[1] || (a[7] !== 2 && a[7] !== 3) || shown && !shown.has(i)) continue;
+        const g = way(i), v = (j) => j < 0 || j >= n || Number.isNaN(g[j]) ? null : g[j]; let d = B === A || v(k + 1) == null ? v(k) : r3Ease(v(k - 1), v(k), v(k + 1), v(k + 2), u);
+        if (D1.meta.lapByLap) { const q = Math.floor(d / L), p = d / L - q; d = (pace ? pace(p) : p) * W.length; } const s0 = r3Dist(W, d);
+        if (A.m?.[i]) { out.set(i, exact(W, A, B, a, b, u, i, s0)); continue; }
+        const w0 = a[6] ? 1 : 0, w1 = b[6] ? 1 : 0; out.set(i, r3OnLine(W, s0, 0, w0 + (w1 - w0) * u * u * (3 - 2 * u)));
+      }
+      if (!real) r3Aside(W, out); return out;
+    } };
+}
+/** A place by its distance alone: on the racing line, or in the pit lane (pit: 0 to 1, on its way in or out). */
+function r3OnLine(W, s, o, pit = 0) {
+  const a = r3At(W, W.lap, s, o); const p = { ...a, line: W.lap, s, o, w: 0 }; if (!pit) return p; const l = W.pits.find(q => r3PitAt(q, s, W.len) != null); if (!l) return p;
+  const ps = r3PitAt(l, s, W.len), b = r3At(W, l, ps, 0); p.x += (b.x - p.x) * pit; p.z += (b.z - p.z) * pit; const dx = a.dx + (b.dx - a.dx) * pit, dz = a.dz + (b.dz - a.dz) * pit, e = Math.hypot(dx, dz) || 1; return Object.assign(p, { dx: dx / e, dz: dz / e, w: pit, line2: l, s2: ps, o2: 0 });
+}
+/** How far along a pit lane, for a place along the lap (null: not beside it). */
+function r3PitAt(l, s, len) {
+  const n = l.n; for (const q of [s, s + len, s - len]) { if (q < l.at[0] || q > l.at[n - 1]) continue; let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l.at[m] <= q) a = m; else b = m - 1; } const j = Math.min(n - 1, a + 1), u = j > a ? (q - l.at[a]) / (l.at[j] - l.at[a]) : 0; return l.P[a * 5 + 4] + (l.P[j * 5 + 4] - l.P[a * 5 + 4]) * u; } return null;
+}
+/** Cars level with each other on the same line move aside, one each way, so they're side by side and not one in the other. */
+function r3Aside(W, out) {
+  const A = [...out.entries()].filter(([, p]) => !p.w).sort((a, b) => a[0] - b[0]); const push = new Map();
+  for (let a = 0; a < A.length; a++) for (let b = a + 1; b < A.length; b++) { let d = Math.abs(((A[a][1].s - A[b][1].s) % W.len + W.len) % W.len); d = Math.min(d, W.len - d); if (d > 11) continue; const v = (Math.cos(d / 11 * Math.PI) + 1) / 2 * 1.15; push.set(A[a][0], (push.get(A[a][0]) || 0) - v); push.set(A[b][0], (push.get(A[b][0]) || 0) + v); }
+  for (const [i, v] of push) out.set(i, r3OnLine(W, out.get(i).s, Math.max(-3.6, Math.min(3.6, v))));
+}
+/** How far round the lap a car is for how much of its time has gone, from the quickest lap recorded at this track (a race rebuilt from its lap times only says when each lap began). */
+function r3Pace(c, s, r) {
+  const tid = trackOf(r); let T = null;
+  for (const q of [s, ...c.seasons]) { for (const y of q.calendar || []) { const X = trackOf(y) === tid && q.weekends?.[y.id]?.traces; if (!X) continue; const n = Math.max(0, ...Object.values(X).map(t => t?.spd?.length || 0)); T = Object.values(X).filter(t => flWhole(t, n)).sort((a, b) => a.ms - b.ms)[0]; if (T) break; } if (T) break; }
+  if (!T) return null; const C = [0, ...flTimes(T)], n = C.length - 1, all = C[n]; return (u) => { const t = u * all; let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (C[m] <= t) a = m; else b = m - 1; } return Math.min(1, (a + (t - C[a]) / (C[a + 1] - C[a] || 1)) / n); };
+}
+/** Two fastest laps, started together. */
+function r3Laps(c, { s, r, a, b, colA, colB }) {
+  const X = s.weekends[r.id].traces; const key = `laps:${s.index}:${r.id}:${a}:${b}`; if (R3.lapT?.key !== key) R3.lapT = { key, T: 0, speed: 1, playing: true }; const st = R3.lapT; const dur = Math.max(X[a].ms, X[b].ms) / 1000; const Lt = {};
+  // a lap as places along the line and to the side of it. The recorded points are whole metres, each the middle of what was
+  // driven through 25 m: the corners they cut a little are put back, and the side is smoothed
+  const lapOf = (W, i) => Lt[i] ||= (() => {
+    const t = X[i ? b : a], n = t.spd.length, bin = t.bin || 25; const fix = (v) => v.map((q, k) => k && k < n - 1 ? q - (v[k - 1] - 2 * q + v[k + 1]) / 24 : q); const x = fix(flFill(t.x)), z = fix(flFill(t.z));
+    let o = x.map((v, k) => Math.max(-14, Math.min(14, r3Near(W, v, z[k], r3Dist(W, (k + 0.5) * bin)).o))); for (let g = 0; g < 2; g++) { const q = o; o = q.map((v, k) => (q[(k - 1 + n) % n] + 2 * v + q[(k + 1) % n]) / 4); }
+    const S = []; for (let k = 0; k <= n; k++) { let v = r3Dist(W, Math.min(k * bin, W.length - 0.01)); if (k) { while (v < S[k - 1] - W.len / 2) v += W.len; v = Math.max(v, S[k - 1]); } S.push(v); } return { cum: [0, ...flTimes(t)], S, o, n, end: t.ms / 1000 };
+  })();
+  return { key, laps: true, trail: 0.05, dur, cars: [{ i: 0, ...r3Who(c, s, a), col: colA }, { i: 1, ...r3Who(c, s, b), col: colB }], time: () => Math.min(dur, st.T), speed: () => st.speed, setSpeed: (v) => { st.speed = v; }, seek: (t) => { st.T = t; R3.dirty = true; }, playing: () => st.playing, play() { st.playing = !st.playing; if (st.playing && st.T >= dur) st.T = 0; }, order: () => [0, 1],
+    tick(dt) { if (!st.playing) return; st.T += dt * st.speed; if (st.T > dur + 1.5) { st.T = 0; R3.headSet = false; } R3.dirty = true; },
+    /** The gap where the car behind is now: how long ago the other one was there. */
+    gap() { const A = Lt[0], B = Lt[1]; if (!A || !B) return null; const t = Math.min(st.T, A.end, B.end), p = [A, B].map(l => r3LapAt(l, t).s); const back = p[0] < p[1] ? 0 : 1, l = [A, B][1 - back], q = p[back]; let k = 0; while (k < l.n - 1 && l.S[k + 1] < q) k++; const was = l.cum[k] + (l.cum[k + 1] - l.cum[k]) * Math.max(0, Math.min(1, (q - l.S[k]) / (l.S[k + 1] - l.S[k] || 1))); return { ahead: 1 - back, t: Math.max(0, t - was) }; },
+    poses(W, t) { const out = new Map(); for (const i of [0, 1]) { const q = r3LapAt(lapOf(W, i), t); const p = r3At(W, W.lap, q.s, q.o), h = r3At(W, W.lap, q.s + 2, q.o2); const dx = h.x - p.x, dz = h.z - p.z, e = Math.hypot(dx, dz) || 1; out.set(i, { x: p.x, z: p.z, dx: dx / e, dz: dz / e, line: W.lap, s: q.s, o: q.o, w: 0 }); } return out; } };
+}
+/** Where a lap is after t seconds: s along the line, o to its side (and o2, the side two metres on). */
+function r3LapAt(l, t) {
+  t = Math.max(0, Math.min(l.end, t)); let a = 0, b = l.n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l.cum[m] <= t) a = m; else b = m - 1; } const d = l.cum[a + 1] - l.cum[a] || 1, u = Math.min(1, (t - l.cum[a]) / d);
+  const v = (k) => k <= 0 || k >= l.n ? (l.S[a + 1] - l.S[a]) / d : (l.S[k + 1] - l.S[k - 1]) / (l.cum[k + 1] - l.cum[k - 1] || 1); const u2 = u * u, u3 = u2 * u; const s = (2 * u3 - 3 * u2 + 1) * l.S[a] + (u3 - 2 * u2 + u) * d * v(a) + (3 * u2 - 2 * u3) * l.S[a + 1] + (u3 - u2) * d * v(a + 1); // (the speed at each end, so it doesn't change in steps)
+  const side = (f) => { const i = Math.floor(f), w = f - i, n = l.n, O = (k) => l.o[((k % n) + n) % n]; const p = O(i - 1), q = O(i), r = O(i + 1), e = O(i + 2); return 0.5 * (2 * q + (r - p) * w + (2 * p - 5 * q + 4 * r - e) * w * w + (3 * q - p - 3 * r + e) * w * w * w); };
+  const f = a + (s - l.S[a]) / (l.S[a + 1] - l.S[a] || 1) - 0.5; return { s, o: side(f), o2: side(f + 0.08) };
+}
+
+/* ---- on the page ---- */
+/** After every redraw: the view goes into the page's 3D box, and shows what that page is about. */
+function r3Mount() {
+  const box = document.querySelector('.r3'); if (!box || !r3On()) { R3.el?.remove(); return; }
+  const el = r3View(); if (el.parentNode !== box) box.appendChild(el); if (!r3Start()) { r3Msg(R3.err); return; } r3Size();
+  const c = career(); const race = box.dataset.r3mode === 'race'; if (race ? !RP : !R3.want) return; const r = race ? RP.r : R3.want.r, src = race ? r3Race(c) : r3Laps(c, R3.want);
+  const same = R3.src?.key === src.key; R3.src = src;
+  if (!same) { R3.focus = src.laps ? 1 : RP.data.meta.player; R3.lines = !!src.laps; R3.headSet = false; }
+  if (!src.cars.some(q => q.i === R3.focus)) R3.focus = src.cars[0]?.i; r3Ui(); R3.dirty = true; r3Load(trackOf(r)); if (!R3.raf) { R3.at = performance.now(); R3.raf = requestAnimationFrame(r3Tick); }
+}
+async function r3Load(tid) {
+  if (R3.world?.tid !== tid) {
+    if (R3.loading === tid) return; R3.loading = tid; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' ')); } catch (e) { r = { ok: false, error: e.message }; }
+    if (R3.loading !== tid) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
+    try { R3.world = r3World(r); R3.world.tid = tid; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
+  }
+  const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; r3Msg('Reading the cars…'); await r3Cars(S, W); } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
+}
+/** Lets go of the track (the graphics card's memory goes with it). */
+function r3Drop() { r3ClearCars(); R3.carsFor = null; const W = R3.world; R3.world = null; if (!W) return; for (const x of W.bin) x.dispose?.(); W.sun.shadow.map?.dispose(); }
+function r3Tick(now) {
+  if (!R3.el?.isConnected || !r3On()) { R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
+  R3.raf = requestAnimationFrame(r3Tick); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.drawn.length) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) return; R3.now = T; R3.dirty = false;
+  try { if (r3Draw(dt)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
+  const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
+  put(q('.r3-clock'), `${clk(T)} / ${clk(S.dur)}`); put(q('[data-r3="play"]'), S.playing() ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || S.playing()) k.value = T / S.dur * 1000;
+  const sp = q('[data-r3="speed"]'); if (document.activeElement !== sp && sp.value !== String(S.speed())) r3Ui();
+  const g = S.gap?.(); put(q('.r3-gap'), g ? `${S.cars[g.ahead].abbr} ahead by ${g.t.toFixed(2)} s` : S.note || '');
+}

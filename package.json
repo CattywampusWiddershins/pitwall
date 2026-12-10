@@ -33,6 +33,7 @@
       "engineer.js",
       "helmet-editor.js",
       "driver-models.js",
+      "replay-3d.js",
       "vendor-fzstd.js",
       "overlay-preload.js",
       "src/**/*",

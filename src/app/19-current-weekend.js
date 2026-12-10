@@ -345,6 +345,7 @@ function flLapPanel(c, s, r) {
   const tA = flTimes(A).slice(0, n), tB = flTimes(B).slice(0, n);
   const sA = flSmooth(flFill(A.spd)).slice(0, n), sB = flSmooth(flFill(B.spd)).slice(0, n);
   const colA = teamColor(s, a), colB0 = teamColor(s, b); const colB = colA === colB0 ? '#F5E14A' : colB0; // teammates: the second in yellow, as on TV
+  if (r3On()) R3.want = { s, r, a, b, colA, colB }; // what the 3D view compares
   const sel = (k, v) => `<select data-ch="fl-pick" data-k="${k}" style="width:auto">${ids.map(id => `<option value="${id}" ${id === v ? 'selected' : ''}>${esc(dName(s, id))} · ${fmtLap(T[id].ms)}</option>`).join('')}</select>`;
   // the map: the line of the quicker lap, each slice in the colour of the driver who gained time through it, closed at the line
   const P = A.x.filter(v => v != null).length >= B.x.filter(v => v != null).length ? A : B;
@@ -380,7 +381,8 @@ function flLapPanel(c, s, r) {
     <div class="flh-kv"><div><span>LAP TIME</span><b>${fmtLap(t.ms)}</b></div><div><span>GAP</span><b>${id === a ? (gap > 0 ? '−' : '+') : (gap > 0 ? '+' : '−')}${Math.abs(gap).toFixed(3)}s</b></div></div>
     ${[['Full throttle', sh.full], ['Heavy braking', sh.brake], ['Cornering', sh.corner]].map(([k, v]) => `<div class="flh-pc"><span>${k}</span><i><em style="width:${v}%"></em></i><b>${v}%</b></div>`).join('')}</div>`;
   return `<div class="panel">${head}<div class="panel-b stack">
-    <div class="row" style="gap:8px;flex-wrap:wrap">${sel('a', a)}<span class="muted">v</span>${sel('b', b)}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${sel('a', a)}<span class="muted">v</span>${sel('b', b)}<span style="flex:1"></span>${r3Switch()}</div>
+    ${r3Box('laps')}
     <div class="flh">${side(a, A, shA, colA, false)}
       <div class="flh-map"><svg viewBox="0 0 ${W} ${H}" data-flanim='${esc(anim)}'><g>${segs}</g>${line}${tlabels}<circle class="fl-car" data-k="b" r="8" fill="${colB}" stroke="#111" stroke-width="2" cx="${sx}" cy="${sz}"/><circle class="fl-car" data-k="a" r="8" fill="${colA}" stroke="#fff" stroke-width="2" cx="${sx}" cy="${sz}"/></svg>
         <div class="muted" style="font-size:11px;text-align:center"><span style="color:${colA}">■</span> ${esc(lastName(dName(s, a)))} quicker · <span style="color:${colB}">■</span> ${esc(lastName(dName(s, b)))} quicker · both laps start together</div></div>

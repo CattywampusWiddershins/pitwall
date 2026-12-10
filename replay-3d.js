@@ -1,0 +1,270 @@
+/*
+  Pitwall — a track from F1 25, for the 3D replay (dev mode only). Everything is read from the game on this PC each
+  time (a second or three) and never saved, trimmed to what a replay needs: the ground and the barriers between one side's barrier and the
+  other's, with the pit lane. Past the barriers there's nothing: no stands, buildings, trees or fields.
+
+  How the edge is found: the game's own driving gates (its AI's line round the lap, with the width of the road at each)
+  give the road. From every two metres of it, a ray goes out to each side until it meets a barrier, drawn from above on
+  a grid. What the rays cover is the track; a gap in the barriers is bridged from its neighbours. The result is a mask
+  seen from above, which the ground is cut to here and, to the pixel, when it's drawn (src/app/14b-replay-3d.js).
+*/
+const path = require('path');
+const fs = require('fs');
+const { Worker, isMainThread, parentPort } = require('worker_threads');
+const { readErp, fragOf, lz4Block, half2float } = require('./helmet-editor').lib;
+
+const TRACKS = '2025_asset_groups/environment_package/tracks';
+// Pitwall's circuits in the game's folders; a track added with SWOFTY is looked for by its name
+const FOLDER = { aus: 'melbourne', chn: 'shanghai', jpn: 'suzuka', bhr: 'bahrain', sau: 'jeddah', mia: 'miami', emi: 'imola', mon: 'monaco', esp: 'catalunya', can: 'montreal', aut: 'austria', gbr: 'silverstone', bel: 'spa_francorchamps', hun: 'hungaroring', ned: 'zandvoort', ita: 'monza', aze: 'baku', sgp: 'singapore', usa: 'texas', mex: 'mexico', bra: 'brazil', lvg: 'las_vegas', qat: 'losail', abu: 'abu_dhabi', mad: 'madrid', por: 'portimao', tur: 'istanbul_park' };
+const FMT = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 60: 'bc4', 61: 'bc4', 69: 'bc7', 70: 'bc7' };
+const BARRIER = /barr|fence|armco|tyre|tecpro|wall|guardrail|railguard|bollard|concrete|conc_|hoarding|balustrade|pit_railing/i;
+// barriers for keeping people out or off the view: they can be the edge, but they aren't drawn
+const UNSEEN = /spectator|privacy|perimeter|balustrade|security|barb|sports|crowd|construction|ornate|_resi|cover|wheel|trestle|stair|building|garage/i;
+const EXTRA = /core_marker_safety|sponsor_brake|pit_platform/i;
+// tracks made by modders can have their road, kerbs and grass as objects instead of terrain
+const LAID = /roaddry|visroad|vis_tar|kerb|painted_line|_1?grass_\d|embankment|_gravel_|_sand_\d|rumble|runoff/i;
+
+/** The game's folder for a circuit: the known ones, else one whose name is in the circuit's (one added with SWOFTY). */
+function folderOf(game, id, name) {
+  if (FOLDER[id]) return FOLDER[id]; const n = `${id} ${name || ''}`.normalize('NFD').toLowerCase().replace(/[^a-z]+/g, '_');
+  for (const root of ['swofty-cache/overlay/' + TRACKS, TRACKS]) { let all = []; try { all = fs.readdirSync(path.join(game, root)); } catch { /* none */ } const f = all.find(d => /^\w{4,}$/.test(d) && !/_reverse$/.test(d) && (n.includes(d) || n.includes(d.split('_')[0]) && d.split('_')[0].length > 5)); if (f) return f; }
+  return null;
+}
+// ---- archives
+function opener(game, id, name) {
+  const at = [path.join(game, TRACKS), path.join(game, 'swofty-cache/overlay', TRACKS)]; const want = folderOf(game, id, name);
+  const A = []; const add = (f) => { try { const b = fs.readFileSync(f); const E = readErp(b); A.push({ b, E, m: new Map(E.res.map(r => [r.id + '|' + r.type, r])) }); } catch { /* not there */ } };
+  for (const root of at) { const d = path.join(root, want); if (!fs.existsSync(d)) continue; add(path.join(d, 'wep', want + '_common.erp')); add(path.join(d, want + '_common.erp')); if (!A.length) add(path.join(d, want + '.erp')); if (A.length) break; }
+  if (!A.length) return null;
+  return { get: (k, type) => { for (const a of A) { const r = a.m.get(k + '|' + type); if (r) return { A: a, r }; } return null; }, all: (type) => A.flatMap(a => a.E.res.filter(r => r.type === type).map(r => ({ A: a, r }))), fr: (h, i) => fragOf(h.A.b, h.A.E, h.r.frags[i]) };
+}
+/** Where a track's files are, and when they last changed: null if the game doesn't have it. */
+function trackFile(game, id, name) {
+  const want = folderOf(game, id, name); if (!want) return null;
+  for (const root of [TRACKS, 'swofty-cache/overlay/' + TRACKS]) for (const f of [`${want}/wep/${want}_common.erp`, `${want}/${want}.erp`]) { try { const s = fs.statSync(path.join(game, root, f)); return { want, stamp: `${s.size}-${Math.round(s.mtimeMs)}` }; } catch { /* next */ } }
+  return null;
+}
+/** A layer: the objects placed on the track, as plain objects. */
+function layer(d) {
+  const u = (o) => d.readUInt32LE(o); let sb = -1; const v = u(12) & 0x7fffffff, vbs = [];
+  for (let i = 0; i < u(v + 4); i++) { const o = u(v + 8 + i * 4) & 0x7fffffff, t = d.toString('latin1', o, o + 4); if (t === '!sbi') sb = o + 8; if (t === '!vbi') vbs.push({ t: d.toString('latin1', o + 4, o + 8), w: u(o + 12), o: o + 16 }); }
+  const str = (x) => d.toString('latin1', sb + x + 1, d.indexOf(0, sb + x + 1));
+  const val = (x) => {
+    if (x & 0x80000000) { const o = x & 0x7fffffff, t = d.toString('latin1', o, o + 4), n = u(o + 4) & 0xffffff; if (t === '!ili') return Array.from({ length: n }, (_, i) => val(u(o + 8 + i * 4))); if (t === '!idi') { const r = {}; for (let i = 0; i < n; i++) r[str(u(o + 8 + i * 12))] = val(u(o + 12 + i * 12)); return r; } return null; }
+    const b = x >>> 24; if (!b) return str(x); const B = vbs[b - 1]; if (!B) return null; const q = B.o + (x & 0xffffff) * B.w; return /^(vec|quat|mat|fp|rgb)/.test(B.t) ? Array.from({ length: B.w / 4 }, (_, k) => d.readFloatLE(q + k * 4)) : null;
+  };
+  return val(u(8));
+}
+
+function build(game, id, name) {
+  const G = opener(game, id, name); if (!G) throw new Error('F1 25 has no such track here'); const { get, all, fr } = G;
+  const bins = []; let off = 0; const pack = (B) => { if (!Buffer.isBuffer(B)) B = Buffer.from(B.buffer, B.byteOffset, B.byteLength); const a = off; bins.push(B); off += B.length; const p = (4 - off % 4) % 4; if (p) { bins.push(Buffer.alloc(p)); off += p; } return [a, B.length]; };
+  const J = { mats: {}, tex: {}, inst: [], ground: [], road: [], pit: [] };
+
+  // ---- the gates: the racing line's place, the way across (to the right), and how far the road goes either side
+  const sp = all('AISplineData')[0]; if (!sp) throw new Error('This track has no driving line'); const st = fr(sp, 0).toString('latin1').replace(/[^\x20-\x7e]+/g, '·'); const gates = [];
+  for (const g of st.split('·gate·id·').slice(1)) {
+    const m = g.match(/position·x·([-\d.e+]+)·y·([-\d.e+]+)·z·([-\d.e+]+).*?normal·x·([-\d.e+]+)·y·([-\d.e+]+)·z·([-\d.e+]+)/); if (!m) continue;
+    const w = {}; for (const q of g.matchAll(/type·(\w+)·length·([-\d.e+]+)/g)) w[q[1]] = +q[2]; const v = m.slice(1).map(Number), l = Math.hypot(v[3], v[5]) || 1;
+    gates.push([v[0], v[1], v[2], v[3] / l, v[4] / l, v[5] / l, w.left_track_limit ?? -6, w.right_track_limit ?? 6]);
+  }
+  const routes = [...st.slice(st.lastIndexOf('·routes·')).matchAll(/type·(\w+)·from_link·(\d+)·to_link·(\d+)/g)].map(m => ({ t: m[1], a: +m[2], b: +m[3] }));
+  const main = routes.find(r => r.t === 'track') || { a: 0, b: gates.length - 1 }; J.road = gates.slice(main.a, main.b + 1); J.pit = routes.filter(r => r.t === 'pit').map(r => gates.slice(r.a, r.b + 1));
+  /** A route a step at a time, the gates joined by a smooth curve. */
+  const along = (R, closed, step = 2) => {
+    const out = [], n = R.length; const at = (i) => closed ? R[(i + n) % n] : R[Math.max(0, Math.min(n - 1, i))];
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)]; const len = Math.hypot(c[0] - b[0], c[2] - b[2]), k = Math.max(1, Math.round(len / step)); if (len > 400) continue;
+      for (let j = 0; j < k; j++) { const u = j / k; const q = b.map((v, x) => x < 3 ? 0.5 * (2 * v + (c[x] - a[x]) * u + (2 * a[x] - 5 * v + 4 * c[x] - d[x]) * u * u + (3 * v - a[x] - 3 * c[x] + d[x]) * u * u * u) : v + (c[x] - v) * u); const l = Math.hypot(q[3], q[5]) || 1; q[3] /= l; q[5] /= l; out.push(q); } }
+    return out;
+  };
+  const lap = along(J.road, true), pits = J.pit.map(p => along(p, false));
+
+  // ---- the grid, from above
+  const all3 = [lap, ...pits].flat(); const PAD = 170; const x0 = Math.min(...all3.map(p => p[0])) - PAD, z0 = Math.min(...all3.map(p => p[2])) - PAD, W0 = Math.max(...all3.map(p => p[0])) + PAD - x0, H0 = Math.max(...all3.map(p => p[2])) + PAD - z0;
+  const cell = Math.max(0.5, Math.max(W0, H0) / 4096), W = Math.ceil(W0 / cell), H = Math.ceil(H0 / cell); const solid = new Uint8Array(W * H), mask = new Uint8Array(W * H);
+  // how high the road is nearby, so a bridge's barriers don't close the road under it
+  const C = 24, hw = Math.ceil(W0 / C), hh = Math.ceil(H0 / C), near = new Map(); for (const p of all3) { const i = Math.floor((p[0] - x0) / C), j = Math.floor((p[2] - z0) / C); for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const k = (j + b) * hw + i + a; if (i + a < 0 || i + a >= hw || j + b < 0 || j + b >= hh) continue; let s = near.get(k); if (!s) near.set(k, s = []); if (!s.length || Math.abs(s[s.length - 1] - p[1]) > 0.5) s.push(p[1]); } }
+  const roads = (x, z) => near.get(Math.floor((z - z0) / C) * hw + Math.floor((x - x0) / C));
+
+  // ---- the objects
+  const cache = {}; const low = (id1) => lod(id1, [2, 1, 0]), full = (id1) => lod(id1, [1, 0, 2]);
+  function lod(model, order) { const base = model.split('?')[0]; for (const l of order) { const h = get(`${base}?lod=${l}&mesh`, 'GfxMeshRes'); if (h) return { h, base }; } return null; }
+  function mesh(q, bare) {
+    if (!q) return null; const key = q.h.r.id + (bare ? '|b' : ''); if (cache[key] !== undefined) return cache[key]; cache[key] = null;
+    const m = fr(q.h, 0), n = m.readUInt32LE(0), t = m.toString('latin1'), list = t.match(/eaid:\/\/[^\0]+/g) || [], ih = get(list.find(x => /&ib=0$/.test(x)), 'GfxBufferRes'); if (!ih) return null;
+    const nb = t.indexOf('&ib=0\0') + 6, ib = fr(ih, 1), i4 = fr(ih, 0).readUInt32LE(4) === 4, parts = [], vbs = {}; const vb = (k) => vbs[k] ||= (() => { const g = get(list[k], 'GfxBufferRes'); return g && { st: fr(g, 0).readUInt32LE(4), d: fr(g, 1) }; })();
+    for (let k = 0; k < n; k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s = nb + u(12), nm = t.slice(s, t.indexOf('\0', s)), P = vb(u(14)), N = vb(u(15)), U = u(0) > 3 ? vb(u(17)) : null; if (!P || P.st !== 12) continue;
+      const map = new Map(), cnt = u(4), idx = new Uint32Array(cnt), pos = [], nor = [], uv = []; const hf = (b, v, c) => b && v * b.st + c * 2 + 2 <= b.d.length ? half2float(b.d.readUInt16LE(v * b.st + c * 2)) : 0;
+      for (let i = 0; i < cnt; i++) { const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); if (!bare) { nor.push(hf(N, v, 0), hf(N, v, 1), hf(N, v, 2)); uv.push(hf(U, v, 0), hf(U, v, 1)); } } idx[i] = j; }
+      parts.push({ nm, pos, nor, uv, idx });
+    }
+    return cache[key] = parts;
+  }
+  const placed = {}, laid = [];
+  for (const L of all('WOInstances')) {
+    if (/cutscene|podium|firework|crowd|speedtree|decal|vfx|lightprobe|animatedchar/.test(L.r.id)) continue; let R; try { R = layer(fr(L, 0)); } catch { continue; }
+    for (const I of R?.instances || []) { if (!/RenderModel/.test(I.template)) continue; const md = I.overrides?.Model?.model; if (typeof md !== 'string') continue; const f = md.split('?')[0].split('/').slice(-2).join('/'); const T = I.overrides.WorldObject?.transform || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      if (LAID.test(f) && !/spt_|wet|rubber/.test(f)) { laid.push({ md, mb: I.overrides.Model['mat binding'] || '', T }); continue; } if (!(BARRIER.test(f) || EXTRA.test(f))) continue; (placed[md + '|' + (I.overrides.Model['mat binding'] || '')] ||= []).push(T); }
+  }
+  const spot = (T, x, y, z) => [T[0] * x + T[4] * y + T[8] * z + T[12], T[1] * x + T[5] * y + T[9] * z + T[13], T[2] * x + T[6] * y + T[10] * z + T[14]];
+  // each barrier's outline on the grid: every edge of its simplest shape
+  for (const [k, Ts] of Object.entries(placed)) {
+    const f = k.split('|')[0].split('?')[0].split('/').slice(-2).join('/'); if (EXTRA.test(f)) continue; const g = mesh(low(k.split('|')[0]), true); if (!g) continue;
+    for (const T of Ts) for (const p of g) {
+      const n = p.pos.length / 3, X = new Float32Array(n), Z = new Float32Array(n), ok = new Uint8Array(n); for (let i = 0; i < n; i++) { const q = spot(T, p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]); X[i] = (q[0] - x0) / cell; Z[i] = (q[2] - z0) / cell; const y = roads(q[0], q[2]); ok[i] = y && y.some(v => q[1] > v - 4 && q[1] < v + 3.5) ? 1 : 0; }
+      for (let i = 0; i < p.idx.length; i += 3) for (let e = 0; e < 3; e++) { const a = p.idx[i + e], b = p.idx[i + (e + 1) % 3]; if (a > b && e < 2 || !ok[a] || !ok[b]) continue; const s = Math.max(1, Math.ceil(Math.max(Math.abs(X[b] - X[a]), Math.abs(Z[b] - Z[a])))); if (s > 200) continue; for (let j = 0; j <= s; j++) { const x = X[a] + (X[b] - X[a]) * j / s | 0, z = Z[a] + (Z[b] - Z[a]) * j / s | 0; if (x >= 0 && z >= 0 && x < W && z < H) solid[z * W + x] = 1; } }
+    }
+  }
+
+  // ---- the rays, and the mask they cover
+  const stats = { found: 0, rays: 0 };
+  function cover(L, closed, far, spare) {
+    const n = L.length; if (n < 2) return; const step = cell * 0.9; const lim = [6, 7];
+    for (const side of [0, 1]) {
+      const sg = side ? 1 : -1; const D = L.map(p => { const from = Math.abs(side ? Math.max(1, p[lim[1]]) : Math.min(-1, p[lim[0]])); stats.rays++; for (let d = Math.max(1, from - 0.6); d < from + far; d += step) { const x = (p[0] + p[3] * sg * d - x0) / cell | 0, z = (p[2] + p[5] * sg * d - z0) / cell | 0; if (x < 1 || z < 1 || x >= W - 1 || z >= H - 1) break; if (solid[z * W + x]) { stats.found++; return d + 0.5; } } return Infinity; });
+      // a gap in the barriers: no further out than what's 14 m either side of it; then, where there are none at all, a strip
+      const w = 7, pick = (A, i, f) => { let v = A[i]; for (let k = -w; k <= w; k++) { const j = closed ? (i + k + n) % n : Math.max(0, Math.min(n - 1, i + k)); v = f(v, A[j]); } return v; };
+      const lo = D.map((_, i) => pick(D, i, Math.min)), O = lo.map((_, i) => pick(lo, i, Math.max)); const E = O.map((v, i) => { const base = Math.abs(side ? L[i][lim[1]] : L[i][lim[0]]); return Number.isFinite(v) ? Math.max(base + 0.3, v) : base + spare; });
+      for (let i = 0; i < (closed ? n : n - 1); i++) { const a = L[i], b = L[(i + 1) % n], da = E[i] * sg, db = E[(i + 1) % n] * sg; if (Math.hypot(a[0] - b[0], a[2] - b[2]) > 30) continue;
+        quad([a[0], a[2]], [b[0], b[2]], [b[0] + b[3] * db, b[2] + b[5] * db], [a[0] + a[3] * da, a[2] + a[5] * da]); }
+    }
+  }
+  function tri(a, b, c) { const x1 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))), x2 = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0]))), y1 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))), y2 = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1]))); const s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (!s) return; const g = Math.sign(s);
+    const e = (p, q, x, y) => ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) * g >= -0.75 * Math.hypot(q[0] - p[0], q[1] - p[1]); for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) if (e(a, b, x + 0.5, y + 0.5) && e(b, c, x + 0.5, y + 0.5) && e(c, a, x + 0.5, y + 0.5)) mask[y * W + x] = 255; }
+  const quad = (...q) => { const [a, b, c, d] = q.map(p => [(p[0] - x0) / cell, (p[1] - z0) / cell]); tri(a, b, c); tri(a, c, d); };
+  cover(lap, true, 130, 9); for (const p of pits) cover(p, false, 14, 7);
+  // softened a little, so the edge isn't steps
+  const soft = blur(mask, W, H, Math.max(1, Math.round(1 / cell)));
+  // a running count, to ask quickly whether anything of a square is track
+  const sum = new Uint32Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let r = 0; for (let x = 0; x < W; x++) { r += soft[y * W + x] > 8 ? 1 : 0; sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + r; } }
+  const any = (ax, az, bx, bz, pad = 0) => { const a = Math.max(0, Math.min(W, Math.floor((ax - pad - x0) / cell))), b = Math.max(0, Math.min(W, Math.ceil((bx + pad - x0) / cell))), c = Math.max(0, Math.min(H, Math.floor((az - pad - z0) / cell))), d = Math.max(0, Math.min(H, Math.ceil((bz + pad - z0) / cell))); if (b <= a || d <= c) return 0; return sum[d * (W + 1) + b] - sum[c * (W + 1) + b] - sum[d * (W + 1) + a] + sum[c * (W + 1) + a]; };
+  J.mask = { x: x0, z: z0, cell, w: W, h: H, d: pack(Buffer.from(soft.buffer)) };
+
+  // ---- textures and materials
+  function tex(tid, most) {
+    if (J.tex[tid] !== undefined) return; J.tex[tid] = null; const h = get(tid + '.image', 'GfxSurfaceRes'); if (!h) return; const d = fr(h, 0), fmt = FMT[d.readUInt32LE(8)]; if (!fmt) return;
+    const w0 = d.readUInt32LE(12), h0 = d.readUInt32LE(16), size = (w, q) => Math.max(1, Math.ceil(w / 4)) * Math.max(1, Math.ceil(q / 4)) * (fmt === 'bc1' || fmt === 'bc4' ? 8 : 16); const lv = []; let top = [w0, h0];
+    // the bigger sizes are in a file of their own next to the archive; the smaller ones follow them from here
+    if (h.r.frags[2] && Math.max(w0, h0) < most) try { const meta = fr(h, 2), m0 = 1 + meta[0], n = meta[m0 + 1], mm = fs.readFileSync(path.join(game, meta.toString('latin1', 1, m0))); for (let k = 0; k < n; k++) { const w = w0 << (n - k), q = h0 << (n - k); if (Math.max(w, q) > most) continue; const e = m0 + 6 + 26 * k, of = Number(meta.readBigUInt64LE(e + 1)), pk = Number(meta.readBigUInt64LE(e + 9)), sz = Number(meta.readBigUInt64LE(e + 17)); if (sz !== size(w, q)) { lv.length = 0; break; } const raw = mm.subarray(of, of + pk); if (!lv.length) top = [w, q]; lv.push(pk === sz ? raw : lz4Block(raw, 0, sz)[0]); } } catch { lv.length = 0; }
+    if (!lv.length) top = [w0, h0]; const small = fr(h, 1); let so = 0; for (let w = w0, q = h0; ; w = Math.max(1, w >> 1), q = Math.max(1, q >> 1)) { const s = size(w, q); if (so + s > small.length) break; if (Math.max(w, q) <= most || !lv.length) { if (!lv.length) top = [w, q]; lv.push(small.subarray(so, so + s)); } so += s; if (w === 1 && q === 1) break; }
+    J.tex[tid] = { fmt, w: top[0], h: top[1], lv: lv.map(b => pack(Buffer.from(b))) };
+  }
+  function vals(d) {
+    const t = d.toString('latin1'), n0 = t.search(/me_[a-zA-Z]/), names = []; if (n0 < 0) return {}; for (let o = n0; t.startsWith('me_', o);) { const e = t.indexOf('\0', o); names.push([t.slice(o, e), o - n0]); o = e + 1; }
+    const n = names.length; let R = -1; for (let a = 0; a + 36 * n < d.length; a++) if ([0, 1, 2, n - 1].every(i => names[i] && d.readUInt32LE(a + 36 * i) === names[i][1])) { R = a; break; } if (R < 0) return {};
+    const V = R + 36 * n, o = {}; names.forEach(([k], i) => { const sz = d.readUInt32LE(R + i * 36 + 16), c = V + d.readUInt32LE(R + i * 36 + 28); if (c + sz > d.length) return; if (sz >= 12) o[k] = [0, 1, 2].map(q => d.readFloatLE(c + q * 4)); else if (sz === 4) { const f = d.readFloatLE(c); o[k] = f !== 0 && Math.abs(f) < 1e-30 ? d.readUInt32LE(c) : f; } }); return o;
+  }
+  function mat(mid, most) {
+    if (J.mats[mid] !== undefined) return; const h = get(mid, 'GfxMaterialRes'); if (!h) { J.mats[mid] = null; return; } const d = fr(h, 0), t = d.toString('latin1'), fx = (t.match(/shader_package\/([^\0]+)/) || [])[1] || '', tx = [...new Set(t.match(/eaid:\/\/[^\0]+\.tif/g) || [])];
+    let map = tx.find(x => /_(d|da|dh|pd|b|bm|dm|ds)\.tif$/.test(x)) || tx.find(x => !/_(n|s|m|inf|e)\.tif$/.test(x));
+    if (/rumble|kerb|kurb|curb|sausage/.test(mid.split('/').pop())) map = tx.find(x => /rumble|kerb|kurb|curb|sausage/.test(x) && !/_(n|s|m|e|inf)\.tif$/.test(x)) || map;
+    if (/4way/.test(fx)) { const g = tx.filter(x => !/_(n|s|m|inf|e|bm|ns|h)\.tif$/.test(x)), gr = /gravel|sand/.test(mid) ? /gr?avel/ : /grass/; map = g.find(x => gr.test(x) && /_dh?\.tif$/.test(x)) || g.find(x => /_dh\.tif$/.test(x)) || g[0]; }
+    const v = vals(d), keep = {}; for (const k in v) if (/tint|colour|color|wsm|scale|tile|tiling/i.test(k)) keep[k] = v[k]; J.mats[mid] = { fx, map: map || null, v: keep }; if (map) tex(map, most);
+  }
+
+  const binds = {}; const bind = (b) => binds[b] ||= (() => { const h = get(b, 'GfxMatBindRes'); if (!h) return {}; const d = fr(h, 0), t = d.toString('latin1'), i0 = t.indexOf('eaid://'); return { mats: t.slice(i0).split('\0').filter(Boolean), names: t.slice(0, i0).split('\0').filter(x => /^[\w .-]+$/.test(x)).slice(-d.readUInt32LE(0)) }; })();
+  const matOf = (B, nm) => { const i = B.names ? B.names.indexOf(nm) : -1; return B.mats?.[i >= 0 ? i : 0] || null; };
+  // ---- the ground, cut to the mask
+  const floor = []; // what's driven on, for how high the road is
+  const lay = (id1, pos, nor, uv, idx) => { J.ground.push({ mat: id1, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(new Uint32Array(idx)) }); floor.push({ pos, idx }); mat(id1, 1024); };
+  const spare = []; // the kerbs as the tyres feel them: drawn (as plain concrete) only on a mod's track with no kerbs of its own
+  for (const h of all('TerrainRes')) {
+    const d = fr(h, 0), u = (o) => d.readUInt32LE(o), [nN, nM, nB] = [0, 4, 8].map(u), bo = 16 + nN * 64, mo = bo + nB * 16, so = mo + nB * 4, txt = d.toString('latin1'), i0 = txt.indexOf('eaid://'), ids = txt.slice(i0).split('\0').filter(Boolean), mats = Array.from({ length: nM }, (_, k) => { const o = i0 + u(i0 - (nM - k) * 4); return txt.slice(o, txt.indexOf('\0', o)); }); if (!mats.length) continue; // (each material's name by its place in the table before the names: two can share one) 
+
+    const ih = get(ids[0], 'GfxBufferRes'); if (!ih) continue; const ib = fr(ih, 1), i4 = fr(ih, 0).readUInt32LE(4) === 4, V = ids.filter(x => /&vb=/.test(x)).map(x => { const q = get(x, 'GfxBufferRes'); return q && { st: fr(q, 0).readUInt32LE(4), d: fr(q, 1) }; }); const by = {}; for (let i = 0; i < nB; i++) (by[u(mo + i * 4)] ||= []).push([0, 4, 8].map(k => u(bo + i * 16 + k)));
+    for (const [mi, bs] of Object.entries(by)) {
+      const sl = Array.from({ length: 8 }, (_, k) => d.readInt32LE(so + mi * 32 + k * 4)), P = V[sl[0]], N = V[sl[1]], U = V[sl[4]]; if (!P || P.st !== 12) { J.skipped = (J.skipped || 0) + 1; continue; } const id1 = mats[mi], felt = /physics_rumble/.test(id1); if (!id1 || !felt && /physics_|sock_|so_skid|splineoffset|water|vista|distant|skids|detritus|mountain|_sat_|satellite/.test(id1)) continue;
+      const map = new Map(), idx = [], pos = [], nor = [], uv = []; const vert = (v) => { let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); for (const k of [0, 2, 4]) nor.push(N ? half2float(N.d.readUInt16LE(v * N.st + k)) : k === 2 ? 1 : 0); if (U && U.st >= 8) uv.push(U.d.readFloatLE(v * U.st), U.d.readFloatLE(v * U.st + 4)); else uv.push(0, 0); } return j; };
+      for (const b of bs) for (let i = 0; i + 2 < b[1]; i += 3) {
+        const t = [0, 1, 2].map(k => (i4 ? ib.readUInt32LE((b[0] + i + k) * 4) : ib.readUInt16LE((b[0] + i + k) * 2)) + b[2]), X = t.map(v => P.d.readFloatLE(v * 12)), Z = t.map(v => P.d.readFloatLE(v * 12 + 8));
+        if (any(Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z))) idx.push(vert(t[0]), vert(t[1]), vert(t[2]));
+      }
+      if (idx.length) { if (felt) spare.push([pos, nor, uv, idx]); else lay(id1, pos, nor, uv, idx); }
+    }
+  }
+  if (spare.length && !laid.length && !J.ground.some(g => /kerb|rumble|curb/.test(g.mat))) { J.mats['kerb'] = { fx: '', map: null, v: { me_paintLineColour: [0.16, 0.16, 0.165] } }; for (const s of spare) lay('kerb', ...s); }
+  for (const { md, mb, T } of laid) {
+    const B = bind(mb || md.replace(/\.idf.*/, '.emb?context=default'));
+    for (const p of mesh(lod(md, [0, 1, 2]), false) || []) {
+      const pos = [], nor = [], idx = []; for (let i = 0; i < p.pos.length; i += 3) { pos.push(...spot(T, p.pos[i], p.pos[i + 1], p.pos[i + 2])); const a = spot(T, p.nor[i], p.nor[i + 1], p.nor[i + 2]); nor.push(a[0] - T[12], a[1] - T[13], a[2] - T[14]); }
+      for (let i = 0; i + 2 < p.idx.length; i += 3) { const t = [p.idx[i], p.idx[i + 1], p.idx[i + 2]], X = t.map(v => pos[v * 3]), Z = t.map(v => pos[v * 3 + 2]); if (any(Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z))) idx.push(...t); }
+      const m = matOf(B, p.nm); if (idx.length && m) lay(m, pos, nor, p.uv, idx);
+    }
+  }
+
+  // ---- the barriers at the edge
+  let drawn = 0;
+  for (const [k, Ts] of Object.entries(placed)) {
+    const [md, mb] = k.split('|'), f = md.split('?')[0].split('/').slice(-2).join('/'); if (UNSEEN.test(f)) continue; const g0 = mesh(low(md), true); if (!g0) continue;
+    const bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (const p of g0) for (let i = 0; i < p.pos.length; i += 3) for (let c = 0; c < 3; c++) { bb[c] = Math.min(bb[c], p.pos[i + c]); bb[c + 3] = Math.max(bb[c + 3], p.pos[i + c]); }
+    const keep = Ts.filter(T => { const q = [0, 1, 2, 3].map(i => spot(T, i & 1 ? bb[3] : bb[0], 0, i & 2 ? bb[5] : bb[2])); const y = roads(q[0][0], q[0][2]); return y && y.some(v => Math.abs(q[0][1] - v) < 9) && any(Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[2])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[2])), 0.3); }); if (!keep.length) continue;
+    const g = mesh(full(md), false); if (!g) continue; const B = bind(mb || md.replace(/\.idf.*/, '.emb?context=default')); drawn += keep.length;
+    J.inst.push({ f, T: pack(new Float32Array(keep.flat())), n: keep.length, parts: g.map(p => { const m = matOf(B, p.nm); if (m) mat(m, 512); p.out ||= { pos: pack(new Float32Array(p.pos)), nor: pack(new Float32Array(p.nor)), uv: pack(new Float32Array(p.uv)), idx: pack(p.idx) }; return { mat: m, ...p.out }; }) });
+  }
+
+  // ---- how high the road is: across it every metre and a half, from 18 m left to 18 m right of the line, every two metres
+  const Q = 4, hash = new Map(); const tris = []; for (const g of floor) for (let i = 0; i < g.idx.length; i += 3) { const a = g.idx[i] * 3, b = g.idx[i + 1] * 3, c = g.idx[i + 2] * 3, P = g.pos, t = [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]]; const n = tris.push(t) - 1;
+    for (let z = Math.floor(Math.min(t[2], t[5], t[8]) / Q); z <= Math.floor(Math.max(t[2], t[5], t[8]) / Q); z++) for (let x = Math.floor(Math.min(t[0], t[3], t[6]) / Q); x <= Math.floor(Math.max(t[0], t[3], t[6]) / Q); x++) { const k = z * 100003 + x; let s = hash.get(k); if (!s) hash.set(k, s = []); s.push(n); } }
+  const high = (x, y, z) => { let best = null, bd = 3.5; for (const n of hash.get(Math.floor(z / Q) * 100003 + Math.floor(x / Q)) || []) { const t = tris[n], d = (t[5] - t[8]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[2] - t[8]); if (!d) continue; const u = ((t[5] - t[8]) * (x - t[6]) + (t[6] - t[3]) * (z - t[8])) / d, v = ((t[8] - t[2]) * (x - t[6]) + (t[0] - t[6]) * (z - t[8])) / d; if (u < -0.001 || v < -0.001 || u + v > 1.001) continue; const h = u * t[1] + v * t[4] + (1 - u - v) * t[7], e = Math.abs(h - y); if (e < bd || best !== null && e < 1.2 && h > best && h - best < 0.3) { best = h; bd = Math.min(bd, e); } } return best; };
+  const ACROSS = 25, GAP = 1.5; const line = (L) => {
+    const n = L.length, a = new Float32Array(n * 5), h = new Float32Array(n * ACROSS); let s = 0;
+    L.forEach((p, i) => { if (i) s += Math.hypot(p[0] - L[i - 1][0], p[2] - L[i - 1][2]); a.set([p[0], p[2], p[3], p[5], s], i * 5); const y0 = high(p[0], p[1], p[2]) ?? p[1]; let l = y0; h[i * ACROSS + 12] = y0; for (const g of [1, -1]) { l = y0; for (let k = 1; k <= 12; k++) { const d = k * g * GAP; const v = high(p[0] + p[3] * d, l, p[2] + p[5] * d); if (v != null && Math.abs(v - l) < 1) l = v; h[i * ACROSS + 12 + k * g] = l; } } });
+    return { n, pts: pack(a), h: pack(h) };
+  };
+  J.lap = line(lap); J.lap.len = lap.reduce((a, p, i) => a + Math.hypot(p[0] - lap[(i + 1) % lap.length][0], p[2] - lap[(i + 1) % lap.length][2]), 0); J.pits = pits.map(line); J.across = ACROSS; J.gap = GAP;
+  // the game's distance round the lap is measured along a line of its own, from the start: where every 5 m of it is on the line above
+  { const ts = all('TrackSpace').map(h => fr(h, 0).toString('latin1').replace(/[^\x20-\x7e]+/g, '·')).find(t => /maintrack/.test(t)); const K = ts ? [...ts.slice(ts.indexOf('maintrack')).split('TrackSpaceSpline')[0].matchAll(/position·([-\d.e]+), ([-\d.e]+), ([-\d.e]+)/g)].map(m => [+m[1], +m[2], +m[3]]) : []; const out = []; let at = 0, len = 0;
+    if (K.length > 20) { const n = lap.length; let cur = -1; const st = []; let s = 0; lap.forEach((p, i) => { if (i) s += Math.hypot(p[0] - lap[i - 1][0], p[2] - lap[i - 1][2]); st.push(s); });
+      for (let k = 0; k < K.length; k++) { const a = K[k], b = K[(k + 1) % K.length], l = Math.hypot(a[0] - b[0], a[2] - b[2]); while (at < len + l) { const u = (at - len) / l, x = a[0] + (b[0] - a[0]) * u, z = a[2] + (b[2] - a[2]) * u; let bd = 1e9, bi = 0; for (let j = cur < 0 ? 0 : -12; j < (cur < 0 ? n : 40); j++) { const i = cur < 0 ? j : (cur + j + n) % n, d = Math.hypot(lap[i][0] - x, lap[i][2] - z); if (d < bd) { bd = d; bi = i; } } cur = bi; const p = lap[bi]; out.push(st[bi] + (x - p[0]) * p[5] - (z - p[2]) * p[3]); at += 5; } len += l; }
+      J.dist = pack(new Float32Array(out)); J.length = len; } else J.length = J.lap.len; }
+  const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; }
+  J.stats = { ...stats, drawn, cell, size: [W, H], mb: Math.round(off / 1e6) }; J.bin = bin; return J;
+}
+/** A box blur, twice. */
+function blur(A, W, H, r) {
+  let src = A; for (let p = 0; p < 2; p++) for (const across of [true, false]) { const out = new Uint8Array(W * H), n = across ? W : H, m = across ? H : W, st = across ? 1 : W, ln = across ? W : 1; for (let j = 0; j < m; j++) { let s = 0; const o = j * ln; for (let i = -r; i < n; i++) { if (i + r < n) s += src[o + (i + r) * st]; if (i - r - 1 >= 0) s -= src[o + (i - r - 1) * st]; if (i >= 0) out[o + i * st] = s / (2 * r + 1); } } src = out; } return src;
+}
+
+/*
+  A car, ready to draw: every part (the paint with its logos, carbon, wheels, tyres…) in three levels of detail, the far
+  ones made by merging the points that share a small cube. Teams without a car in the game get My Team's shape, painted
+  in their colour (or with the livery you made) by the replay itself.
+*/
+function car(dir, team, year) {
+  const ed = require('./helmet-editor')({ dataDir: () => dir }); let c = team ? ed.teamCar(team, year) : ed.carModel(year); if (!c.ok && team) c = ed.teamCar(team, year === 2025 ? 2026 : 2025); if (!c.ok) throw new Error(c.error || 'No car');
+  const bins = []; let off = 0; const pack = (B) => { if (!Buffer.isBuffer(B)) B = Buffer.from(B.buffer, B.byteOffset, B.byteLength); const a = off; bins.push(B); off += B.length; const p = (4 - off % 4) % 4; if (p) { bins.push(Buffer.alloc(p)); off += p; } return [a, B.length]; };
+  const J = { team: team || null, parts: {}, tex: {}, low: 0 };
+  for (const k of ['liv', 'rest', 'tyre', 'metal', 'glass', 'carbon', 'detail', 'wheel']) {
+    const g = c[k]; if (!g?.idx?.length) continue; const pos = new Float32Array(g.pos.buffer.slice(g.pos.byteOffset, g.pos.byteOffset + g.pos.length)), idx = new Uint32Array(g.idx.buffer.slice(g.idx.byteOffset, g.idx.byteOffset + g.idx.length));
+    if (k === 'tyre') for (let i = 1; i < pos.length; i += 3) J.low = Math.min(J.low, pos[i]);
+    const thin = (s) => { const seen = new Map(), to = new Uint32Array(pos.length / 3); for (let i = 0; i < to.length; i++) { const key = `${Math.round(pos[i * 3] / s)},${Math.round(pos[i * 3 + 1] / s)},${Math.round(pos[i * 3 + 2] / s)}`; let j = seen.get(key); if (j == null) seen.set(key, j = i); to[i] = j; } const out = [], had = new Set(); for (let i = 0; i < idx.length; i += 3) { const a = to[idx[i]], b = to[idx[i + 1]], d = to[idx[i + 2]]; if (a === b || b === d || a === d) continue; const t = [a, b, d].sort((x, y) => x - y).join(); if (had.has(t)) continue; had.add(t); out.push(a, b, d); } return new Uint32Array(out); };
+    J.parts[k] = { pos: pack(pos), idx: [idx, thin(0.03), thin(0.09)].map(pack), ...(g.uv ? { uv: pack(g.uv) } : {}), ...(g.uv2 ? { uv2: pack(g.uv2) } : {}) };
+  }
+  for (const [k, t] of Object.entries(c.tex || {})) if (t) J.tex[k] = { fmt: t.fmt, w: t.w, h: t.h, lv: [pack(t.data)] };
+  const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; } J.bin = bin; return J;
+}
+
+module.exports = function createTrackModels({ dataDir, findGame }) {
+  let worker = null, n = 0; const wait = new Map(); let kept = null; // the last track read, for going back to it
+  function ask(m) {
+    if (!worker) {
+      const w = worker = new Worker(__filename); w.unref(); let idle = null;
+      const gone = (e) => { if (worker === w) worker = null; for (const [, q] of wait) q.no(new Error(e?.message || 'The reader stopped')); wait.clear(); };
+      w.on('message', (r) => { const q = wait.get(r.n); wait.delete(r.n); if (q) r.error ? q.no(new Error(r.error)) : q.ok(r.r); clearTimeout(idle); if (!wait.size) idle = setTimeout(() => { if (!wait.size && worker === w) { worker = null; w.terminate(); } }, 30000); });
+      w.on('error', gone); w.on('exit', () => { if (worker === w) gone(); });
+    }
+    return new Promise((ok, no) => { m.n = ++n; wait.set(m.n, { ok, no }); worker.postMessage(m); });
+  }
+  const safe = (fn) => async (...a) => { const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found on this PC.' }; try { return await fn(game, ...a); } catch (e) { return { ok: false, error: String(e.message || e) }; } };
+  return {
+    track: safe(async (game, id, name) => {
+      const f = trackFile(game, String(id), name); if (!f) return { ok: false, none: true, error: 'F1 25 has no 3D track for this circuit.' }; const key = `${f.want}:${f.stamp}`; if (kept?.key === key) return kept.r;
+      const r = { ok: true, ...await ask({ kind: 'track', game, id: String(id), name: String(name || '') }) }; kept = { key, r }; return r;
+    }),
+    car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: team && /^\w+$/.test(team) ? team : null, year: +year >= 2026 ? 2026 : 2025 }) })),
+  };
+};
+module.exports._build = build;
+
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : build(m.game, m.id, m.name); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
