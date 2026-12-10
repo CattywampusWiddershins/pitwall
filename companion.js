@@ -64,7 +64,7 @@ function lanAddresses() {
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
-module.exports = function createCompanion({ root, configFile, readState, writeState, getSettings, setSettings, ai, onRemoteState, onStatus, getLive = () => null }) {
+module.exports = function createCompanion({ root, configFile, readState, writeState, getSettings, setSettings, ai, onRemoteState, onStatus, getLive = () => null, carNumber = () => null }) {
   let cfg = { enabled: false, devices: [] };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(configFile, 'utf8')) }; } catch { }
   const saveCfg = () => { try { fs.mkdirSync(path.dirname(configFile), { recursive: true }); fs.writeFileSync(configFile, JSON.stringify(cfg, null, 2)); } catch (e) { console.error('companion config', e); } };
@@ -185,6 +185,8 @@ module.exports = function createCompanion({ root, configFile, readState, writeSt
       const r = commit(body.state, body.baseRev ?? null, String(body.from || 'device'));
       return send(res, r.conflict ? 409 : 200, r);
     }
+    // a team's car number as the game draws it, read from the game on this computer: { url } (null: there's none)
+    if (p === '/api/number' && req.method === 'GET') { let u = null; try { u = carNumber(String(url.searchParams.get('team') || ''), +url.searchParams.get('n'), +url.searchParams.get('year')); } catch { u = null; } return send(res, 200, { url: u || null }); }
     if (p === '/api/settings' && req.method === 'GET') { const s = getSettings(); return send(res, 200, { hasKey: !!s.apiKey, model: s.model }); }
     if (p === '/api/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: setSettings(body) }); }
     if (p === '/api/ai' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, await ai(body)); }

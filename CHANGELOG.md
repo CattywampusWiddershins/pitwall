@@ -2,6 +2,16 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.7.3
+
+- **Comments that fit.** Comments under an interview now react to what you were asked and what you answered. Talk about winning your home race and the comments are about the home win; say sorry for contact and people notice. The same goes for the other drivers' interviews. A comment only names a driver who is part of the story, so nobody praises someone else for your interview any more.
+- **Kinder fans.** Most comments are now friendly. The sharp ones are kept for contact and rivalries, and your own fans defend you there. Contact where nobody was at fault is mostly called a racing incident.
+- **Graphs draw line by line.** In the videos of the title fight, the decider, the title lap by lap and the season review, each line now draws itself race by race, and the names fade in one after the other at the end. The top name no longer shows early.
+- **The title race video is wide.** It now has the same shape as the other graphs, with bigger names, and the points count up with the lines.
+- **The video you click is the one that plays**, also when the same video is in the feed more than once.
+- **Phone and tablet app:** your team's car numbers now show there too, and the app keeps them for when the computer is off. To get this, update the app on your device.
+- **Tablets held upright:** with the sidebar unpinned, the page no longer ends up squeezed into the corner.
+
 ## 7.7.2
 
 - **Your posts go where they belong.** A post about one of your moments (a pole, a win, a podium, Driver of the Day, a record) now sits right after that moment in the feed, not at the top. You can post about an old race, and posts you've already made move to their moment too. A post about a rivalry, or about nothing in particular, stays where it was when you posted it.

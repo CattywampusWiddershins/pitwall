@@ -459,6 +459,7 @@ function setupCompanion() {
     onRemoteState: (state) => toWindow('data:remote', state),
     onStatus: (st) => toWindow('companion:status', st),
     getLive: () => liveRace,
+    carNumber: (team, n, year) => helmetEd.carNumber(team, n, year),
   });
   companion.autostart();
 }

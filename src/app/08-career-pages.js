@@ -476,7 +476,7 @@ function carNumUrl(teamId, n, year) {
   if (!window.api?.carNumber || !teamId || !(+n >= 1 && +n <= 99)) return null;
   const k = `${teamId}:${+n}:${year >= 2026 ? 26 : 25}`; if (_carNums.has(k)) return _carNums.get(k);
   _carNums.set(k, null);
-  window.api.carNumber(teamId, +n, year).then(u => { if (!u) return; _carNums.set(k, u); clearTimeout(_carNumWait); _carNumWait = setTimeout(() => render(), 60); }).catch(() => {});
+  window.api.carNumber(teamId, +n, year).then(u => { if (!u) return; _carNums.set(k, u); clearTimeout(_carNumWait); _carNumWait = setTimeout(() => render(), 60); }).catch(() => { setTimeout(() => _carNums.delete(k), 15000); }); // (a phone whose computer is away: asked for again later)
   return null;
 }
 /** A driver's number in their team's look: the game's drawing, else the display font. t: their team (or null). */

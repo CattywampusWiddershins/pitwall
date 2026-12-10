@@ -16,7 +16,7 @@
   const readKey = () => { if (inApp) return android.getKey() || ''; try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
   const writeKey = (v) => { if (inApp) return android.setKey(v || ''); try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { } };
   let key = readKey();
-  let online = false;
+  let online = false; let numT = null;
 
   // the device's own copy (app only): { state, base, baseRev, settings }. `base` is the last version agreed with
   // the computer, so edits made offline can be told apart from the computer's.
@@ -217,7 +217,7 @@
         try { r = await call('GET', 'api/state'); if (!r || !r.state) throw new Error('no career data'); }
         catch { r = null; online = false; await waitForComputer(); online = true; }
       }
-      if (inApp) { cache = { state: r.state, base: snapshot(r.state), baseRev: r.rev }; saveCache(); }
+      if (inApp) { cache = { numbers: cache?.numbers, state: r.state, base: snapshot(r.state), baseRev: r.rev }; saveCache(); }
       return { state: r.state, rev: r.rev };
     },
     async save(state, baseRev) {
@@ -250,6 +250,15 @@
         inp.addEventListener('cancel', () => resolve(null));
         inp.click();
       });
+    },
+    /** A team's car number as the game draws it: from the computer, then kept on the device for when it's away. */
+    async carNumber(team, n, year) {
+      const k = `${team}:${n}:${year >= 2026 ? 26 : 25}`;
+      if (cache?.numbers?.[k]) return cache.numbers[k];
+      if (!online) throw new Error('offline'); // asked for again later
+      const r = await call('GET', `api/number?team=${encodeURIComponent(team)}&n=${encodeURIComponent(n)}&year=${encodeURIComponent(year)}`);
+      if (r?.url && inApp && cache) { (cache.numbers ||= {})[k] = r.url; clearTimeout(numT); numT = setTimeout(saveCache, 1500); }
+      return r?.url || null;
     },
     async getSettings() {
       if (!online) return cache?.settings || { hasKey: false, model: '' };

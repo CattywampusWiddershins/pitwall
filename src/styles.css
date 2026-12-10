@@ -1681,7 +1681,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 /* ---- the sidebar folded away (unpinned): a strip of icons that opens over the page while pointed at (desktop) */
 .rail-pin { margin-left: auto; opacity: .55; } .rail-pin:hover, .rail-pin.on { opacity: 1; } .rail-pin svg { width: 15px; height: 15px; }
 .rail-pin.on svg { transform: rotate(0deg); } .rail-pin:not(.on) svg { transform: rotate(45deg); }
-@media (min-width: 761px) {
+@media (min-width: 1025px) { /* (up to 1024 the sidebar is a drawer behind the top bar: both at once squeezed a tablet's page into the strip) */
   body.rail-auto .shell { grid-template-columns: 64px 1fr; }
   body.rail-auto .rail { width: 64px; position: relative; z-index: 40; overflow-x: hidden; transition: width .16s ease, box-shadow .16s ease; padding-left: 10px; padding-right: 10px; }
   body.rail-auto .rail:hover { width: 232px; box-shadow: 12px 0 32px rgba(0,0,0,.45); }

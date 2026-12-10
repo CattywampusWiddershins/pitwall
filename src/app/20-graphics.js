@@ -160,12 +160,19 @@ function gfxFaded(im, w, h, { left = 0, right = 0 } = {}) {
 function gfxGlow(g, x, y, r, col, a = 0.55) { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, hexA(col, a)); gr.addColorStop(1, hexA(col, 0)); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
 function goldFill(g, x, y, w, h) { const gr = g.createLinearGradient(x, y, x, y + h); gr.addColorStop(0, '#F3D98B'); gr.addColorStop(0.5, '#D4AF37'); gr.addColorStop(1, '#B8901E'); return gr; }
 
-async function drawGraphic(spec) {
+/** A graph's line drawn as far as p (0 to 1) of its length across, point by point; returns where it ends. draw(x0, y0, x1, y1, j) draws each piece. */
+function gfxTrace(pts, p, draw) {
+  const at = p * (pts.length - 1); let end = pts[0];
+  for (let j = 1; j < pts.length && at > j - 1; j++) { const f = Math.min(1, at - j + 1); const [ax, ay] = pts[j - 1], [bx, by] = pts[j]; end = [ax + (bx - ax) * f, ay + (by - ay) * f]; draw(ax, ay, end[0], end[1], j); }
+  return end;
+}
+/** Draws a story graphic. parts (graphs, for their videos): only the still parts are drawn, and parts.lines(g, k, p, lab) draws the rest: the lines as far as p, the names as visible as lab(index). */
+async function drawGraphic(spec, parts = null) {
   const c = career(); const s = c.seasons[spec.si]; if (!s) return null;
   const cv = document.createElement('canvas'); cv.width = gfxWidth(spec); cv.height = gfxHeight(spec); const g = cv.getContext('2d'); const k = gfxKit(g);
   if (spec.type === 'award') return gfxAward(c, s, spec.kind, spec.ri);
   if (spec.type === 'title') { const ok = await gfxTitle(g, k, c, s, spec); return ok === false ? null : cv; }
-  const ok = await ({ class: gfxClass, standings: gfxStandings, results: gfxResults, ratings: gfxRatings, perm: gfxPerm, track: gfxTrack, team: gfxTeamNews, friday: gfxFriday, strategy: gfxStrategy, pole: gfxPole, winner: gfxWinner, leaderboard: gfxLeaderboard, h2h: gfxH2H, preview: gfxPreview, calendar: gfxCalendar, breaking: gfxBreaking, record: gfxRecord, quote: gfxQuote, season: gfxSeason, graph: spec.mode === 'laps' ? gfxLapGraph : gfxGraph }[spec.type])?.(g, k, c, s, spec);
+  const ok = await ({ class: gfxClass, standings: gfxStandings, results: gfxResults, ratings: gfxRatings, perm: gfxPerm, track: gfxTrack, team: gfxTeamNews, friday: gfxFriday, strategy: gfxStrategy, pole: gfxPole, winner: gfxWinner, leaderboard: gfxLeaderboard, h2h: gfxH2H, preview: gfxPreview, calendar: gfxCalendar, breaking: gfxBreaking, record: gfxRecord, quote: gfxQuote, season: gfxSeason, graph: spec.mode === 'laps' ? gfxLapGraph : gfxGraph }[spec.type])?.(g, k, c, s, spec, parts);
   return ok === false ? null : cv;
 }
 
@@ -1113,7 +1120,7 @@ async function gfxQuote(g, k, c, s, { ri, kicker, headline, quotes, solo = false
  * points. mode decider: those still in contention; review: the top five (or everyone still in it three rounds from
  * the end, if more); rivalry: the gap to the leader over the last five races for the ids given.
  */
-async function gfxGraph(g, k, c, s, { ri, mode, ids = [] }) {
+async function gfxGraph(g, k, c, s, { ri, mode, ids = [] }, parts = null) {
   const GFX_W = g.canvas.width, GFX_H = g.canvas.height; // landscape: graphs read better long and flat
   const rounds = activeRounds(s); const upto = mode === 'decider' ? ri : ri + 1; // a decider is drawn going into the round
   const from = mode === 'rivalry' ? Math.max(0, upto - 5) : 0;
@@ -1140,18 +1147,24 @@ async function gfxGraph(g, k, c, s, { ri, mode, ids = [] }) {
   xs.forEach((i, j) => { if (xs.length <= 8 || j % 3 === 0 || j === xs.length - 1) k.text(mode === 'rivalry' ? (D.TRACKS[trackOf(rounds[i])]?.code || `R${i + 1}`) : `R${i + 1}`, px(j), B + 40, { size: 22, weight: 700, color: '#8D95A6', align: 'center' }); });
   const teamsSeen = {};
   const lines = who.map(id => { const tm = teamAt(s, id, upto - 1) || teamOf(s, id); const col = tm?.color || '#5E6A82'; const dash = !!teamsSeen[tm?.id]; teamsSeen[tm?.id] = 1; return { id, col: gfxLum(col) < 60 ? mixHex(col, '#FFFFFF', 0.4) : col, dash, end: val(id, xs[xs.length - 1]) }; });
-  for (const o of lines) {
-    g.save(); g.strokeStyle = o.col; g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round'; if (o.dash) g.setLineDash([18, 12]);
-    g.beginPath(); xs.forEach((i, j) => j ? g.lineTo(px(j), py(val(o.id, i))) : g.moveTo(px(j), py(val(o.id, i)))); g.stroke(); g.restore();
-  }
+  const pathOf = (o) => xs.map((i, j) => [px(j), py(val(o.id, i))]);
   // labels at the end, pushed apart so they never overlap
   const lab = lines.map(o => ({ o, y: py(o.end) })).sort((a, b) => a.y - b.y); for (let j = 1; j < lab.length; j++) if (lab[j].y - lab[j - 1].y < 66) lab[j].y = lab[j - 1].y + 66;
-  for (const { o, y } of lab) {
+  const rest = (g, k, p, vis) => {
+    for (const o of lines) {
+      g.save(); g.strokeStyle = o.col; g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round'; if (o.dash) g.setLineDash([18, 12]);
+      const P = pathOf(o); g.beginPath(); g.moveTo(...P[0]); const end = gfxTrace(P, p, (x0, y0, x1, y1) => g.lineTo(x1, y1)); g.stroke(); g.restore();
+      if (p < 1) { g.fillStyle = o.col; g.beginPath(); g.arc(end[0], end[1], 11, 0, Math.PI * 2); g.fill(); }
+    }
+    lab.forEach(({ o, y }, q) => {
+    const a = vis(q); if (a <= 0) return; g.save(); g.globalAlpha = a;
     const x = GFX_W - Rr + 30; g.strokeStyle = o.col; g.lineWidth = 3; g.beginPath(); g.moveTo(px(xs.length - 1), py(o.end)); g.lineTo(x, y); g.stroke();
     g.fillStyle = o.col; g.fillRect(x + 6, y - 28, 8, 56);
     k.text(gfxLast(s, o.id), x + 26, y - 10, { size: 30, weight: 900, max: Rr - 50 });
     k.text(mode === 'rivalry' ? (o.end ? `${o.end} PTS` : 'LEADER') : `${fmtPts(o.end)} PTS`, x + 26, y + 20, { size: 24, weight: 700, color: '#C9CFDC', max: Rr - 50 });
-  }
+    g.restore(); });
+  };
+  if (parts) parts.lines = rest; else rest(g, k, 1, () => 1);
 }
 
 /**
@@ -1160,7 +1173,7 @@ async function gfxGraph(g, k, c, s, { ri, mode, ids = [] }) {
  * what's left after this race); sitting on or above it, his line turns gold, and the gold line rides with him. The
  * final race (whoever is ahead at the flag wins): the championship order lap by lap, gold for whoever leads it.
  */
-async function gfxLapGraph(g, k, c, s, { ri }) {
+async function gfxLapGraph(g, k, c, s, { ri }, parts = null) {
   const GFX_W = g.canvas.width, GFX_H = g.canvas.height;
   const T = titleByLap(s, ri); if (!T || T.rows.length < 2) return false;
   const r = activeRounds(s)[ri]; const N = T.rows.length; const ids = T.ids.slice(0, 5);
@@ -1193,26 +1206,32 @@ async function gfxLapGraph(g, k, c, s, { ri }) {
   const step = N > 50 ? 10 : N > 25 ? 5 : N > 12 ? 2 : 1;
   for (let j = 0; j < N; j++) if ((j + 1) % step === 0 || j === 0 || j === N - 1) k.text(j === N - 1 ? 'FLAG' : `L${j + 1}`, px(j), B + 40, { size: 22, weight: 700, color: '#8D95A6', align: 'center' });
   const GOLD = '#E3BC4E';
-  // the gold line: where the solo driver becomes champion
-  if (gold) { g.save(); g.strokeStyle = 'rgba(243,217,139,0.42)'; g.lineWidth = 18; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); gold.forEach((v, j) => j ? g.lineTo(px(j), py(v)) : g.moveTo(px(j), py(v))); g.stroke(); g.restore(); }
   const seen = {};
   const lines = ids.map(id => { const tm = teamOf(s, id); const col0 = tm?.color || '#5E6A82'; const dash = !!seen[tm?.id]; seen[tm?.id] = 1; return { id, col: gfxLum(col0) < 60 ? mixHex(col0, '#FFFFFF', 0.4) : col0, dash }; });
   // the solo driver (or the contenders in the final) drawn last, so gold sits on top
-  for (const o of lines.slice().sort((a, b) => (a.id === solo) - (b.id === solo))) {
-    g.save(); g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round'; if (o.dash) g.setLineDash([18, 12]);
-    for (let j = 1; j < N; j++) { g.strokeStyle = on(o.id, j) && on(o.id, j - 1) ? GOLD : on(o.id, j) || on(o.id, j - 1) ? mixHex(o.col, GOLD, 0.5) : o.col; g.beginPath(); g.moveTo(px(j - 1), py(val(o.id, j - 1))); g.lineTo(px(j), py(val(o.id, j))); g.stroke(); }
-    g.restore();
-  }
   // labels at the end, pushed apart so they never overlap
   const lab = lines.map(o => ({ o, end: val(o.id, N - 1), y: py(val(o.id, N - 1)) })).sort((a, b) => a.y - b.y); for (let j = 1; j < lab.length; j++) if (lab[j].y - lab[j - 1].y < 66) lab[j].y = lab[j - 1].y + 66;
-  for (const { o, end, y } of lab) {
+  const rest = (g, k, p, vis) => {
+  // the gold line: where the solo driver becomes champion
+  if (gold) { g.save(); g.strokeStyle = 'rgba(243,217,139,0.42)'; g.lineWidth = 18; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); g.moveTo(px(0), py(gold[0])); gfxTrace(gold.map((v, j) => [px(j), py(v)]), p, (x0, y0, x1, y1) => g.lineTo(x1, y1)); g.stroke(); g.restore(); }
+  for (const o of lines.slice().sort((a, b) => (a.id === solo) - (b.id === solo))) {
+    g.save(); g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round'; if (o.dash) g.setLineDash([18, 12]);
+    const colAt = (j) => on(o.id, j) && on(o.id, j - 1) ? GOLD : on(o.id, j) || on(o.id, j - 1) ? mixHex(o.col, GOLD, 0.5) : o.col; let hc = o.col;
+    const end = gfxTrace(Array.from({ length: N }, (_, j) => [px(j), py(val(o.id, j))]), p, (x0, y0, x1, y1, j) => { g.strokeStyle = hc = colAt(j); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); });
+    if (p < 1) { g.fillStyle = hc; g.beginPath(); g.arc(end[0], end[1], 11, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  }
+  lab.forEach(({ o, end, y }, q) => {
+    const a = vis(q); if (a <= 0) return; g.save(); g.globalAlpha = a;
     const won = on(o.id, N - 1); const col = won ? GOLD : o.col; const x = GFX_W - Rr + 30;
     g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(px(N - 1), py(end)); g.lineTo(x, y); g.stroke();
     g.fillStyle = col; g.fillRect(x + 6, y - 28, 8, 56);
     k.text(gfxLast(s, o.id), x + 26, y - 10, { size: 30, weight: 900, max: Rr - 50, color: won ? GOLD : '#FFFFFF' });
     k.text(T.final ? (won ? 'CHAMPION' : `P${end} · ${fmtPts(T.rows[N - 1].pts[o.id] ?? 0)} PTS`) : `${fmtPts(end)} PTS${won ? ' · CHAMPION' : ''}`, x + 26, y + 20, { size: 24, weight: 700, color: '#C9CFDC', max: Rr - 50 });
-  }
-  if (gold && !on(solo, N - 1)) { const yv = py(gold[N - 1]); k.text(`NEEDED: ${fmtPts(need[N - 1])}`, px(N - 1) - 12, yv - 24, { size: 22, weight: 800, color: GOLD, align: 'right' }); }
+    g.restore(); });
+  if (gold && !on(solo, N - 1) && vis(0) > 0) { const yv = py(gold[N - 1]); g.save(); g.globalAlpha = vis(0); k.text(`NEEDED: ${fmtPts(need[N - 1])}`, px(N - 1) - 12, yv - 24, { size: 22, weight: 800, color: GOLD, align: 'right' }); g.restore(); }
+  };
+  if (parts) parts.lines = rest; else rest(g, k, 1, () => 1);
 }
 
 /** The career leaderboard's top 10, by the column it's sorted on (named in the subtitle), with the stats picked. */
