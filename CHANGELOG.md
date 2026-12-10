@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.2.3
+
+- More work on the 3D race replay, which is still being tested and isn't switched on yet. Nothing else changes.
+
 ## 8.2.2
 
 - More work on the 3D race replay, which is still being tested and isn't switched on yet. Nothing else changes.
