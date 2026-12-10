@@ -55,7 +55,7 @@ function r3View() {
 }
 function r3Size() {
   const el = R3.el; if (!R3.R || !el?.isConnected) return; const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-  R3.R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); R3.dirty = true;
+  R3.R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); R3.dirty = true; if (R3.src) r3Tv(true); // (the tower's as tall as there's room for)
 }
 function r3Click(k, v) {
   if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; }
@@ -343,7 +343,7 @@ function r3Draw(dt) {
   const zoom = onb ? 5 : C.dist || 1500; cam.near = Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
   W.sun.target.position.copy(T); W.sun.position.copy(T).add(new THREE.Vector3(45, 110, 30)); W.sun.target.updateMatrixWorld(); const sh = Math.max(16, Math.min(120, zoom * 1.6)); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
   const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach;
-  r3Trails(W, S, t); R3.f = f; r3Hud(S, f, onb, t); R3.R.render(W.S, cam); r3Tags(S, f, onb, zoom); r3Mini(W, S, t);
+  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, f, onb, t); R3.R.render(W.S, cam); if (other) r3Tv(true); r3Tags(S, f, onb, zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
   return moving || flap;
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */

@@ -11,6 +11,26 @@ const zlib = require('zlib');
 const SAVE_EVERY = 60e3; // ms: the race so far is written this often, so a crash loses at most a minute
 const MIN_SAMPLES = 60;
 
+/*
+  Pausing the game stops its session clock, not ours. The samples' times go by the game's clock, so a pause takes no time
+  in the replay. Races recorded before this did count them: unpause takes the pauses out of one as it's opened (the file
+  stays as it is). Without the game's clock (the oldest ones), samples more than 2.5 s apart mean the game had stopped.
+*/
+const STILL = 0.05, LATE = 0.6; // s: a clock that hasn't moved; how far ours may run ahead before it's a pause
+function unpause(D) {
+  const S = D?.samples; if (!S?.length) return D; const out = [S[0]], at = [[S[0].t, S[0].t]]; let prev = S[0], t = S[0].t, carry = {};
+  for (let i = 1; i < S.length; i++) {
+    const x = S[i], dt = x.t - prev.t, dk = x.k != null && prev.k != null ? x.k - prev.k : null; let step = dt;
+    if (dk == null || dk < 0) { if (dt > 2.5) step = 1; }
+    else if (dk <= STILL) { if (JSON.stringify(x.f) === JSON.stringify(prev.f)) { for (const n of ['w', 'ts']) if (n in x) carry[n] = x[n]; at.push([x.t, t]); prev = { ...x }; continue; } step = Math.min(1, dt); } // (nothing moved: the pause itself)
+    else if (dt - dk > LATE) step = dk; else if (dk - dt > 5) step = Math.min(1, dt); // (the game's clock jumped ahead: laps are missing here, so a cut)
+    t = Math.round((t + step) * 10) / 10; at.push([x.t, t]); out.push({ ...carry, ...x, t }); carry = {}; prev = x;
+  }
+  // what was said on the radio goes along with the samples round it
+  const to = (v) => { let k = at.length - 1; while (k > 0 && at[k][0] > v) k--; const [a, b] = at[k], n = at[k + 1]; return n ? Math.min(n[1], b + Math.max(0, v - a)) : b + Math.max(0, v - a); };
+  return { ...D, samples: out, ...(D.radio ? { radio: D.radio.map(r => ({ ...r, t: Math.round(to(r.t) * 10) / 10 })) } : {}) };
+}
+
 module.exports = function createReplays(dir) {
   const folder = () => { const d = path.join(dir(), 'replays'); fs.mkdirSync(d, { recursive: true }); return d; };
   const indexFile = () => path.join(folder(), 'index.json');
@@ -74,8 +94,11 @@ module.exports = function createReplays(dir) {
       while (R.samples.length && R.samples[R.samples.length - 1].k > m.clock) R.samples.pop();
       R.shift = (Date.now() - R.start) / 1000 - ((R.samples[R.samples.length - 1]?.t ?? -1) + 1);
     }
-    const S = { t: Math.round(((Date.now() - R.start) / 1000 - (R.shift || 0)) * 10) / 10, k: m.clock ?? null, sc: m.sc || 0,
-      f: m.field.map(x => [x.i, x.pos, x.lap, x.dist, x.gapL, x.gapF, x.pit ? 1 : 0, x.st, x.stops || 0, x.c ?? -1, x.age ?? -1, x.wear == null ? -1 : Math.round(x.wear * 10), x.fuel == null ? -1 : Math.round(x.fuel * 10)]) };
+    const f = m.field.map(x => [x.i, x.pos, x.lap, x.dist, x.gapL, x.gapF, x.pit ? 1 : 0, x.st, x.stops || 0, x.c ?? -1, x.age ?? -1, x.wear == null ? -1 : Math.round(x.wear * 10), x.fuel == null ? -1 : Math.round(x.fuel * 10)]);
+    // paused: nothing to keep, and when it goes on again the time it took is left out
+    const was = R.samples[R.samples.length - 1], dk = was && m.clock != null && was.k != null ? m.clock - was.k : null;
+    if (dk != null && dk >= 0) { if (dk <= STILL) { if (JSON.stringify(f) === JSON.stringify(was.f)) return; } else { const late = (Date.now() - R.start) / 1000 - (R.shift || 0) - was.t - dk; if (late > LATE) R.shift = (R.shift || 0) + late; } }
+    const S = { t: Math.round(((Date.now() - R.start) / 1000 - (R.shift || 0)) * 10) / 10, k: m.clock ?? null, sc: m.sc || 0, f };
     // the weather and your tyre sets only when they change
     const w = JSON.stringify(m.weather || null); if (w !== R.last.w) { S.w = m.weather || null; R.last.w = w; }
     const ts = JSON.stringify(m.tyreSets || null); if (ts !== R.last.ts) { S.ts = m.tyreSets || null; R.last.ts = ts; }
@@ -92,7 +115,7 @@ module.exports = function createReplays(dir) {
   /** The race engineer's radio (what was said, and what you said to him), at its moment in the race being recorded. */
   function radio({ uid, me, eng } = {}) {
     const R = rec; if (!R || R.uid !== uid) return;
-    const t = Math.round(((Date.now() - R.start) / 1000 - (R.shift || 0)) * 10) / 10;
+    const now = (Date.now() - R.start) / 1000 - (R.shift || 0), last = R.samples[R.samples.length - 1]?.t; const t = Math.round((last == null ? now : Math.min(now, last + 1.5)) * 10) / 10; // (said while paused: at the pause)
     (R.radio ||= []).push({ t, me: me ? String(me).slice(0, 300) : null, eng: eng ? String(eng).slice(0, 400) : null });
   }
   return {
@@ -100,7 +123,8 @@ module.exports = function createReplays(dir) {
     flush,
     radio,
     list: () => readIndex().filter(x => fs.existsSync(fileOf(x.key))),
-    load: (key) => new Promise((res) => fs.readFile(fileOf(key), (err, buf) => { if (err) return res(null); zlib.gunzip(buf, (e2, out) => res(e2 ? null : JSON.parse(out.toString('utf8')))); })),
+    load: (key) => new Promise((res) => fs.readFile(fileOf(key), (err, buf) => { if (err) return res(null); zlib.gunzip(buf, (e2, out) => res(e2 ? null : unpause(JSON.parse(out.toString('utf8'))))); })),
     remove: (key) => { try { fs.unlinkSync(fileOf(key)); } catch { /* already gone */ } writeIndex(readIndex().filter(x => x.key !== key)); return true; },
   };
 };
+module.exports._unpause = unpause;
