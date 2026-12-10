@@ -108,6 +108,21 @@ function allMotion(b, L) {
 function allTelemetry(b, L) { const w = stride(b, L, 60, 3); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 18 > b.length) break; out.push({ spd: b.readUInt16LE(o), thr: b.readFloatLE(o + 2), brk: b.readFloatLE(o + 10), str: b.readFloatLE(o + 6), gear: b.readInt8(o + 15), rpm: b.readUInt16LE(o + 16), drs: b.length > o + 18 && b[o + 18] === 1 ? 1 : 0 }); } return out; }
 /** (2026 format) Every car's wings and Overtake: { straight (the wings are flat), ok, ot (2 in use, 1 there to use, 0 not) }; null for a car that isn't to the 2026 rules. */
 function allTelemetry2(b, L) { const w = stride(b, L, 10); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 10 > b.length) break; out.push(b[o + 8] ? { straight: b[o] === 1, ot: b[o + 5] ? 2 : b[o + 4] ? 1 : 0 } : null); } return out; }
+/*
+  What every driver is doing, five times a second, for the 3D replay: { k (session clock, ms, of each moment), v } with a
+  string per thing (speed, gear + 1, revs in hundreds, throttle %, brake %, steering % + 100, wings, Overtake, ERS mode + 1:
+  QUICK's order), a character per value: all of one car's moments, then the next car's. Wings: 0 closed, 1 open, 2 the front
+  only, 3 not known. Overtake: 0 no, 1 there to use, 2 in use, 3 not known. Packed like this a race stays small.
+*/
+const QUICK_MS = 200;
+const QUICK = [(q) => q.spd, (q) => q.gear + 1, (q) => q.rpm / 100, (q) => q.thr * 100, (q) => q.brk * 100, (q) => q.str * 100 + 100, (q) => q.aero, (q) => q.ot, (q) => q.mode + 1];
+const quickChar = (v) => { const c = Math.max(0, Math.min(999, Math.round(v) || 0)) + 35; return String.fromCharCode(c < 92 ? c : c + 1); }; // (from "#" on, leaving out the backslash)
+function packQuick(L, n) { return { k: L.map(x => x.k), v: QUICK.map(f => { let s = ''; for (let i = 0; i < n; i++) for (const x of L) s += x.c[i] ? quickChar(f(x.c[i])) : '#'; return s; }) }; }
+/** Notes that moment (only in a race: nothing else is recorded). A clock that went back is a flashback: what came after it never happened. */
+function logQuick(s) {
+  if (!(s.info?.sessionType >= 15 && s.info.sessionType <= 17)) return; const k = Math.round((s.clock || 0) * 1000), Q = s.quick ||= []; const last = s.quickAt ?? -1e9; if (k < last) Q.length = 0; else if (k - last < QUICK_MS - 10) return; s.quickAt = k;
+  Q.push({ k, c: s.telAll.map((q, i) => { const w = s.tel2?.[i]; return { ...q, aero: w ? aeroOf(s.info, w, s.field?.[i]?.dist || 0) : s.format >= 2026 && !s.tel2 ? 3 : q.drs ? 1 : 0, ot: w ? w.ot : 3, mode: s.tyres?.[i]?.mode ?? -1 }; }) }); if (Q.length > 25) Q.shift();
+}
 /** How far a car's wings are open: 0 not, 1 full straight mode (front and rear), 2 partial (the front only): on a track set to partial, or on a stretch that's partial only. */
 function aeroOf(info, q, dist) {
   if (!q?.straight) return 0; const A = info?.aero; if (!A) return 1; if (A.partial) return 2; const u = info.trackLength ? dist / info.trackLength : null, M = 0.01, on = (L) => u != null && L.some(([a, b]) => a <= b ? u >= a - M && u <= b + M : u >= a - M || u <= b + M); return on(A.part) && !on(A.full) ? 2 : 1;
@@ -350,7 +365,8 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     const dm = (v) => Math.round((v || 0) * 10); msg.mot = s.motAll ? { k: Math.round((s.clock || 0) * 1000), at: s.motAll.slice(0, n).map(m => m && isFinite(m.x) ? [dm(m.x), dm(m.z), dm(m.vx), dm(m.vz)] : 0),
       // what the onboard view shows: speed, gear, revs (hundreds), throttle, brake and steering (%), DRS open, DRS allowed, battery (% of 4 MJ), ERS mode
       x: s.telAll ? s.motAll.slice(0, n).map((m, i) => { const q = s.telAll[i], e = s.tyres?.[i] || {}; const pc = (v) => Math.round((v || 0) * 100); return q ? [q.spd, q.gear, Math.round(q.rpm / 100), pc(q.thr), pc(q.brk), pc(q.str), q.drs ? 1 : 0, e.drsOk ? 1 : 0, isFinite(e.ers) ? Math.round(e.ers / 4e4) : -1, e.mode ?? -1, ...(s.tel2?.[i] ? [aeroOf(s.info, s.tel2[i], s.field?.[i]?.dist || 0), s.tel2[i].ot] : [])] : 0; }) : null, // (the last two in the 2026 format: the wings, and Overtake)
-      flag: s.red ? 2 : (s.tyres || []).slice(0, n).some(x => x.flag === 3) ? 1 : 0 } : null; // (flag: 1 a yellow somewhere, 2 red)
+      flag: s.red ? 2 : (s.tyres || []).slice(0, n).some(x => x.flag === 3) ? 1 : 0, q: s.quick?.length ? packQuick(s.quick, n) : null } : null; // (flag: 1 a yellow somewhere, 2 red; q: everything since the last message, five times a second)
+    s.quick = [];
     msg.sc = s.sc.now; msg.scPeriods = s.sc.periods; msg.weather = s.info.weather; msg.player = s.player; msg.tyreSets = withSetLaps(s); msg.setup = s.setup || null; // (setup: the setup advisor)
     msg.myDmg = s.myDmg || null; // your car's damage, part by part
     msg.recentColl = s.collisions.slice(-8); msg.recentPens = s.penalties.slice(-10); // contact and penalties, for the race engineer
@@ -520,7 +536,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       const sp = s.spin ||= { from: [], last: [] };
       s.motAll.forEach((m, i) => { if (!m.spin) return; if (!(h.time - (sp.last[i] ?? -99) < 2)) sp.from[i] = h.time; sp.last[i] = h.time; });
     }
-    else if (h.type === PACKET.TELEMETRY) { s.tel = playerTelemetry(b, L, h.player) || s.tel; s.telAll = allTelemetry(b, L); }
+    else if (h.type === PACKET.TELEMETRY) { s.tel = playerTelemetry(b, L, h.player) || s.tel; s.telAll = allTelemetry(b, L); logQuick(s); }
     else if (h.type === PACKET.TELEMETRY2) s.tel2 = allTelemetry2(b, L);
     else if (h.type === PACKET.STATUS) { s.stat = playerStatus(b, L, h.player) || s.stat; s.tyres = allTyres(b, L); s.tyres.forEach((x, i) => { if (isFinite(x.dep)) s.depMax[i] = Math.max(s.depMax[i] || 0, x.dep); }); }
     else if (h.type === PACKET.TYRE_SETS) { const x = parseTyreSets(b); if (x && x.car === h.player) s.tyreSets = { sets: x.sets, fitted: x.fitted }; }

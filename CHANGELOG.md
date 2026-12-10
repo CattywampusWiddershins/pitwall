@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.2.0
+
+- **Titles that end level on points.** If two drivers or teams finish the last race on the same points, Live race now gives the title to the one with more wins. Before, it said the fight went on to the next round.
+- More work on the 3D race replay, which is still being tested and isn't switched on yet.
+
 ## 8.1.0
 
 - **More variety in the drivers' pictures.** In the Drivers tab's Poses, you can now tick several poses for Full body and for Profile. Each driver gets one of them at random and keeps it, and "Make the whole grid" deals them out again.
