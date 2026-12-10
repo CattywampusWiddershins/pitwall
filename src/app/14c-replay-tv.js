@@ -1,0 +1,226 @@
+/* Pitwall — the 3D replay's broadcast graphics. Part of the renderer, split into files that load in order (see index.html). */
+'use strict';
+/* ------------------------------------------------------------ the 3D replay as a broadcast */
+/*
+  Over the 3D replay, what a broadcast shows: the timing tower (with the flags over it, and what it shows changed with
+  its arrows), the speeds of two cars fighting, the championship as it stands, the onboard view's display on the halo,
+  and miniboxes: another driver's onboard picture in the tower, around the moments the race was about. Each can be
+  turned off with its button.
+*/
+const R3_TOWER = [['int', 'Interval'], ['gap', 'Gap to leader'], ['last', 'Last lap'], ['best', 'Fastest lap'], ['age', 'Tyre age'], ['stops', 'Pit stops']];
+const TV = { mode: 0, at: 0, rows: new Map(), was: {}, T: 0, mini: null, moves: null, hud: null, champAt: null };
+const r3TvOn = () => ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true };
+const r3TvHtml = () => `<div class="r3-grp r3-tvb">${[['tower', 'Tower', 'The timing tower'], ['speed', 'Speeds', 'The speeds of the driver in view and the one closest to them'], ['champ', 'Standings', 'The championship as it stands'], ['mini', 'Miniboxes', 'Other drivers’ big moments, onboard, in the tower']].map(([k, l, t]) => `<button class="r3-b" data-r3="tv" data-v="${k}" title="${t}">${l}</button>`).join('')}</div>
+  <div class="tv"><div class="tv-head"></div><div class="tv-mode"><button data-tv="-1" title="Before">‹</button><span></span><button data-tv="1" title="Next">›</button></div><div class="tv-rows"></div></div>
+  <div class="tv-low"><div class="tv-champ"></div><div class="tv-speed"></div></div>`;
+/** Another race: the tower starts again. */
+function r3TvReset() { TV.rows.forEach(e => e.remove()); TV.rows.clear(); TV.was = {}; TV.mini = null; TV.moves = null; TV.champAt = null; TV.motion = null; TV.at = 0; TV.best = {}; }
+const r3Up = (id) => lastName(dName(RP.s, id)).toUpperCase();
+
+/* ---- the tower ---- */
+/** Everything over the picture, brought up to date (ten times a second at most; now: straight away). */
+function r3Tv(now = false) {
+  const el = R3.el, S = R3.src; if (!el || !S) return; const t = performance.now(); if (!now && t - TV.at < 100) return; TV.at = t; const on = r3TvOn(), race = !S.laps && !!RP, q = (x) => el.querySelector(x);
+  el.querySelectorAll('[data-r3="tv"]').forEach(b => { b.classList.toggle('on', !!on[b.dataset.v]); b.hidden = !race && b.dataset.v !== 'speed'; });
+  const tw = q('.tv'); tw.style.display = race && on.tower && R3.world ? '' : 'none'; el.classList.toggle('has-tv', tw.style.display === '');
+  if (!tw.dataset.up) { tw.dataset.up = 1; tw.addEventListener('click', (e) => { const b = e.target.closest('[data-tv]'); if (b) { TV.mode = (TV.mode + +b.dataset.tv + R3_TOWER.length) % R3_TOWER.length; r3Tv(true); return; } const r = e.target.closest('.tv-row'); if (r) r3Focus(+r.dataset.i); }); tw.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = e.target.closest('.tv-row'); if (r) r3Hide(+r.dataset.i); }); }
+  if (race && on.tower) try { r3Tower(S, tw); } catch (e) { console.warn('tower', e); }
+  r3Speeds(S, q('.tv-speed'), on.speed && !!R3.world); r3Champ(q('.tv-champ'), race && on.champ && !!R3.world);
+}
+/** The flag out now: ['sc' | 'vsc' | 'red' | 'yellow', its words]. A yellow is the game's own where it was recorded, else the twenty seconds after a car stops. */
+function r3Flag(smp) {
+  if (smp.y === 2) return ['red', 'Red flag']; if (smp.sc === 1) return ['sc', 'Safety car']; if (smp.sc === 2) return ['vsc', 'Virtual safety car'];
+  return smp.y === 1 || smp.y == null && !smp.x && !RP.data.meta.lapByLap && replayMoments().some(e => e.kind === 'dnf' && RP.T >= e.t && RP.T < e.t + 20) ? ['yellow', 'Yellow flag'] : null;
+}
+/** A car's best lap so far: the quickest valid one it has finished. */
+function r3Best(x) { const n = x.nLaps, k = `${x.i}:${n}`; TV.best ||= {}; if (TV.best[k] !== undefined) return TV.best[k]; const L = (RP.data.laps[x.i] || []).slice(0, n).filter(l => l?.[0] > 0 && (l[1] & 1)).map(l => l[0]); return (TV.best[k] = L.length ? Math.min(...L) : null); }
+function r3Tower(S, tw) {
+  const D1 = RP.data, smp = D1.samples[replayIdx(RP.T)], c = career(), s = RP.s, field = (RP.L.field || []).filter(x => x.pos > 0); if (!field.length) return;
+  const out = (x) => x.st !== 2 && x.st !== 3; const order = field.slice().sort((a, b) => out(a) - out(b) || a.pos - b.pos); const G = raceGaps(field), mode = R3_TOWER[TV.mode][0], n = D1.meta.totalLaps || 0, lead = order[0];
+  const flag = r3Flag(smp), lap = Math.max(1, Math.min(n || 99, lead?.lap || 1)); const end = lead?.st === 3;
+  const head = `${gfxLogoUrl() ? '<span class="lb-mark" role="img" aria-label="F1"></span>' : '<span class="lb-f1">F1</span>'}<small>FIA Formula 1 World Championship</small><div class="tv-lap">${end ? '<b>FINISH</b>' : `LAP <b>${lap}</b> / ${n || '?'}`}</div>${!flag ? '' : flag[0] === 'yellow' ? '<div class="tv-flag yellow">YELLOW FLAG</div><div class="tv-hazard">TRACK HAZARD</div>' : `<div class="tv-flag ${flag[0]}"><span class="lb-fia">FIA</span>${flag[1].toUpperCase()}</div>`}`;
+  const hd = tw.querySelector('.tv-head'); if (hd.dataset.h !== head) { hd.dataset.h = head; hd.innerHTML = head; } const lb = tw.querySelector('.tv-mode span'); if (lb.textContent !== R3_TOWER[TV.mode][1]) lb.textContent = R3_TOWER[TV.mode][1];
+  // places just won or lost (only as it plays: after a jump, nobody has "just" done anything)
+  const jump = Math.abs(RP.T - TV.T) > Math.max(4, RP.speed); TV.T = RP.T; for (const x of field) { const w = TV.was[x.i]; if (!w || jump) TV.was[x.i] = { pos: x.pos, t: -99, d: 0 }; else if (w.pos !== x.pos) TV.was[x.i] = { pos: x.pos, t: RP.T, d: w.pos - x.pos }; }
+  const bests = field.map(x => [x.i, r3Best(x)]).filter(x => x[1]); const fl = bests.length ? bests.reduce((a, b) => b[1] < a[1] ? b : a)[0] : null; const shown = RP.flt && RP.flt.mode !== 'all' ? replayShown(field) : null; const focus = R3.f?.i ?? R3.focus;
+  const note = new Set(r3Moves().filter(e => e.note && RP.T >= e.t && RP.T < e.t + 12).flatMap(e => e.note)); const M = r3MiniNow();
+  const value = (x, k) => {
+    if (out(x)) return 'Out'; if (x.pit) return 'IN PIT'; const g = G[x.i], p = G[order[k - 1]?.i]; const sec = (ms) => `+${(ms / 1000).toFixed(1)}`;
+    if (mode === 'gap') return !k ? 'Leader' : g?.down ? `+${g.down} LAP${g.down > 1 ? 'S' : ''}` : sec(g?.g || 0);
+    if (mode === 'int') { if (!k) return 'Interval'; const d = (g?.down || 0) - (p?.down || 0); return d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : sec(x.gapF || Math.max(0, (g?.g || 0) - (p?.g || 0))); }
+    if (mode === 'last') return x.last ? fmtLap(x.last) : '–'; if (mode === 'best') { const b = r3Best(x); return b ? fmtLap(b) : '–'; }
+    return mode === 'age' ? x.age == null ? '–' : `${x.age} ${x.age === 1 ? 'lap' : 'laps'}` : String(x.stops || 0);
+  };
+  tw.style.width = `${Math.round(Math.max(R3.el.clientWidth < 1000 ? 178 : 208, Math.min(270, R3.el.clientHeight * 0.29)))}px`; const box = tw.querySelector('.tv-rows'), room = R3.el.clientHeight - 64 - 60 - hd.offsetHeight - 26, w = tw.clientWidth, camH = M ? Math.round(Math.max(84, Math.min(w * 1.22 * 0.47, room - 15 * order.length))) : 0; const rh = Math.max(13, Math.min(29, Math.floor((room - camH) / order.length))); tw.style.setProperty('--rh', rh + 'px'); tw.style.setProperty('--cam', camH + 'px');
+  let y = 0; const had = new Set();
+  order.forEach((x, k) => {
+    const id = RP.idOf(x.i), car = S.cars.find(q => q.i === x.i), o = out(x), w1 = TV.was[x.i], mv = w1 && !o && RP.T - w1.t < 5 ? w1.d : 0, cp = COMPOUNDS[x.c], mini = M?.i === x.i; had.add(x.i);
+    let row = TV.rows.get(x.i); if (!row) { row = document.createElement('div'); row.className = 'tv-row'; row.dataset.i = x.i; row.title = 'Click: go to this car. Right click: hide it or show it'; box.appendChild(row); TV.rows.set(x.i, row); }
+    const html = `<div class="tv-line"><span class="tv-p ${!k && !o ? 'lead' : ''} ${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${o ? '' : mv > 0 ? '▲' : mv < 0 ? '▼' : k + 1}</span><span class="tv-logo">${car?.tm ? teamLogo(c, car.tm, Math.min(18, rh - 3)) : ''}</span><b class="tv-n">${esc(mini && id ? r3Up(id) : car?.abbr || '?')}</b><span class="tv-v ${x.pit && !o ? 'pit' : ''}">${value(x, k)}</span><span class="tv-t" style="color:${o || !cp ? 'transparent' : R3_TYRE[x.c] || cp[2]}">${cp?.[0] || '–'}</span></div>${mini ? '<div class="tv-cam"></div>' : ''}${x.i === fl && !o ? '<i class="tv-fl" title="The fastest lap"><svg viewBox="0 0 16 16"><circle cx="8" cy="9.2" r="4.9"/><path d="M8 9.2V6.4M6.6 1.8h2.8M8 1.8v2.3"/></svg></i>' : note.has(x.i) ? '<i class="tv-no" title="Contact, or a penalty">!</i>' : ''}`;
+    if (row._h !== html) { row._h = html; row.innerHTML = html; } row.className = `tv-row${o ? ' out' : ''}${x.i === focus ? ' on' : ''}${mini ? ' mini' : ''}${shown && !shown.has(x.i) ? ' off' : ''}`; row.style.setProperty('--c', car?.col || '#888'); row.style.setProperty('--ink', contrastInk(car?.col || '#888888')); const to = `translateY(${y}px)`; if (row.style.transform !== to) { row.style.transform = to; TV.sliding = performance.now() + 500; R3.dirty = true; } // (a minibox's picture goes along with its row)
+     y += rh + (mini ? camH : 0);
+  });
+  for (const [i, e] of TV.rows) if (!had.has(i)) { e.remove(); TV.rows.delete(i); } box.style.height = y + 'px';
+}
+
+/* ---- what a driver is doing ---- */
+/** A car's controls at a moment as they were recorded: { spd (km/h), gear, rpm, thr, brk (%), steer (-1 left to 1 right), drs, allowed, ers (%), mode, flow (the battery: % a second, + filling) } or null. */
+function r3Drive(smp, i, T) {
+  const k = replayIdx(T), A = smp[k], B = smp[k + 1] || A, a = A.x?.[i], b = B.x?.[i] || a; if (!a) return null; const u = B === A ? 0 : Math.max(0, Math.min(1, (T - A.t) / (B.t - A.t))), m = (j) => a[j] + (b[j] - a[j]) * u;
+  return { spd: m(0), gear: a[1], rpm: m(2) * 100, thr: m(3), brk: m(4), steer: m(5) / 100, drs: !!a[6], allowed: !!a[7], ers: a[8] < 0 ? null : m(8), mode: a[9], flow: a[8] < 0 ? null : b[8] - a[8] };
+}
+/** The same from how the car moves, where it wasn't recorded: the speed from its places, the pedals from how it speeds up and slows down, the gear and revs from the speed. */
+function r3Doing(i) {
+  const S = R3.src, W = R3.world, t = S.time(); const own = S.drive?.(i, t); if (own && own.gear != null) return own;
+  let M = TV.motion; if (!M || M.t !== t || M.key !== S.key) { const at = (x) => S.poses(W, Math.max(0, Math.min(S.dur, x))); M = TV.motion = { t, key: S.key, a: at(t - 0.5), b: at(t), c: at(t + 0.5) }; }
+  const [p, q, r] = [M.a, M.b, M.c].map(x => x.get(i)); if (!q) return null; const v1 = p ? Math.hypot(q.x - p.x, q.z - p.z) / 0.5 : null, v2 = r ? Math.hypot(r.x - q.x, r.z - q.z) / 0.5 : null; const v = Math.min(100, v1 == null ? v2 || 0 : v2 == null ? v1 : (v1 + v2) / 2), acc = v1 != null && v2 != null ? (v2 - v1) / 0.5 : 0;
+  const drag = 10.4 * (v / 92) ** 2, push = Math.min(13, 940 / Math.max(20, v)); const spd = own?.spd ?? v * 3.6; const UP = [0, 82, 118, 152, 188, 224, 260, 296, 360]; let g = 1; while (g < 8 && spd > UP[g]) g++;
+  return { spd, thr: own?.thr ?? Math.max(0, Math.min(100, (acc + drag) / push * 100)), brk: own?.brk ?? Math.max(0, Math.min(100, (-acc - drag - 2) / 34 * 100)), gear: spd < 3 ? 0 : g, rpm: spd < 3 ? 4500 : 9000 + 2800 * Math.min(1, (spd - UP[g - 1]) / (UP[g] - UP[g - 1])), ers: null, flow: null, guess: true };
+}
+
+/**
+ * Whether a car has Overtake (or DRS) this lap: decided once, where it last passed the detection point, by whether it was
+ * within a second of the car ahead there, and kept until it comes round again. The game's own answer where it was recorded.
+ */
+const R3_DETECT = 0.95; // how far round the lap that is: before the last corner
+function r3Detected(i) {
+  const smp = RP.data.samples, k = replayIdx(RP.T), C = TV.seen ||= {}; if (C[i]?.k === k && C[i].smp === smp) return C[i].on; const at = (j) => smp[j].f.find(x => x[0] === i); const own = smp[k].x?.[i]; let on = !!own?.[7];
+  if (!on) { const len = TV.len?.smp === smp ? TV.len.v : (TV.len = { smp, v: Math.max(1000, ...smp.map(S => Math.max(0, ...S.f.map(x => x[3] || 0)))) }).v, D1 = len * R3_DETECT; for (let j = k; j > 0 && j > k - 240; j--) { const b = at(j), a = at(j - 1); if (!a || !b) break; if (a[3] < D1 && (b[3] >= D1 || b[2] > a[2])) { on = b[5] > 0 && b[5] < 1000 && b[1] > 1 && !b[6] && !smp[j].sc; break; } } }
+  C[i] = { k, smp, on }; return on;
+}
+
+/* ---- two cars' speeds ---- */
+/** Who to compare the driver in view with: the car ahead when both neighbours are within a second, else the closer one. */
+function r3Rival(S, i) {
+  if (S.laps) return i === 0 ? 1 : 0; const run = (RP.L.field || []).filter(x => x.pos > 0 && x.st === 2).sort((a, b) => a.pos - b.pos), k = run.findIndex(x => x.i === i); if (k < 0) return null; const G = raceGaps(RP.L.field), g = (x) => G[x.i]?.g ?? 0; const a = run[k - 1], b = run[k + 1]; if (!a || !b) return (a || b)?.i ?? null;
+  const da = g(run[k]) - g(a), db = g(b) - g(run[k]); return da < 1000 && db < 1000 || da <= db ? a.i : b.i;
+}
+function r3Speeds(S, el, on) {
+  const me = on ? R3.f?.i ?? null : null, o = me == null ? null : r3Rival(S, me); if (o == null) { if (el.innerHTML) el.innerHTML = ''; el._k = ''; return; }
+  const pos = (i) => S.laps ? i + 1 : (RP.L.field || []).find(x => x.i === i)?.pos || 0; const L = [me, o].sort((a, b) => pos(a) - pos(b)); const key = L.map(i => `${i}:${pos(i)}`).join('|');
+  if (el._k !== key) {
+    el._k = key; const c = career(); const side = (i, r) => { const q = S.cars.find(x => x.i === i), [f, l] = q.id ? [dName(S.laps ? R3.want.s : RP.s, q.id).split(' ').slice(0, -1).join(' '), lastName(dName(S.laps ? R3.want.s : RP.s, q.id))] : ['', q.name]; return `<div class="ts-side ${r ? 'r' : ''}" style="--c:${r3Bright(q.col)}"><b class="ts-p">${pos(i) || ''}</b><span class="ts-n"><small>${esc(f)}</small><b>${esc(l.toUpperCase())}</b><small>${esc((q.tm?.name || '').toUpperCase())}</small></span><span class="ts-logo">${q.tm ? teamLogo(c, q.tm, 30) : ''}</span><span class="ts-v" data-v="${i}"><b></b><small></small></span></div>`; };
+    el.innerHTML = side(L[0], false) + side(L[1], true);
+  }
+  for (const i of L) { const v = r3Doing(i)?.spd, e = el.querySelector(`[data-v="${i}"]`); if (!e) continue; e.firstChild.textContent = v == null ? '–' : Math.round(v) + ' KM/H'; e.lastChild.textContent = v == null ? '' : Math.round(v * 0.62137) + ' MPH'; }
+}
+/** A team's colour, light enough to read on black. */
+const r3Bright = (c) => { const q = new THREE.Color(c), h = { h: 0, s: 0, l: 0 }; q.getHSL(h); return h.l < 0.5 ? '#' + q.setHSL(h.h, h.s, 0.55).getHexString() : c; };
+
+/* ---- the championship as it stands ---- */
+/** Four drivers around the one in view, with the points they're gaining now (the live race's own standings). */
+function r3Champ(el, on) {
+  const f = on ? R3.f : null, id = f && RP.idOf(f.i); if (!id) { if (el.innerHTML) el.innerHTML = ''; TV.champAt = null; return; } const key = `${replayIdx(RP.T)}:${id}`; if (TV.champAt === key || TV.champAt && RP.playing && RP.speed > 2 && performance.now() - (TV.champMs || 0) < 500) return; TV.champAt = key; TV.champMs = performance.now();
+  const c = career(), s = RP.s; let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf); } catch { /* no standings for this one */ } if (!S?.rows.length) { el.innerHTML = ''; return; }
+  const was = Object.fromEntries(S.before.map(x => [x.id, x.pos])), at = S.rows.findIndex(x => x.id === id), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)); const t = teamOf(s, id), last = S.after === 0, me = S.rows[at], name = r3Up(id); const done = (RP.L.field || []).some(x => x.pos === 1 && x.st === 3), will = done ? 'IS' : last ? 'WILL FINISH' : 'IS';
+  const say = !me ? '' : S.decidedNow && at === 0 ? `${name} ${done ? 'IS' : 'WILL BE'} WORLD CHAMPION` : `${name} ${will} ${ordinal(me.pos)} IN THE CHAMPIONSHIP`;
+  const row = (x) => { const tm = teamOf(s, x.id), mv = was[x.id] ? was[x.id] - x.pos : 0; return `<div class="tc-row ${x.id === id ? 'me' : ''}"><span class="tc-p">${x.pos}</span><span class="tc-l">${tm ? teamLogo(c, tm, 18) : ''}</span><b>${esc(r3Up(x.id))}</b><i class="${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${mv > 0 ? '▲' : mv < 0 ? '▼' : ''}</i><span class="tc-d">${x.now ? '+' + x.now : ''}</span><span class="tc-t">${fmtPts(x.pts)}</span></div>`; };
+  const html = `<div class="tc-tbl"><div class="tc-h">LIVE DRIVERS’ CHAMPIONSHIP <span>| POINTS</span></div>${S.rows.slice(from, from + 4).map(row).join('')}</div><div class="tc-face" style="--c:${r3Bright(t?.color || '#888888')}"><span>${esc(String(s.drivers[id]?.number ?? ''))}</span>${faceImg(c, s, id)}</div><div class="tc-say"><small>${done ? 'CHAMPIONSHIP' : 'AS IT STANDS'}</small><b>${esc(say)}</b></div>`;
+  if (el._h !== html || !el.innerHTML) { el._h = html; el.innerHTML = html; }
+}
+
+/* ---- miniboxes ---- */
+const R3_MINI = { before: 15, after: 10, rest: 30 }; // seconds: shown before and after the moment, and nothing for a while after that
+/**
+ * Every moment a minibox could show: { t, i (whose onboard), ids (everyone in it), pos, big, why, note (who gets the "!" in
+ * the tower) }. big: rivals (the rivalry system's title rivals and archrivals) passing, fighting or touching, a pass that
+ * changes who'd be champion, contact with damage, or a penalty; those come before any place.
+ */
+function r3Moves() {
+  if (TV.moves) return TV.moves; const D1 = RP.data, out = []; if (D1.meta.lapByLap) return (TV.moves = out); const c = career(), s = RP.s, smp = D1.samples, ri = activeRounds(s).findIndex(x => x.id === RP.r.id);
+  const iOf = {}; for (const x of smp[0]?.f || []) { const d = RP.idOf(x[0]); if (d) iOf[d] = x[0]; } const posAt = (i, t) => smp[replayIdx(Math.max(0, t))].f.find(x => x[0] === i)?.[1] || 99;
+  let pairs = new Set(); try { const R = rivalsAt(c, s, ri - 1); pairs = new Set(R.active.filter(p => p.kind === 'driver').map(p => pairKey(p.a, p.b))); for (const [d, a] of Object.entries(R.arch.driver || {})) pairs.add(pairKey(d, a.rival)); } catch { /* no rivals */ }
+  const foes = (a, b) => { const p = RP.idOf(a), q = RP.idOf(b); return !!p && !!q && pairs.has(pairKey(p, q)); };
+  // who'd be champion (or, with the title still open after this race, who'd lead it) with the order at a moment
+  let pic = null; try {
+    const B = liveStandings(c, s, RP.r, { key: RP.k === 'SPR' ? 'SPR' : 'R', field: [] }, RP.idOf); const P = RP.k === 'SPR' ? D.SPRINT_POINTS : D.RACE_POINTS, base = Object.fromEntries(B.rows.map(x => [x.id, x.pts]));
+    if (B.canDecide) pic = (k) => { const pts = { ...base }; for (const x of smp[k].f) { const d = RP.idOf(x[0]); if (d && (x[7] === 2 || x[7] === 3)) pts[d] = (pts[d] || 0) + (P[x[1] - 1] || 0); } const r = Object.entries(pts).sort((a, b) => b[1] - a[1]); return r[0][0] + (r[0][1] - r[1][1] > B.after ? '!' : ''); };
+  } catch { /* no standings for this one */ }
+  for (const e of replayMoments()) {
+    if (e.kind === 'pass') { const k = replayIdx(e.t), pos = posAt(e.ids[0], e.t), foe = foes(...e.ids), title = !!pic && pos <= 10 && pic(k) !== pic(Math.max(0, k - 1)); out.push({ t: e.t, i: e.ids[0], ids: e.ids, pos, big: foe || title, why: foe ? 'rivals' : title ? 'title' : 'pass' }); }
+    if (e.kind === 'dnf') out.push({ t: e.t, i: e.ids[0], ids: e.ids, pos: posAt(e.ids[0], e.t - 3), big: false, why: 'out', last: true });
+  }
+  // rivals within a second of each other for ten seconds or more: the fight, at its closest (again after three minutes)
+  for (const p of pairs) {
+    const [a, b] = p.split('|').map(x => iOf[x]); if (a == null || b == null) continue; let run = [], had = -999; const close = () => { if (run.length >= 2 && run[run.length - 1].t - run[0].t >= 10) { const m = run.reduce((x, y) => y.g < x.g ? y : x); if (m.t - had > 180) { had = m.t; out.push({ t: m.t, i: m.i, ids: [a, b], pos: m.pos, big: true, why: 'fight' }); } } run = []; };
+    for (const S of smp) { const x = S.f.find(y => y[0] === a), z = S.f.find(y => y[0] === b); const h = x && z && x[1] && z[1] && x[7] === 2 && z[7] === 2 && !x[6] && !z[6] && !S.sc && x[2] > 1 && Math.abs(x[1] - z[1]) === 1 ? (x[1] > z[1] ? x : z) : null; if (h && h[5] > 0 && h[5] < 1000) run.push({ t: S.t, g: h[5], i: h[0], pos: h[1] - 1 }); else close(); } close();
+  }
+  // contact and penalties, from the race's own record: at the session's clock, or where the two were closest on that lap
+  const game = s.weekends[RP.r.id]?.sessions?.[RP.k]?.game || {}; const when = (k) => smp.find(S => S.k != null && S.k >= k)?.t ?? null;
+  const near = (a, b, lap) => { let best = null, bd = 1e9; for (const S of smp) { const x = S.f.find(y => y[0] === a), z = S.f.find(y => y[0] === b); if (!x || !z || x[2] !== lap || z[2] !== lap) continue; const d = Math.abs(x[3] - z[3]); if (d < bd) { bd = d; best = S.t; } } return best; };
+  for (const q of game.incidents || []) { const a = iOf[q.a], b = iOf[q.b]; if (a == null || b == null) continue; const t = (q.t != null ? when(q.t) : null) ?? near(a, b, q.lap); if (t == null) continue; const hurt = !!q.out || !!q.major && !!q.dmg?.length || !!q.pen && q.pen !== 'a warning', foe = foes(a, b); out.push({ t, i: posAt(a, t - 1) > posAt(b, t - 1) ? a : b, ids: [a, b], pos: Math.min(posAt(a, t - 1), posAt(b, t - 1)), big: foe || hurt, skip: !foe && !hurt, why: foe ? 'rivals touch' : 'contact', note: [a, b] }); }
+  for (const q of game.penalties || []) { const i = iOf[q.d]; if (i == null || !PENALTY_NAMES[q.type] || q.t == null) continue; const t = when(q.t); if (t != null) out.push({ t, i, ids: [i], pos: posAt(i, t), big: true, why: 'penalty', note: [i] }); }
+  return (TV.moves = out.sort((a, b) => a.t - b.t));
+}
+/**
+ * The miniboxes this race gets while following car `me`. The best moments come first (the big ones, then the highest
+ * place, then the earliest), and each keeps 55 seconds to itself: its own 25 and the 30 after it. Whatever the driver
+ * being followed is in needs no box: it's on screen already.
+ */
+function r3MiniPlan(me) {
+  const M = r3Moves(); if (TV.plan?.M === M && TV.plan.me === me) return TV.plan.list; const all = R3_MINI.before + R3_MINI.after + R3_MINI.rest, list = [];
+  for (const e of M.filter(x => !x.skip && !x.ids.includes(me)).sort((a, b) => b.big - a.big || a.pos - b.pos || a.t - b.t)) if (list.every(x => Math.abs(x.t - e.t) >= all)) list.push(e);
+  TV.plan = { M, me, list: list.sort((a, b) => a.t - b.t) }; return TV.plan.list;
+}
+/** The minibox on now, or null (faster than five times the speed they'd only flash by). */
+function r3MiniNow() { const o = r3TvOn(); if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
+/** The minibox's picture: that car's onboard, drawn in the hole its row leaves. A car that has stopped keeps its last view. */
+function r3Mini(W, S, t) {
+  const e = S.laps ? null : r3MiniNow(), box = e && R3.el.querySelector('.tv-cam'); if (!box) { TV.mini = null; return; } const a = R3.el.getBoundingClientRect(), b = box.getBoundingClientRect(), R = R3.R; if (b.width < 20 || b.height < 20) return;
+  const c = R3.drawn.find(x => x.i === e.i); if (!c) return; const cam = R3.miniCam ||= new THREE.PerspectiveCamera(50, 2, 0.12, 2500); if (TV.mini?.e !== e) TV.mini = { e, seen: false };
+  if (c.p) { r3Onboard(cam, c, 0, 0.1); TV.mini.seen = true; } else if (!TV.mini.seen) { const p = r3Last(S, W, e.i, t); if (!p) return; const y = r3Ground(W, p, 0, 0) + 1; cam.up.set(0, 1, 0); cam.position.set(p.x, y, p.z); cam.lookAt(p.x + p.dx * 10, y - 1, p.z + p.dz * 10); TV.mini.seen = true; }
+  cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const x = b.left - a.left, y = a.bottom - b.bottom, vis = c.g.visible; if (c.p) c.g.visible = true;
+  const fog = [W.S.fog.near, W.S.fog.far]; W.S.fog.near = 350; W.S.fog.far = 1300; const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const was = W.groups.map(g => g.x.visible); for (const g of W.groups) g.x.visible = fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < 700;
+  const sun = [W.sun.position.clone(), W.sun.target.position.clone()]; W.sun.target.position.copy(cam.position); W.sun.position.copy(cam.position).add(new THREE.Vector3(45, 110, 30)); W.sun.target.updateMatrixWorld(); const hud = TV.hud?.mesh, hv = hud?.visible; if (hud) hud.visible = false;
+  R.setScissorTest(true); R.setScissor(x, y, b.width, b.height); R.setViewport(x, y, b.width, b.height); R.render(W.S, cam); R.setScissorTest(false); R.setViewport(0, 0, R3.el.clientWidth, R3.el.clientHeight);
+  W.groups.forEach((g, k) => { g.x.visible = was[k]; }); c.g.visible = vis; [W.S.fog.near, W.S.fog.far] = fog; W.sun.position.copy(sun[0]); W.sun.target.position.copy(sun[1]); W.sun.target.updateMatrixWorld(); if (hud) hud.visible = hv;
+}
+/** Where a car was last seen before t. */
+function r3Last(S, W, i, t) { for (let k = 0; k < 30; k++) { const p = S.poses(W, Math.max(0, t - k * 0.5)).get(i); if (p) return p; } return null; }
+/** A camera where the one by the driver's head is: on the car's shoulder, a little to the left of the middle (the car's left is +x). */
+function r3Onboard(cam, c, yaw, pitch) { const q = c.g.quaternion, e = new THREE.Vector3(0.13, 1.1, -0.14).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(Math.sin(yaw - 0.09), -pitch, Math.cos(yaw - 0.09)).applyQuaternion(q))); }
+
+/* ---- the display on the halo ---- */
+const R3_HUD = { w: 2048, h: 440 };
+/** The onboard view's display, bent round the front of the halo of the car in view. */
+function r3Hud(S, f, onb, t) {
+  let H = TV.hud; if (!onb || !f) { if (H) H.mesh.visible = false; return; }
+  if (!H) {
+    const cv = document.createElement('canvas'); cv.width = R3_HUD.w; cv.height = R3_HUD.h; const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    const N = 48, P = [], U = [], I = []; for (let k = 0; k <= N; k++) { const a = (k / N - 0.5) * 2.5, r = 0.355; for (const v of [0, 1]) { P.push(-(r + v * 0.03) * Math.sin(a), 0.815 + v * 0.15 - 0.035 * a * a, 0.25 + (r + v * 0.03) * Math.cos(a)); U.push(k / N, v); } if (k < N) I.push(k * 2, k * 2 + 2, k * 2 + 1, k * 2 + 1, k * 2 + 2, k * 2 + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+    H = TV.hud = { cv, tex, g2: cv.getContext('2d'), mesh: new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide })) }; H.mesh.renderOrder = 50;
+  }
+  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
+}
+function r3HudDraw(g, S, f) {
+  const { w, h } = R3_HUD, d = r3Doing(f.i); g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); if (!d) return; const c = f.c, new26 = c.year >= 2026; const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', cx = w / 2, cy = h / 2;
+  const txt = (s, x, y, size, col = '#fff', al = 'center', wt = 700) => { g.font = `${wt} ${size}px ${FONT}`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); }; const round = (x, y, a, b, r) => { g.beginPath(); g.roundRect(x, y, a, b, r); }; const arc = (r, a, b, wd, col) => { g.beginPath(); g.arc(cx, cy, r, a, b, b < a); g.lineWidth = wd; g.strokeStyle = col; g.stroke(); };
+  const field = S.laps ? [] : RP.L.field || [], me = field.find(x => x.i === f.i), ahead = me && field.find(x => x.pos === me.pos - 1 && x.st === 2); const sc = S.laps ? 0 : RP.data.samples[replayIdx(RP.T)].sc;
+  const close = !!ahead && me.gapF > 0 && me.gapF < 1000, allowed = !!me && !sc && !me.pit && me.st === 2 && r3Detected(f.i); const open = d.drs || (d.guess || new26) && d.thr > 92 && d.spd > 215 && Math.abs(f.ang || 0) < 0.03 && (new26 || allowed); const boost = d.mode === 3;
+  // the band it's all on, along the halo
+  round(20, cy - 172, w - 40, 344, 60); g.fillStyle = 'rgba(8,9,12,.8)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.16)'; g.stroke();
+  // the dial
+  g.beginPath(); g.arc(cx, cy, 208, 0, 7); g.fillStyle = 'rgb(10,11,14)'; g.fill(); g.shadowColor = '#000'; g.shadowBlur = 12; // (the words outside the dial stay readable over kerbs and white lines)
+  arc(200, 0, Math.PI * 2, 3, 'rgba(255,255,255,.35)');
+  const a0 = Math.PI * 0.78, span = Math.PI * 0.44; // (the pedals up both sides: the left ones fill upwards clockwise, the right ones the other way)
+  const bar = (r, left, v, col) => { const b = left ? a0 : Math.PI * 0.22, e = left ? a0 + span : Math.PI * 0.22 - span; arc(r, b, e, 13, 'rgba(255,255,255,.14)'); if (v > 0.5) arc(r, b, b + (e - b) * Math.min(1, v / 100), 13, col); };
+  bar(184, true, d.brk, '#FF2B2B'); bar(184, false, d.thr, '#22E06B'); if (d.flow != null) { bar(164, true, Math.max(0, d.flow) * 12, '#37C8FF'); bar(164, false, Math.max(0, -d.flow) * 12, '#FFD21F'); }
+  txt('KM/H', cx, cy - 128, 26, '#d5d9e2'); txt(String(Math.round(d.spd)), cx, cy - 66, 112, '#fff', 'center', 800); txt(`${Math.round(d.spd * 0.62137)} MPH`, cx, cy + 128, 28, '#d5d9e2');
+  // Boost is the driver's to use at any time there's charge (lit while it's on); Overtake has to be earned at the detection point
+  const pill = (s, y, lit, can, col) => { round(cx - 118, y, 236, 46, 10); g.fillStyle = lit ? col : 'rgba(255,255,255,.08)'; g.fill(); g.lineWidth = 3; g.strokeStyle = lit ? col : can ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.2)'; g.stroke(); txt(s, cx, y + 25, 31, lit ? '#06130b' : can ? '#fff' : 'rgba(255,255,255,.45)', 'center', 800); };
+  pill('BOOST', cy + 2, boost, d.ers == null || d.ers > 1, '#FFD21F'); pill(new26 ? 'OVERTAKE' : 'DRS', cy + 56, allowed, false, '#1FE06A');
+  // the battery under the pedals' names
+  const bx = cx - 400, lab = (s, x, y, al) => txt(s, x, y, 27, '#eef0f5', al, 700); lab('BRAKE', cx - 222, cy + 96, 'right'); lab('THROTTLE', cx + 222, cy + 96, 'left'); if (d.flow != null) { lab('RECHARGE', cx - 226, cy + 30, 'right'); lab('DEPLOY', cx + 226, cy + 30, 'left'); }
+  const has = d.ers != null; lab('BATTERY', bx + 68, cy - 118, 'center'); g.lineWidth = 5; g.strokeStyle = has ? '#fff' : 'rgba(255,255,255,.5)'; round(bx, cy - 96, 136, 66, 10); g.stroke(); g.fillStyle = g.strokeStyle; g.fillRect(bx + 139, cy - 76, 9, 26); if (has) { g.fillStyle = d.ers > 25 ? '#16A94F' : '#D9480F'; g.fillRect(bx + 8, cy - 88, 120 * Math.min(1, d.ers / 100), 50); } txt(has ? `${Math.round(d.ers)}%` : '–', bx + 68, cy - 61, 38, '#fff', 'center', 800); // (–: this recording didn't keep it)
+  // the aero: two flaps, flat on the straights and up in the corners; or the DRS
+  const ax = cx + 262; round(ax, cy - 122, 168, 104, 12); g.lineWidth = 4; g.strokeStyle = open ? '#1FE06A' : 'rgba(255,255,255,.4)'; g.stroke();
+  if (new26) { txt('ACTIVE AERO', ax + 84, cy - 100, 22, '#d5d9e2'); g.strokeStyle = open ? '#1FE06A' : '#fff'; g.lineWidth = 11; g.lineCap = 'round'; for (const k of [0, 1]) { const x = ax + 30 + k * 62, y = cy - 52; g.beginPath(); g.moveTo(x, y + (open ? 0 : 14)); g.lineTo(x + 44, y - (open ? 0 : 14)); g.stroke(); } g.lineCap = 'butt'; } else { txt('DRS', ax + 84, cy - 68, 60, open ? '#1FE06A' : allowed ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800); }
+  // the gears along an arc, and the revs under them
+  const gx = (k) => ax + 225 + k * 57, gy = (k) => cy - 92 + k * k * 1.3; for (let k = 0; k <= 8; k++) { const on = d.gear === k || d.gear < 0 && k === 0; txt(d.gear < 0 && !k ? 'R' : k ? String(k) : 'N', gx(k), gy(k), on ? 74 : 38, on ? '#fff' : 'rgba(255,255,255,.72)', 'center', 800); }
+  txt('GEAR', gx(0), cy - 148, 24, '#b9bfca'); const ry = (k) => gy(k) + 74, full = Math.max(0, Math.min(8, d.rpm / 12500 * 8)); g.lineWidth = 12; const line = (to, col) => { g.beginPath(); g.moveTo(gx(0), ry(0)); for (let k = 0.25; k <= to; k += 0.25) g.lineTo(gx(k), ry(k)); g.strokeStyle = col; g.stroke(); }; line(8, 'rgba(255,255,255,.16)'); line(full, d.rpm > 11600 ? '#FF2B2B' : '#E6E9F0'); txt('RPM x1000', gx(0) - 10, ry(0) + 40, 23, '#b9bfca', 'left'); txt((d.rpm / 1000).toFixed(1), gx(3.2), ry(3.2) + 38, 36, '#fff', 'left', 800);
+  // who's driving, and who's ahead
+  const nm = (q) => (q.id ? lastName(dName(S.laps ? R3.want.s : RP.s, q.id)) : q.name).toUpperCase(), bw = 440, nx = cx - 910; round(nx, cy - 30, bw, 84, 12); g.fillStyle = 'rgba(10,11,14,.94)'; g.fill(); g.lineWidth = 6; g.strokeStyle = r3Bright(c.col); g.stroke(); const p = me?.pos; if (p) txt(String(p), nx + 26, cy + 14, 56, '#fff', 'left', 800);
+  let size = 50; g.font = `800 ${size}px ${FONT}`; while (size > 24 && g.measureText(nm(c)).width > bw - (p ? 120 : 50)) g.font = `800 ${size -= 2}px ${FONT}`; txt(nm(c), nx + (p ? 100 : 26), cy + 14, size, '#fff', 'left', 800);
+  const q = ahead && S.cars.find(x => x.i === ahead.i); if (q) { txt(`${ahead.pos}  ${nm(q)}`, nx + 26, cy - 68, 36, 'rgba(255,255,255,.8)', 'left'); txt(`+${(me.gapF / 1000).toFixed(1)}`, nx + bw - 16, cy - 68, 36, close ? '#1FE06A' : 'rgba(255,255,255,.8)', 'right', 800); }
+}

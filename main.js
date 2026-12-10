@@ -397,6 +397,8 @@ ipcMain.handle('game:car-number', (_e, team, n, year) => helmetEd.carNumber(Stri
 // the 3D replay (dev mode only): a track and the cars, read from F1 25 on this PC
 ipcMain.handle('r3d:track', devGate((_e, id, name) => trackModels.track(id, name)));
 ipcMain.handle('r3d:car', devGate((_e, team, year) => trackModels.car(team, year)));
+ipcMain.handle('r3d:number', devGate((_e, team, n, year) => trackModels.number(team, n, year)));
+ipcMain.handle('r3d:helmet', devGate((_e, who, team, year) => trackModels.helmet(who, team, year)));
 // the drivers' models: what the game has, one put together, and the finished pictures
 ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));

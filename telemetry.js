@@ -102,7 +102,7 @@ function allMotion(b, L) {
   return out;
 }
 /** Every car's speed (km/h), throttle and brake (0 to 1). */
-function allTelemetry(b, L) { const w = stride(b, L, 60, 3); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 14 > b.length) break; out.push({ spd: b.readUInt16LE(o), thr: b.readFloatLE(o + 2), brk: b.readFloatLE(o + 10) }); } return out; }
+function allTelemetry(b, L) { const w = stride(b, L, 60, 3); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 18 > b.length) break; out.push({ spd: b.readUInt16LE(o), thr: b.readFloatLE(o + 2), brk: b.readFloatLE(o + 10), str: b.readFloatLE(o + 6), gear: b.readInt8(o + 15), rpm: b.readUInt16LE(o + 16), drs: w >= 60 && b.length > o + 18 ? b[o + 18] : 0 }); } return out; }
 /** Your car's speed (km/h), throttle and brake (0 to 1), and whether DRS is open. */
 function playerTelemetry(b, L, p) {
   const w = stride(b, L, 60, 3); const o = HEADER + p * w; if (o + 19 > b.length) return null;
@@ -124,7 +124,7 @@ function allTyres(b, L) {
   const out = []; const w = stride(b, L, 55); const wide = w >= 59;
   for (let i = 0; i < L.cars; i++) {
     const o = HEADER + i * w; if (o + (wide ? 58 : 54) > b.length) break;
-    out.push({ c: b[o + 26], age: b[o + 27], fuel: b.readFloatLE(o + 5), dep: b.readFloatLE(o + (wide ? 54 : 50)), mode: b[o + 41] });
+    out.push({ c: b[o + 26], age: b[o + 27], fuel: b.readFloatLE(o + 5), dep: b.readFloatLE(o + (wide ? 54 : 50)), mode: b[o + 41], ers: b.readFloatLE(o + 37), drsOk: b[o + 22], flag: b.readInt8(o + 28) });
   }
   return out;
 }
@@ -338,7 +338,10 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       c: s.tyres?.[i]?.c ?? null, age: s.tyres?.[i]?.age ?? null, fuel: s.tyres?.[i]?.fuel != null ? Math.round(s.tyres[i].fuel * 10) / 10 : null, fuelLaps: (s.fuel[i] || []).slice(-8), fuelN: (s.fuel[i] || []).length, wear: s.wearNow?.[i] != null ? Math.round(s.wearNow[i] * 10) / 10 : null, laps: (s.laps[i] || []).slice(-6), nLaps: (s.laps[i] || []).length,
       stints: s.stints[i]?.length ? s.stints[i].map(t => [t.visual, t.end]) : null, ...bests(s.laps[i]), ds: x.ds, inv: !!x.invalid, pen: x.pen || 0, warn: x.warn || 0 }));
     // every car's place on the map and the way it's going (decimetres, decimetres a second), with the session's clock (ms): for the 3D replay
-    const dm = (v) => Math.round((v || 0) * 10); msg.mot = s.motAll ? { k: Math.round((s.clock || 0) * 1000), at: s.motAll.slice(0, n).map(m => m && isFinite(m.x) ? [dm(m.x), dm(m.z), dm(m.vx), dm(m.vz)] : 0) } : null;
+    const dm = (v) => Math.round((v || 0) * 10); msg.mot = s.motAll ? { k: Math.round((s.clock || 0) * 1000), at: s.motAll.slice(0, n).map(m => m && isFinite(m.x) ? [dm(m.x), dm(m.z), dm(m.vx), dm(m.vz)] : 0),
+      // what the onboard view shows: speed, gear, revs (hundreds), throttle, brake and steering (%), DRS open, DRS allowed, battery (% of 4 MJ), ERS mode
+      x: s.telAll ? s.motAll.slice(0, n).map((m, i) => { const q = s.telAll[i], e = s.tyres?.[i] || {}; const pc = (v) => Math.round((v || 0) * 100); return q ? [q.spd, q.gear, Math.round(q.rpm / 100), pc(q.thr), pc(q.brk), pc(q.str), q.drs ? 1 : 0, e.drsOk ? 1 : 0, isFinite(e.ers) ? Math.round(e.ers / 4e4) : -1, e.mode ?? -1] : 0; }) : null,
+      flag: s.red ? 2 : (s.tyres || []).slice(0, n).some(x => x.flag === 3) ? 1 : 0 } : null; // (flag: 1 a yellow somewhere, 2 red)
     msg.sc = s.sc.now; msg.scPeriods = s.sc.periods; msg.weather = s.info.weather; msg.player = s.player; msg.tyreSets = withSetLaps(s); msg.setup = s.setup || null; // (setup: the setup advisor)
     msg.myDmg = s.myDmg || null; // your car's damage, part by part
     msg.recentColl = s.collisions.slice(-8); msg.recentPens = s.penalties.slice(-10); // contact and penalties, for the race engineer

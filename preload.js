@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('api', {
   replay3d: {
     track: (id, name) => ipcRenderer.invoke('r3d:track', id, name),
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
+    number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),
+    helmet: (who, team, year) => ipcRenderer.invoke('r3d:helmet', who, team, year),
   },
   // the drivers' pictures from the game (27b-drivers.js)
   drivers: {

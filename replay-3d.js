@@ -231,18 +231,71 @@ function blur(A, W, H, r) {
   ones made by merging the points that share a small cube. Teams without a car in the game get My Team's shape, painted
   in their colour (or with the livery you made) by the replay itself.
 */
-function car(dir, team, year) {
-  const ed = require('./helmet-editor')({ dataDir: () => dir }); let c = team ? ed.teamCar(team, year) : ed.carModel(year); if (!c.ok && team) c = ed.teamCar(team, year === 2025 ? 2026 : 2025); if (!c.ok) throw new Error(c.error || 'No car');
+const floats = (g) => new Float32Array(g.buffer.slice(g.byteOffset, g.byteOffset + g.length)), whole = (g) => new Uint32Array(g.buffer.slice(g.byteOffset, g.byteOffset + g.length));
+/** What's sent back, put one after another: pack gives each piece's place, [offset, length]. */
+function packer() {
   const bins = []; let off = 0; const pack = (B) => { if (!Buffer.isBuffer(B)) B = Buffer.from(B.buffer, B.byteOffset, B.byteLength); const a = off; bins.push(B); off += B.length; const p = (4 - off % 4) % 4; if (p) { bins.push(Buffer.alloc(p)); off += p; } return [a, B.length]; };
-  const J = { team: team || null, parts: {}, tex: {}, low: 0 };
-  for (const k of ['liv', 'rest', 'tyre', 'metal', 'glass', 'carbon', 'detail', 'wheel']) {
-    const g = c[k]; if (!g?.idx?.length) continue; const pos = new Float32Array(g.pos.buffer.slice(g.pos.byteOffset, g.pos.byteOffset + g.pos.length)), idx = new Uint32Array(g.idx.buffer.slice(g.idx.byteOffset, g.idx.byteOffset + g.idx.length));
-    if (k === 'tyre') for (let i = 1; i < pos.length; i += 3) J.low = Math.min(J.low, pos[i]);
-    const thin = (s) => { const seen = new Map(), to = new Uint32Array(pos.length / 3); for (let i = 0; i < to.length; i++) { const key = `${Math.round(pos[i * 3] / s)},${Math.round(pos[i * 3 + 1] / s)},${Math.round(pos[i * 3 + 2] / s)}`; let j = seen.get(key); if (j == null) seen.set(key, j = i); to[i] = j; } const out = [], had = new Set(); for (let i = 0; i < idx.length; i += 3) { const a = to[idx[i]], b = to[idx[i + 1]], d = to[idx[i + 2]]; if (a === b || b === d || a === d) continue; const t = [a, b, d].sort((x, y) => x - y).join(); if (had.has(t)) continue; had.add(t); out.push(a, b, d); } return new Uint32Array(out); };
-    J.parts[k] = { pos: pack(pos), idx: [idx, thin(0.03), thin(0.09)].map(pack), ...(g.uv ? { uv: pack(g.uv) } : {}), ...(g.uv2 ? { uv2: pack(g.uv2) } : {}) };
+  return { pack, done() { const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; } return bin; } };
+}
+/** A simpler copy of a shape for further away: points closer than s metres become one. */
+function thin(pos, idx, s) { const seen = new Map(), to = new Uint32Array(pos.length / 3); for (let i = 0; i < to.length; i++) { const key = `${Math.round(pos[i * 3] / s)},${Math.round(pos[i * 3 + 1] / s)},${Math.round(pos[i * 3 + 2] / s)}`; let j = seen.get(key); if (j == null) seen.set(key, j = i); to[i] = j; } const out = [], had = new Set(); for (let i = 0; i < idx.length; i += 3) { const a = to[idx[i]], b = to[idx[i + 1]], d = to[idx[i + 2]]; if (a === b || b === d || a === d) continue; const t = [a, b, d].sort((x, y) => x - y).join(); if (had.has(t)) continue; had.add(t); out.push(a, b, d); } return new Uint32Array(out); }
+/**
+ * A team's car: what doesn't move (parts), each wheel round its own middle (wheels: { fl: { at, parts } … }, so it can roll
+ * and steer), the steering wheel (steer) and the pictures on them.
+ */
+function car(dir, team, year) {
+  const ed = require('./helmet-editor')({ dataDir: () => dir }); let c = team ? ed.teamCar(team, year, true) : ed.carModel(year, [3, 0], null, true); if (!c.ok && team) c = ed.teamCar(team, year === 2025 ? 2026 : 2025, true); if (!c.ok) throw new Error(c.error || 'No car');
+  const { pack, done } = packer(); const J = { team: team || null, parts: {}, wheels: {}, tex: {}, low: 0 };
+  const put = (pos, idx, uv, uv2) => ({ pos: pack(pos), idx: [idx, thin(pos, idx, 0.03), thin(pos, idx, 0.09)].map(pack), ...(uv ? { uv: pack(uv) } : {}), ...(uv2 ? { uv2: pack(uv2) } : {}) });
+  /** Only what some of the index list uses, moved so that `at` is the middle. */
+  const cut = (g, run, at) => {
+    const pos = floats(g.pos), uv = g.uv && floats(g.uv), map = new Map(), P = [], U = [], I = []; for (const [from, n] of run) for (let i = from; i < from + n; i++) { const v = g.ix[i]; let j = map.get(v); if (j == null) { map.set(v, j = map.size); P.push(pos[v * 3] - at[0], pos[v * 3 + 1] - at[1], pos[v * 3 + 2] - at[2]); if (uv) U.push(uv[v * 2], uv[v * 2 + 1]); } I.push(j); }
+    return put(new Float32Array(P), new Uint32Array(I), uv ? new Float32Array(U) : null);
+  };
+  for (const k of ['liv', 'rest', 'glass', 'carbon', 'detail', 'number']) { const g = c[k]; if (g?.idx?.length) J.parts[k] = put(floats(g.pos), whole(g.idx), g.uv, g.uv2); }
+  for (const k of ['tyre', 'tread', 'wheel', 'metal', 'steer']) if (c[k]?.idx?.length) c[k].ix = whole(c[k].idx);
+  for (const w of ['fl', 'fr', 'bl', 'br']) {
+    const t = c.tyre?.parts?.find(p => p.name === 'wheel_' + w); if (!t) continue; const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const g of [c.tyre, c.tread]) { const q = g?.parts?.find(p => p.name === 'wheel_' + w); if (!q) continue; const P = floats(g.pos); for (let i = q.start; i < q.start + q.count; i++) for (let a = 0; a < 3; a++) { const v = P[g.ix[i] * 3 + a]; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); } }
+    const at = lo.map((v, a) => (v + hi[a]) / 2); J.low = Math.min(J.low, lo[1]); const W = J.wheels[w] = { at, r: (hi[1] - lo[1]) / 2, parts: {} };
+    for (const k of ['tyre', 'tread', 'wheel', 'metal']) { const run = (c[k]?.parts || []).filter(p => new RegExp(`_${w}$`).test(p.name)).map(p => [p.start, p.count]); if (run.length) W.parts[k] = cut(c[k], run, at); }
   }
-  for (const [k, t] of Object.entries(c.tex || {})) if (t) J.tex[k] = { fmt: t.fmt, w: t.w, h: t.h, lv: [pack(t.data)] };
-  const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; } J.bin = bin; return J;
+  for (const k of ['wheel', 'metal']) { const run = (c[k]?.parts || []).filter(p => !/_(fl|fr|bl|br)$/.test(p.name)).map(p => [p.start, p.count]); if (run.length) J.parts[k] = cut(c[k], run, [0, 0, 0]); } // (anything else made of the same)
+  if (c.steer?.ix?.length && c.tex?.steerAt) J.steer = { at: c.tex.steerAt.p, q: c.tex.steerAt.q, part: cut(c.steer, [[0, c.steer.ix.length]], c.tex.steerAt.p) };
+  for (const [k, t] of Object.entries(c.tex || {})) if (t?.data) J.tex[k] = { fmt: t.fmt, w: t.w, h: t.h, lv: [pack(t.data)] };
+  J.bin = done(); return J;
+}
+/** The picture of a car's number. */
+function number(dir, team, n, year) {
+  const ed = require('./helmet-editor')({ dataDir: () => dir }), t = ed.carNumberTex(team, n, year); if (!t) throw new Error('No number'); const { pack, done } = packer(); const J = { tex: { fmt: t.fmt, w: t.w, h: t.h, lv: [pack(t.data)] } }; J.bin = done(); return J;
+}
+/*
+  A driver's helmet. The game has one for every driver it has, by season and team, in
+  character_package/drivers/<male|female>/<season>-<team>_<driver>/: the one nearest to what's asked for is taken (their
+  team and year, then the same year, then the nearest year; the one-off helmets of single races last). who null: the plain
+  one the helmet editor paints.
+*/
+function helmet(game, dir, who, team, year) {
+  const root = path.join(game, '2025_asset_groups'); let f = null;
+  if (who) {
+    const all = []; for (const g of ['male', 'female']) { const d = path.join(root, 'character_package', 'drivers', g); let L = []; try { L = fs.readdirSync(d); } catch { /* none */ } for (const x of L) if (x.endsWith('_' + who) && fs.existsSync(path.join(d, x, who + '_helmet.erp'))) all.push({ x, f: path.join(d, x, who + '_helmet.erp'), y: +(x.match(/^(\d{4})-/) || [])[1] || 0, t: x.slice(0, -who.length - 1).replace(/^\d{4}-/, '') }); }
+    const main = new Set(['redbull', 'mclaren', 'ferrari', 'mercedes', 'williams', 'haas', 'renault', 'forceindia', 'tororosso', 'sauber', 'cadillac', 'konnersport', 'zenith']);
+    const cost = (q) => (q.y ? Math.abs(q.y - year) * 4 : 60) + (q.t === team ? 0 : main.has(q.t) ? 2 : q.t.startsWith('f2-') ? 30 : 9); f = all.sort((a, b) => cost(a) - cost(b))[0]?.f; if (!f) throw new Error('No helmet for ' + who);
+  } else f = path.join(root, 'livery_package', 'unassigned', 'unassigned_livery17', 'unassigned_livery17_helmet.erp');
+  const { readErp, fragOf, half2float } = require('./helmet-editor').lib, { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); const b = fs.readFileSync(f), E = readErp(b); const { pack, done } = packer(); const J = { who, parts: [], tex: {} };
+  for (const r of E.res.filter(x => x.type === 'GfxMeshRes' && /\?lod=0&mesh$/.test(x.id))) {
+    const idf = r.id.split('?')[0], get = (k) => E.res.find(x => x.id === idf + k), vbs = {}, vb = (k) => vbs[k] ||= (() => { const q = get('?lod=all&vb=' + k); return { st: fragOf(b, E, q.frags[0]).readUInt32LE(4), d: fragOf(b, E, q.frags[1]) }; })();
+    const ir = get('?lod=all&ib=0'); if (!ir) continue; const ib = fragOf(b, E, ir.frags[1]), i4 = fragOf(b, E, ir.frags[0]).readUInt32LE(4) === 4; const m = fragOf(b, E, r.frags[0]), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
+    for (let k = 0; k < n; k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s0 = nb + u(12), nm = txt.slice(s0, txt.indexOf('\0', s0)); if (/transparent|tear|rain|logo|badge/.test(nm)) continue; const P = vb(list[u(14)]), U = vb(list[u(17)]); if (P.st !== 12) continue;
+      const map = new Map(), pos = [], uv = [], idx = new Uint32Array(u(4)); for (let i = 0; i < idx.length; i++) { const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v); if (j == null) { map.set(v, j = map.size); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); uv.push(half2float(U.d.readUInt16LE(v * U.st)), half2float(U.d.readUInt16LE(v * U.st + 2))); } idx[i] = j; }
+      const A = new Float32Array(pos); J.parts.push({ name: nm, pos: pack(A), uv: pack(new Float32Array(uv)), idx: [idx, thin(A, idx, 0.012)].map(pack) });
+    }
+  }
+  for (const nm of new Set(J.parts.map(p => p.name))) {
+    const mr = E.res.filter(x => x.type === 'GfxMaterialRes' && (x.id.endsWith(`/${nm}.material`) || nm === 'wing' && x.id.endsWith('/helmet_wing.material'))).sort((a, c) => /charname|template/.test(a.id) - /charname|template/.test(c.id))[0]; if (!mr) continue;
+    const t = [...new Set((fragOf(b, E, mr.frags[0]).toString('latin1').match(/eaid:\/\/[^\0]+/g) || []).map(x => x.split('/').pop()).filter(x => /_da?\.tif$/.test(x)).map(x => x.slice(0, -4)))].sort((a, c) => /^charname|blank/.test(a) - /^charname|blank/.test(c))[0]; const x = t && gameTexture(game, b, E, t, 1024); if (x) J.tex[nm] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] };
+  }
+  J.bin = done(); return J;
 }
 
 module.exports = function createTrackModels({ dataDir, findGame }) {
@@ -257,14 +310,17 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     return new Promise((ok, no) => { m.n = ++n; wait.set(m.n, { ok, no }); worker.postMessage(m); });
   }
   const safe = (fn) => async (...a) => { const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found on this PC.' }; try { return await fn(game, ...a); } catch (e) { return { ok: false, error: String(e.message || e) }; } };
+  const okTeam = (t) => t && /^\w+$/.test(t) ? t : null;
   return {
     track: safe(async (game, id, name) => {
       const f = trackFile(game, String(id), name); if (!f) return { ok: false, none: true, error: 'F1 25 has no 3D track for this circuit.' }; const key = `${f.want}:${f.stamp}`; if (kept?.key === key) return kept.r;
       const r = { ok: true, ...await ask({ kind: 'track', game, id: String(id), name: String(name || '') }) }; kept = { key, r }; return r;
     }),
-    car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: team && /^\w+$/.test(team) ? team : null, year: +year >= 2026 ? 2026 : 2025 }) })),
+    car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
+    number: safe(async (_game, team, n, year) => ({ ok: true, ...await ask({ kind: 'number', dir: dataDir(), team: okTeam(team), num: +n, year: +year >= 2026 ? 2026 : 2025 }) })),
+    helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };
 };
-module.exports._build = build;
+module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : build(m.game, m.id, m.name); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : build(m.game, m.id, m.name); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

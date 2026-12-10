@@ -311,7 +311,7 @@ function edResize() {
   T.R.setSize(w, h, false); T.cam.aspect = w / h; T.cam.updateProjectionMatrix(); edDraw();
 }
 let edRaf = 0;
-function edDraw() { if (edRaf) return; edRaf = requestAnimationFrame(() => { edRaf = 0; edFrame(); }); }
+function edDraw() { if (edRaf || ED.off) return; edRaf = requestAnimationFrame(() => { edRaf = 0; edFrame(); }); }
 function edFrame() {
   if (ED.tab === 'driver') return;
   if (edCar3dOn()) { edFrameCar(); return; }
@@ -1314,6 +1314,20 @@ async function edComposeLivery(D, car) {
     }
     return cv;
   } finally { ED.design = was; }
+}
+/**
+ * A saved helmet's finished texture, with nothing of the editor on the page: { w, h, px } and the fin's { wing }, rows
+ * from v = 0. The editor's own state is put aside while it's made (off: nothing is drawn meanwhile) and put back after.
+ */
+async function edHelmetPixels(D0, base) {
+  while (edBaking || ED.off) await new Promise(ok => setTimeout(ok, 50));
+  const keep = {}; for (const k of ['three', 'root', 'design', 'tab', 'view', 'car3', 'car3s', 'bakeGen', 'cache']) keep[k] = ED[k];
+  const root = document.createElement('div'); root.innerHTML = '<div id="ed-view"><canvas id="ed-canvas"></canvas></div>';
+  try {
+    cancelAnimationFrame(edRaf); edRaf = 0; Object.assign(ED, { off: true, three: null, root, design: D0, tab: 'helmet', view: '3d', cache: new Map() }); edThree(base); await edBake(); const T = ED.three;
+    const read = (rt, w, h) => { const px = new Uint8Array(w * h * 4); T.R.readRenderTargetPixels(rt, 0, 0, w, h, px); return { w, h, px }; }; const out = { ...read(T.RT, ED_W, ED_H), wing: T.wing ? read(T.wing.RT, T.wing.w, T.wing.h) : null };
+    T.R.dispose(); T.R.forceContextLoss(); return out;
+  } finally { Object.assign(ED, keep); ED.off = false; }
 }
 function edPicRenderer() { if (!ED.three) { const R0 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); R0.outputEncoding = THREE.sRGBEncoding; ED.three = { R: R0, headless: true }; } return ED.three.R; }
 /** The scene's car from its left side (the nose to the left) on a see-through background, as a 1000 x 563 picture.

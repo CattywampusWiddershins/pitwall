@@ -187,7 +187,7 @@ function socPosts(c, s) {
   const F = socFollowers(c);
   const ctx = socRaceCtx(c, s);
   for (const x of stories) {
-    const live = socLive(c, s, x, ctx); // contact and late passes go on the race's timeline
+    const live = socLive(c, s, x, ctx); // contact and battles are called as they happen, on the race's timeline; the story itself (it knows how it ended) comes after the race
     if (live?.skip) { out.push(...live.posts); continue; }
     const f1 = SOC_F1.has(x.kind) && !x.media && !x.fanVoice;
     const acct = x.fanVoice ? socAcct(c, s, 'f1') : f1 ? socAcct(c, s, 'f1') : socAcct(c, s, 'outlet', x.outlet || 'Pit Lane Radio');
@@ -195,7 +195,7 @@ function socPosts(c, s) {
     const text = f1 ? `${caps} ${SOC_EMO[x.kind] || ''} ${x.headline}${x.standfirst && x.standfirst.length < 220 && x.kind !== 'race' ? '. ' + x.standfirst.replace(/\.$/, '') + '.' : '.'} ${socTag(x.r)}`.replace(/\.\./g, '.').replace(/\s+/g, ' ')
       : x.kind === 'rumour' ? `RUMOUR ${SOC_EMO.rumour} ${x.headline}` : x.quotes?.[0] && x.kind !== 'interview' ? `“${quoteClip(x.quotes[0].text, 140)}” — ${x.quotes[0].id ? gName(s, x.quotes[0].id) : 'Paddock source'} ${socTag(x.r)}` : `${SOC_EMO[x.kind] || ''} ${x.standfirst || x.headline}`.trim();
     // the title review comes after the announcement that someone is champion
-    const seq = (live?.seq ?? x.seq ?? 0) + (/-retro$/.test(x.id) ? 0.25 : 0);
+    const seq = (x.seq ?? 0) + (/-retro$/.test(x.id) ? 0.25 : 0);
     const p = { id: 'st:' + x.id, seq, i: x.i, r: x.r, acct, text, story: x, card: !f1 || x.kind === 'title' || x.kind === 'review' ? { kicker: x.kicker, headline: x.headline } : null, videos: socVideosFor(c, s, x), weight: { race: 2.2, title: 4, quali: 1.2, sprint: 1, dotd: 1, practice: 0.35, interview: 0.8, pen: 0.7, rivalry: 1.4, incident: 1.6, rumour: 1.5, transfer: 1.8, record: 1.2, milestone: 0.9, preview: 0.7, friday: 0.5, ratings: 0.8, calendar: 0.6, review: 1.5, battle: 1.4 }[x.kind] || 0.7 };
     out.push(p); if (live) out.push(...live.posts);
     // the race starting: F1's lights-out post opens the race's timeline (and the sprint's)
@@ -282,8 +282,8 @@ function socWinFeat(s, i, w) {
 }
 function socWinPic(c, s, w) { const b = bodyFor(c, w, s); return b ? { type: 'pic', url: b.url, col: teamOf(s, w)?.color } : null; }
 /*
-  The race as it happens: between F1's lights-out post and the result, contact and late passes for the win are posted
-  at the lap they happened. Fans react to all of them; the outlets and F1 only to the big ones (a penalty, title
+  The race as it happens: between F1's lights-out post and the result, contact, battles and late passes for the win are posted
+  at the lap they happened, in the words of someone watching it. Blame, verdicts, interviews and how it ended come after. Fans react to all of them; the outlets and F1 only to the big ones (a penalty, title
   contenders, or rivals).
 */
 function socRaceCtx(c, s) {
@@ -297,7 +297,7 @@ function socRaceCtx(c, s) {
 }
 /** Whose side a fan takes on contact: mostly nobody's when nobody was at fault, the innocent driver's when the stewards acted. */
 function socBlame(rnd, x) { const v = rnd(); const a = x.noFault ? 0.1 : x.kicker === 'Stewards' ? 0.55 : 0.35; return v < a ? 'contactBlameA' : v < a + (x.noFault ? 0.1 : 0.15) ? 'contactBlameB' : 'contactEven'; }
-/** Where a story goes on the race's timeline, and the fans' posts with it: { seq, posts, skip (a small incident: only the fans post) } or null. */
+/** Where a story goes on the race's timeline, and the fans' posts with it: { posts, skip (a small incident: only the fans post) } or null. */
 function socLive(c, s, x, ctx) {
   if (!['incident', 'battle'].includes(x.kind) || !x.replay?.k || x.i == null) return null;
   const k = x.replay.k === 'SPR' ? 'SPR' : 'R'; const lap = x.replay.lap || 1; const seq = ctx.at(x.i, k, lap);
@@ -305,14 +305,13 @@ function socLive(c, s, x, ctx) {
   const big = x.kind === 'battle' || x.kicker === 'Stewards' || (a && b && ([...ctx.contenders(x.i)].some(id => id === a || id === b) || ctx.rivals(x.i, a, b)));
   const n = big ? 2 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 2);
   for (let q = 0; q < n; q++) {
-    const kind = x.kind === 'battle' ? 'battle' : socBlame(rnd, x);
-    const sup = kind === 'contactBlameA' ? b : kind === 'contactBlameB' ? a : null; const f = socFan(`lv${x.id}-${q}`, c, s, null, sup || null);
-    posts.push(socFanPost(f, `lv:${x.id}-${q}`, seq + 0.001 * (q + 1), x.i, x.r, socLine(f, kind, { d: a ? L(a) : '', o: b ? L(b) : '', t: teamOf(s, a)?.name, gp: x.r?.name }, kind === 'battle' ? 'joy' : kind === 'contactEven' ? 'fun' : 'mad') + (f.rnd() < 0.5 ? ` · Lap ${lap}` : '')));
+    const kind = x.kind === 'battle' ? 'battleLive' : 'contactLive'; const f = socFan(`lv${x.id}-${q}`, c, s, null, null);
+    posts.push(socFanPost(f, `lv:${x.id}-${q}`, seq + 0.001 * (q + 1), x.i, x.r, socLine(f, kind, { d: a ? L(a) : '', o: b ? L(b) : '', t: teamOf(s, a)?.name, gp: x.r?.name }, kind === 'battleLive' ? 'joy' : 'fun') + (f.rnd() < 0.5 ? ` · Lap ${lap}` : '')));
   }
-  // a big moment: F1 calls the contact on the lap (a battle is F1's own story already)
-  if (big && a && b && x.kind === 'incident') posts.push({ id: 'lvf:' + x.id, seq: seq + 0.0005, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.4, kind: 'live', clash: { a, b }, noFault: x.noFault, kicker: x.kicker,
-    text: x.kind === 'battle' ? `LAP ${lap} ⚔️ ${L(a).toUpperCase()} GOES PAST ${L(b).toUpperCase()}! ${x.headline} ${socTag(x.r)}` : `LAP ${lap} 💥 Contact between ${L(a)} and ${L(b)}${x.kicker === 'Stewards' ? '. The stewards are looking at it' : ''}. ${socTag(x.r)}` });
-  return { seq, posts, skip: !big };
+  // a big moment: F1 calls it on the lap, knowing no more than what is happening then
+  if (big && a && b) posts.push({ id: 'lvf:' + x.id, seq: seq + 0.0005, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.4, kind: 'live', ...(x.kind === 'battle' ? { duel: { a, b } } : { clash: { a, b } }),
+    text: x.kind === 'battle' ? `LAP ${lap} ⚔️ ${L(a).toUpperCase()} AND ${L(b).toUpperCase()} ARE WHEEL TO WHEEL${x.forLead ? ' FOR THE LEAD' : ''}! ${socTag(x.r)}` : `LAP ${lap} 💥 Contact between ${L(a)} and ${L(b)}${x.kicker === 'Stewards' ? '. The stewards are looking at it' : ''}. ${socTag(x.r)}` });
+  return { posts, skip: !big };
 }
 /** Lead changes in the last five laps of a race (from the game's lap times): [{ lap, a (the new leader), b (who led) }]. */
 function socLatePasses(s, i, k) {
@@ -384,6 +383,9 @@ function socReplies(c, s, p, n = 4) {
   // your post about a rivalry: your rival's fans come for you, the rest pick sides
   const cx = x || p; // (F1's post about contact has no story of its own)
   const clash = p.clash || (x?.kind === 'incident' && x.replay?.ds ? { a: x.replay.ds[0], b: x.replay.ds[1] } : x?.feud ? { a: x.feud.a, b: x.feud.b, rival: true } : p.rival ? { a: PLAYER, b: p.rival, rival: true } : null);
+  if (p.kind === 'live' && (clash || p.duel)) { // during the race: what they see, not a verdict
+    const { a, b } = p.duel || clash; for (let k = 0; k < n; k++) add(fanOf(k, rnd() < 0.5 ? a : b), p.duel ? 'battleLive' : 'contactLive', { d: L(a), o: L(b) }, p.duel ? 'joy' : 'fun'); return out;
+  }
   if (clash) {
     const meIn = clash.a === PLAYER || clash.b === PLAYER; const other = clash.a === PLAYER ? clash.b : clash.a; const V = { d: L(PLAYER), o: L(other) };
     // how many of them come for you: the bigger their driver's following, and the more it was on you
