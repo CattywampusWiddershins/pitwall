@@ -2,6 +2,20 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.9.0
+
+- **The drivers, from the game.** Pitwall can now make every driver's picture from F1 25 itself: their own face and hair, in their team's race suit. It's the new Drivers tab in the Editor. Tick "Show these in Pitwall" and they show on every page, card, graphic and video.
+  - **The suit follows your career.** Each driver wears the suit of the team they drove for that season. When a driver signs for a new team, the announcement shows them in the new team's suit, and they keep their own until they've actually moved. Teams the game has no suit for get a plain one in their colours.
+  - **Faces:** every driver in the game has their own. Yours is picked from the game's made-up faces, and you can give any driver another one. A driver without a face wears a black helmet.
+  - **Team cap:** tick "Wears the team cap" for any driver. Some of the older drivers wear one by default, because the game has no proper hair for them.
+  - **Turn and light them:** drag a driver to turn them, and every driver's picture uses that angle. The full body and the profile have an angle each. Brightness, contrast, colour, warmth and the side the light comes from are there too, also shared by all drivers.
+- **Poses.** The Poses button lists 30 of them, standing and celebrating, and shows each on the driver. Tick where each one is used: full body, profile, win, champion or pole.
+  - Win and pole graphics pick one of theirs at random, so they're not all the same.
+  - With two or more ticked for Champion, the championship graphic is a collage of them.
+- **A car for every team.** Teams without a car picture, like Racing Point, now get F1 25's car in their own colour, with their logo on it. APXGP and Konnersport have their real cars from the game.
+- **Kimi Antonelli** is now just that in the graphics, videos and posts.
+- The drivers and the cars need the desktop app, with F1 25 installed on the same computer. The phone and tablet app shows the pictures your computer has made.
+
 ## 7.8.1
 
 - **Team pages on ultrawide screens:** the car no longer gets cut off and covered by the stripes at the top of a team's page, and the team's name shows again.

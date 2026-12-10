@@ -594,6 +594,11 @@ function teamAt(s, did, ri) {
   return tid ? s.teams.find(t => t.id === tid) || null : null;
 }
 const teamColor = (s, did) => teamOf(s, did)?.color || '#5E6A82';
+/** Names too long for a graphic, as the sport itself shortens them. */
+const SHORT_NAMES = { 'Andrea Kimi Antonelli': 'Kimi Antonelli' };
+const shortName = (n) => SHORT_NAMES[n] || n;
+/** A driver's name for the graphics, videos and social posts. */
+const gName = (s, did) => shortName(dName(s, did));
 const dName = (s, did) => s.drivers[did]?.name || did || '—';
 const dAbbr = (s, did) => s.drivers[did]?.abbr || did || '—';
 const gridIds = (s) => s.teams.flatMap(t => t.drivers).filter(Boolean);

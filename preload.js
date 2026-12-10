@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
     model: (spec) => ipcRenderer.invoke('drivers:model', spec),
     picture: (key) => ipcRenderer.invoke('drivers:picture', key),
     keep: (key, bytes) => ipcRenderer.invoke('drivers:keep', key, bytes),
+    tidy: (ends) => ipcRenderer.invoke('drivers:tidy', ends),
   },
   // the editor
   editor: {

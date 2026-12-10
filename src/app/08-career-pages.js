@@ -688,7 +688,7 @@ function renderTeams() {
   </div>`;
 }
 // the teams with their own car in F1 25 (helmet-editor.js, NUM_TEAMS)
-const TEAM_CAR_IDS = new Set(['redbull', 'mclaren', 'ferrari', 'mercedes', 'williams', 'haas', 'alpine', 'aston', 'rb', 'sauber', 'audi', 'cadillac']);
+const TEAM_CAR_IDS = new Set(['redbull', 'mclaren', 'ferrari', 'mercedes', 'williams', 'haas', 'alpine', 'aston', 'rb', 'sauber', 'audi', 'cadillac', 'apxgp', 'konnersport']);
 /** A team as a card in its colours, as on F1's site. sortBy: the figure the list is sorted by (shown in the corner). */
 function teamCard(c, s, r, now = null, sortBy = '') {
   const t = s.teams.find(x => x.id === r.id); const bio = D.TEAM_BIO[r.id];

@@ -307,7 +307,7 @@ function edResize() {
   if (ED.tab === 'driver') { dmPaint(); return; }
   if (edCar3dOn()) { const T = ED.three, v = ED.root.querySelector('#ed-view'); if (T && v.clientWidth) { T.R.setSize(v.clientWidth, v.clientHeight, false); ED.car3.cam.aspect = v.clientWidth / v.clientHeight; ED.car3.cam.updateProjectionMatrix(); } edDraw(); return; }
   if (edIsStk()) { edDrawSticker(); return; }
-  const T = ED.three; if (!T) return; const v = ED.root.querySelector('#ed-view'); const w = v.clientWidth, h = v.clientHeight; if (!w || !h) return;
+  const T = ED.three; if (!T?.cam) return; const v = ED.root.querySelector('#ed-view'); const w = v.clientWidth, h = v.clientHeight; if (!w || !h) return;
   T.R.setSize(w, h, false); T.cam.aspect = w / h; T.cam.updateProjectionMatrix(); edDraw();
 }
 let edRaf = 0;

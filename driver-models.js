@@ -42,6 +42,7 @@ function compose(p, q, s) {
   const x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
   return [(1 - yy - zz) * s[0], (xy + wz) * s[0], (xz - wy) * s[0], 0, (xy - wz) * s[1], (1 - xx - zz) * s[1], (yz + wx) * s[1], 0, (xz + wy) * s[2], (yz - wx) * s[2], (1 - xx - yy) * s[2], 0, p[0], p[1], p[2], 1];
 }
+function qmul(a, b) { return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]; }
 function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; }
 
 // ---- a model's skeleton: 120 bytes a node, then the list that says which node each of the vertices' joints is
@@ -55,8 +56,12 @@ function skeleton(md) {
   return { N, joint: (i) => md.readUInt16LE(o + 4 + i * 2) };
 }
 
-// ---- a stance: the first frame of a clip, as { P: { bone: position }, Q: { bone: rotation } }
-function stance(d, D) {
+/*
+  ---- a stance: one moment of a clip (frame: 30 a second), as { P: { bone: position }, Q: { bone: rotation } }
+  A track's keys come in six kinds: 10 and 11 a fixed position and rotation, 5 and 2 moving ones as plain numbers, 8 and 9
+  moving ones packed into as few bits as each number needs (w, z, y, x), with the keys' frame numbers packed the same way.
+*/
+function stance(d, D, frame = 0) {
   const T = d.readUInt32LE(12) & 0x7fffffff; const tabs = Array.from({ length: d.readUInt32LE(T + 4) }, (_, i) => d.readUInt32LE(T + 8 + i * 4) & 0x7fffffff);
   const st = tabs[0] + 8; const S = (o) => d.toString('latin1', st + o + 1, d.indexOf(0, st + o + 1));
   const val = (v) => {
@@ -66,17 +71,22 @@ function stance(d, D) {
   };
   const dict = (o) => { o &= 0x7fffffff; const n = d.readUInt32LE(o + 4) & 0xffffff, R = {}; for (let i = 0; i < n; i++) R[S(d.readUInt32LE(o + 8 + i * 12))] = d.readUInt32LE(o + 12 + i * 12); return R; };
   const list = (o) => { o &= 0x7fffffff; return Array.from({ length: d.readUInt32LE(o + 4) }, (_, i) => d.readUInt32LE(o + 8 + i * 4)); };
-  const P = {}, Q = {}; const s16 = (o) => D.readInt16LE(o) / 32767;
+  const P = {}, Q = {}; const s16 = (o) => D.readInt16LE(o) / 32767; const bits = (o, b, n) => { let g = 0; for (let j = 0; j < n; j++) g |= ((D[o + ((b + j) >> 3)] >> ((b + j) & 7)) & 1) << j; return g; };
+  /** A track's key at this frame: the last one before it. */
+  const keyAt = (x, n, at) => { let i = 0; if (frame) while (i + 1 < n && at(i + 1) <= frame) i++; return i; };
   for (const pk of list(dict(0x10).packets)) {
     const q = dict(pk), how = val(q.interpolator);
     for (const ch of list(q.channels)) {
       const x = dict(ch), name = S(x.name), k = val(x.keyptr);
+      if ((how === 5 || how === 8 || how === 10) && (val(x.misc)[2] & 31) !== 3) continue; // a size, not a place
       if (how === 10) P[name] ||= [0, 1, 2].map(i => s16(k + i * 2));
       else if (how === 11) Q[name] = [0, 1, 2, 3].map(i => s16(k + i * 2));
-      else if (how === 9) { // a moving rotation, its first key: four numbers packed into as few bits as each needs, w first
-        const u = val(x.misc).readUInt32LE(2), mins = val(x.mins); let b = 0;
-        const v = [0, 1, 2, 3].map(i => { const nb = (u >>> (5 + i * 5)) & 31; let g = 0; for (let j = 0; j < nb; j++) g |= ((D[k + ((b + j) >> 3)] >> ((b + j) & 7)) & 1) << j; b += nb; return (mins.readInt16LE(i * 2) + g) / 2048; });
-        Q[name] = [v[3], v[2], v[1], v[0]];
+      else if ((how === 5 && frame) || how === 2) { const m = val(x.misc), t = val(x.timesptr), n = m.readUInt16LE(0), i = keyAt(x, n, (j) => D.readFloatLE(t + j * 4) * 30 + 0.01), w = how === 2 ? 4 : 3; (how === 2 ? Q : P)[name] = Array.from({ length: w }, (_, c) => D.readFloatLE(k + (i * w + c) * 4)); }
+      else if ((how === 8 && frame) || how === 9) {
+        const m = val(x.misc), u = m.readUInt32LE(2), mins = val(x.mins), nt = Math.floor(m.readUIntLE(2, 6) / 2 ** 30) & 31, t = val(x.timesptr), B = [0, 1, 2, 3].map(i => (u >>> (5 + i * 5)) & 31);
+        let b = keyAt(x, m.readUInt16LE(0), (j) => bits(t, j * nt, nt)) * (B[0] + B[1] + B[2] + B[3]);
+        const v = B.map((nb, i) => { const g = bits(k, b, nb); b += nb; return (mins.readInt16LE(i * 2) + g) / 2048; });
+        if (how === 9) Q[name] = [v[3], v[2], v[1], v[0]]; else P[name] = [v[3] / 4, v[2] / 4, v[1] / 4];
       }
     }
   }
@@ -100,6 +110,17 @@ function bc5Decode(d, w, h) {
 const open = { game: null, at: null };
 const arch = (game) => { if (open.game !== game) { open.game = game; open.at = opener(game); } return open.at; };
 
+/** Where a stance is: one of the game's standing poses by its clip's name, or a moment of a podium celebration: 'e33-60' is frame 60 of emote 33. After a dot, an expression: 'e33-60.happy'. */
+function poseFrom(full) {
+  const [pose, face] = String(full).split('.'); return { ...clipFrom(pose), face };
+}
+function clipFrom(pose) {
+  const m = /^([a-z])(\d\d)-(\d+)$/.exec(pose); if (!m) return { erp: 'animation_package/scenes/drivers/frontend_animations.erp', clip: pose.split('-')[0], frame: +(pose.split('-')[1] || 0) };
+  const [, k, n, f] = m, S = 'animation_package/scenes/cinematics/podium/';
+  if (k === 'e') return { erp: `${S}podium_emotes/fe_emotes_${n}.erp`, clip: 'podium_emote_driver1st_onspot', frame: +f };
+  if (k === 't') return { erp: `${S}podium2019_trophy_seq${n}.erp`, clip: `podium_trophy_seq${n}_driver1st`, frame: +f };
+  return { erp: `${S}podium2019_runon_seq${n}.erp`, clip: `podium_runon_seq${n}_driver1st`, frame: +f };
+}
 /**
  * A driver put together: spec { head: a head's file name or null (a black helmet), suit: '2025-ferrari' or null (the
  * plain suit, painted), design: the painted suit's pattern, pose: the stance's clip }. Returns { parts, tex, mats, hair, facial, bin }: every part's
@@ -113,23 +134,30 @@ function build(game, spec) {
   const S = suit ? at(`character_package/team_livery/${suit}/${suit}.erp`) : at('livery_package/tier_common_suit.erp');
   const own = suit && !helmet ? at(`character_package/drivers/male/${suit}_${who}/${who}.erp`, false) : null;
   const X = helmet ? at('livery_package/unassigned/unassigned_livery17/unassigned_livery17_helmet.erp') : null;
-  const common = at('animation_package/common_drivers_male.erp'), clips = at('animation_package/scenes/drivers/frontend_animations.erp');
+  const common = at('animation_package/common_drivers_male.erp'), from = poseFrom(spec.pose), clips = at(from.erp);
   const pattern = !suit && spec.design ? at(`livery_package/${spec.design.split('_')[0]}/${spec.design}/${spec.design}_suit.erp`, false) : null;
-  const cr = clips.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + spec.pose)); if (!cr) throw new Error('No stance ' + spec.pose);
-  const clip = stance(frag(clips, cr, 0), frag(clips, cr, 1));
+  const cr = clips.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + from.clip)); if (!cr) throw new Error('No stance ' + spec.pose);
+  const clip = stance(frag(clips, cr, 0), frag(clips, cr, 1), from.frame);
+  // an expression: how far each bone of this face moves for it, on top of the face at rest
+  const faces = from.face && !helmet ? at(`animation_package/scenes/cinematics/drivers/morph_poses/${who}.erp`, false) : null; const fr = faces?.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + from.face));
+  const face = fr ? stance(frag(faces, fr, 0), frag(faces, fr, 1)) : { P: {}, Q: {} };
   const out = { parts: [], tex: {}, mats: {} }, bins = []; let off = 0;
   const pack = (B) => { const a = off; bins.push(B); off += B.length; const pad = (4 - off % 4) % 4; if (pad) { bins.push(Buffer.alloc(pad)); off += pad; } return [a, B.length]; };
 
-  function part(A, idf, want, rename = null) {
+  function part(A, idf, want, rename = null, from0 = 0) {
     const { N, joint } = skeleton(frag(A, res(A, idf + '?model'), 0)); const W = [];
-    N.forEach((n, i) => { const c = /^Bip01/.test(n.name); const L = compose((c && clip.P[n.name]) || n.p, (c && clip.Q[n.name]) || n.q, n.s); W[i] = n.parent >= 0 && n.parent < i ? mul(W[n.parent], L) : L; });
+    N.forEach((n, i) => { const c = /^Bip01/.test(n.name); const dp = face.P[n.name], dq = face.Q[n.name]; const L = c || !(dp || dq) ? compose((c && clip.P[n.name]) || n.p, (c && clip.Q[n.name]) || n.q, n.s) : compose(dp ? n.p.map((v, j) => v + dp[j]) : n.p, dq ? qmul(n.q, dq) : n.q, n.s); W[i] = n.parent >= 0 && n.parent < i ? mul(W[n.parent], L) : L; });
+    { // whatever the stance, the chest faces the front, in the middle (a celebration is somewhere on the podium)
+      if (!out.home) { const b = (n) => W[N.findIndex(x => x.name === n)], l = b('Bip01 L UpperArm') || b('Bip01 L Clavicle'), r = b('Bip01 R UpperArm') || b('Bip01 R Clavicle'); const a = Math.atan2(-(l[14] - r[14]), l[12] - r[12]), c = Math.cos(-a), s = Math.sin(-a), x = (l[12] + r[12]) / 2, z = (l[14] + r[14]) / 2; out.home = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, -(c * x + s * z), 0, s * x - c * z, 1]; const h = N.findIndex(x => x.name === 'Bip01 Head'); if (h >= 0) { const q = mul(out.home, mul(W[h], N[h].ib)); out.look = Math.atan2(q[8], q[10]); } }
+      for (let i = 0; i < W.length; i++) W[i] = mul(out.home, W[i]);
+    }
     const K = N.map((n, i) => mul(W[i], n.ib));
     const m = frag(A, res(A, idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6;
     const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1)); const vbs = {};
     const vb = (k) => vbs[k] ||= (() => { const r = res(A, idf + '?lod=all&vb=' + k); return { st: frag(A, r, 0).readUInt32LE(4), d: frag(A, r, 1) }; })();
     const ir = res(A, idf + '?lod=all&ib=0'), ib = frag(A, ir, 1), i4 = frag(A, ir, 0).readUInt32LE(4) === 4;
     const seen = new Set();
-    for (let k = 0; k < n; k++) {
+    for (let k = Math.floor(n * from0); k < n; k++) {
       const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4); const s = nb + u(12), nm = txt.slice(s, txt.indexOf('\0', s));
       // (the suit and its patches come twice: the second is the same again)
       if (want && (!want.includes(nm) || (/^livery_v2/.test(nm) && seen.has(nm + u(4))))) continue; seen.add(nm + u(4));
@@ -187,8 +215,9 @@ function build(game, spec) {
   part(H, rig.id.split('/').pop().split('?')[0], helmet ? ['head_cutscene', 'undershirt'] : ['eyes', 'mouth', 'head_cutscene', 'undershirt', 'lashes', 'eye_shadow'], helmet ? () => 'balaclava' : null);
   // (a few, Sainz and most of the legends among them, only have the plain head)
   if (!helmet && !out.parts.slice(before).some(p => p.name === 'head_cutscene')) part(H, rig.id.split('/').pop().split('?')[0], ['head'], () => 'head_cutscene');
+  if (spec.cap && !helmet) part(H, rig.id.split('/').pop().split('?')[0], ['cap']); // (every head has the team's cap, fitted to it)
   const hm = M?.E.res.find(x => x.type === 'GfxMeshRes' && x.id.includes('hair') && x.id.endsWith('lod=0&mesh'));
-  if (hm) part(M, hm.id.split('/').pop().split('?')[0], null, () => 'hair');
+  if (hm) part(M, hm.id.split('/').pop().split('?')[0], null, () => 'hair', spec.cap ? 0.5 : 0); // (it comes in two halves: what a cap covers, and what shows below it)
   part(S, 'driver_body_v2_male.idf', ['arm', 'livery_v2']);
   if (suit) { const B = own || S; part(B, own ? `/${who}.idf` : `${suit}_male.idf`, ['boots', 'suit_attachments']); part(B, own ? `${who}_body_logos.idf` : `${suit}_body_logos_male.idf`, ['suit_attachments_logo', 'livery_v2_logo']); }
   else { part(S, `${MYSUIT}_male.idf`, ['boots']); part(S, `${MYSUIT}_body_logos_male.idf`, ['livery_v2_badge']); }
@@ -203,7 +232,7 @@ function build(game, spec) {
     const blank = /charname|template/.test(r.id); if (!out.mats[k] || (blanks.has(k) && !blank)) { out.mats[k] = t; blank ? blanks.add(k) : blanks.delete(k); }
   }
   const need = new Set(['male_arm_d', 'male_arm_n', ...(pattern ? [spec.design + '_livery_v2_m', spec.design + '_livery_v2_n'] : [])]);
-  for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt']), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if (/_(d|n|m|da)$/.test(t) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
+  for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if (/_(d|n|m|da)$/.test(t) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
   if (!helmet) for (const t of out.mats.eye_shadow || []) need.add(t);
   for (const t of need) texture(t);
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
@@ -240,13 +269,15 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose };
-      if ([s.head, s.suit, s.design].some(x => x && !okName(x)) || !okName(s.pose)) return { ok: false, error: 'Bad request' };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap };
+      if ([s.head, s.suit, s.design].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
     /** A finished picture, as bytes, or null. */
     picture(key) { const f = fileOf(String(key)); try { return f ? fs.readFileSync(f) : null; } catch { return null; } },
     keep(key, bytes) { const f = fileOf(String(key)); if (!f) return false; fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(f, Buffer.from(bytes)); return true; },
+    /** Throws away the drivers' pictures made with other settings than these (the ends of their names). */
+    tidy(ends) { try { for (const f of fs.readdirSync(dir())) if (f.endsWith('.webp') && !f.startsWith('car~') && !ends.some(x => f.endsWith(`${x}.webp`))) fs.rmSync(path.join(dir(), f), { force: true }); } catch { } return true; },
     clear() { try { fs.rmSync(dir(), { recursive: true, force: true }); } catch { } return true; },
   };
 };

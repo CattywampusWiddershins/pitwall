@@ -228,7 +228,9 @@ function numberCrop(o, w, h) {
   return { rgba: c, w: cw, h: ch };
 }
 // Pitwall's teams by the game's folder names (some still the old team's)
-const NUM_TEAMS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'lotus', aston: 'force_india', rb: 'toro_rosso', sauber: 'sauber', audi: 'sauber', cadillac: 'gm_cadillac' };
+const NUM_TEAMS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'lotus', aston: 'force_india', rb: 'toro_rosso', sauber: 'sauber', audi: 'sauber', cadillac: 'gm_cadillac', apxgp: 'zenith', konnersport: 'konnersport' };
+// the two teams from the game's stories (APXGP is "zenith" in its files) have their cars in a package of their own, 2025 only
+const STORY_TEAMS = new Set(['zenith', 'konnersport']);
 
 module.exports = function createHelmetEditor({ dataDir }) {
   const root = () => path.join(dataDir(), 'editor');
@@ -483,7 +485,8 @@ module.exports = function createHelmetEditor({ dataDir }) {
     which), and the logos over them (<team>_decal_da, with transparency), each with its own texture coordinates: the two
     pairs of the 4th stream. The carbon parts carry logos from the same picture.
   */
-  const teamCarErp = (year, folder) => `f1_${year}_vehicle_package/teams/${folder}/wep/${folder}.erp`;
+  const teamPkg = (year, folder) => STORY_TEAMS.has(folder) ? 'f1_2025_story_vehicle_package' : `f1_${year}_vehicle_package`;
+  const teamCarErp = (year, folder) => `${teamPkg(year, folder)}/teams/${folder}/wep/${folder}.erp`;
   /** A texture as the graphics card takes it: { fmt ('bc1' | 'bc3' | 'bc7'), w, h, data }, its biggest level up to `most` wide; null when it can't be read. */
   function gameTexture(game, b, E, name, most = 2048) {
     const R = E.res.find(x => x.type === 'GfxSurfaceRes' && x.id.endsWith(`/${name}.tif.image`)); if (!R) return null;
@@ -502,14 +505,14 @@ module.exports = function createHelmetEditor({ dataDir }) {
   /** Which of Pitwall's teams have a car in this install: { 2025: [ids], 2026: [ids] }. */
   function teamCars() {
     const game = findGame(); const out = { 2025: [], 2026: [] }; if (!game) return out;
-    for (const y of [2025, 2026]) for (const [id, folder] of Object.entries(NUM_TEAMS)) if (id !== (y === 2026 ? 'sauber' : 'audi') && fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(y, folder)))) out[y].push(id);
+    for (const y of [2025, 2026]) for (const [id, folder] of Object.entries(NUM_TEAMS)) if (id !== (y === 2026 ? 'sauber' : 'audi') && !(y === 2026 && STORY_TEAMS.has(folder)) && fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(y, folder)))) out[y].push(id);
     return out;
   }
   /** A real team's car with its livery: carModel's parts, and the pictures on them. */
   function teamCar(team, year = 2026) {
     const folder = NUM_TEAMS[team]; const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found.' };
     if (!folder || !fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(year, folder)))) return { ok: false, error: `F1 25 has no ${year} car for this team.` };
-    return carModel(year, [3, 0], folder);
+    return carModel(STORY_TEAMS.has(folder) ? 2025 : year, [3, 0], folder);
   }
   function carModel(year = 2026, uvSel = [3, 0], team = null) { // (uvSel: the stream and pair holding the livery's texture coordinates; the Hamilton livery's material reads the 4th stream's first pair, unique to each side, where the F1 75's read the 5th)
     const game = findGame(); if (!game) return { ok: false, error: 'F1 25 wasn’t found.' };
@@ -673,7 +676,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
   function carNumber(team, n, year) {
     const folder = NUM_TEAMS[team]; n = Math.round(+n);
     if (!folder || !(n >= 1 && n <= 99)) return null;
-    const pkg = +year >= 2026 ? 'f1_2026_vehicle_package' : 'f1_2025_vehicle_package';
+    const pkg = teamPkg(+year >= 2026 ? 2026 : 2025, folder);
     const file = path.join(numDir(), `${pkg}_${folder}_${n}.png`); const key = file;
     try { return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64'); } catch { /* not cut out yet */ }
     if (numMiss.has(key)) return null;

@@ -3,7 +3,10 @@
 /*
   driver-models.js (the main process) reads the models and puts them in their stance; this draws them. Every picture is
   made the first time it is needed and kept as a file in the data folder, so the save only holds the choices:
-  state.driverModels = { on, pose, list: { driver: { head, pose, off } } }.
+  state.driverModels = { on, list: { driver: { head, cap, off } }, uses, turn, light }. The last three are shared by every
+  driver: which poses are used where (uses: one for the full body, one for the chest-up, any number for wins, titles and
+  poles), how far each is turned (turn: 'full|pose' and 'head|pose', in degrees; until it's dragged, the face looks at the
+  camera) and the light (dmLight).
 
   The suit is never picked: it comes from the career. A driver wears the team they drove for in the season (and at the
   race) being shown, in that year's suit: the game has 2024, 2025 and 2026, so earlier years wear 2024's and later ones
@@ -14,22 +17,34 @@
   A driver the game has no face for wears a black helmet.
 */
 const DM = { opt: null, optWait: null, pics: new Map(), q: [], busy: false, R: null, env: null, tab: null, cur: null, wait: null, jobs: 0 };
-const DM_V = 1; // the look of the pictures: raised, they're made again
+const DM_V = 2; // the look of the pictures: raised, they're made again
 const dmApi = () => window.api?.drivers || window.__dmStub || null; // (__dmStub: the browser copy's stand-in, for testing)
 const dmCfg = () => state.driverModels || {};
 const dmSet = () => { const d = (state.driverModels ||= { on: false }); d.list ||= {}; return d; };
-const DM_POSES = [['happy_pose03_idle01', 'Hands crossed'], ['happy_pose02_idle01', 'Hands on hips'], ['happy_pose05_idle01', 'Hands behind the back'], ['happy_pose07_idle01', 'Turned, hands together'], ['happy_pose01_idle01', 'Arms by the side'], ['happy_pose04_idle01', 'Arms folded'], ['happy_pose06_idle01', 'Turned, rubbing hands'], ['happy_pose08_idle01', 'Thinking']];
-const DM_POSE = DM_POSES[0][0];
+// the standing poses, then moments of the game's podium celebrations ('e58-75': emote 58 at frame 75); after a dot, the look on their face
+const DM_PARTY = [['t05-100', 'Arms aloft'], ['e58-75', 'Both arms up, cheering'], ['t01-150', 'One arm up'], ['e26-75', 'Arm up, striding'], ['e62-50', 'Punching the air'], ['e49-100', 'Fist pump'], ['e40-50', 'Pointing to the sky'], ['t04-170', 'Clapping overhead'], ['t02-90', 'Hand on heart'], ['t02-115', 'Blowing a kiss'], ['e43-90', 'Salute'], ['e41-90', 'Hands on hips, feet apart'], ['e44-90', 'Swagger'], ['e12-75', 'Leaning back, arms up'], ['e26-25', 'Dancing, arm up'], ['e26-50', 'Wide stance, arm up'], ['e53-100', 'Leaping'], ['e61-25', 'High step'], ['e60-25', 'Big stride']].map(([p, n]) => [p + '.happy', n]);
+const DM_POSES = [
+  ['Standing', [['happy_pose03_idle01', 'Hands crossed'], ['happy_pose03_idle01.smile_lips_closed', 'Hands crossed, smiling'], ['happy_pose02_idle01', 'Hands on hips'], ['happy_pose02_idle01.happy', 'Hands on hips, smiling'], ['happy_pose01_idle01', 'Arms by the side'], ['happy_pose01_idle01.happy', 'Arms by the side, smiling'], ['happy_pose05_idle01', 'Hands behind the back'], ['happy_pose04_idle01', 'Arms folded'], ['happy_pose07_idle01', 'Hands together'], ['happy_pose06_idle01', 'Rubbing hands'], ['happy_pose08_idle01', 'Thinking']]],
+  ['Celebrating', DM_PARTY]];
+const DM_ALL = DM_POSES.flatMap(([, L]) => L), DM_POSE = DM_ALL[0][0], dmPoseName = (p) => DM_ALL.find(x => x[0] === p)?.[1] || 'Pose';
+const DM_USES = [['full', 'Full body', 'Full-body pictures: pages, cards and graphics. One pose, for every driver'], ['head', 'Profile', 'Chest-up pictures: lists, tables and small cards. One pose, for every driver'], ['win', 'Win', 'Race win graphics: one of these, at random'], ['champ', 'Champion', 'Championship graphics: two or more make a collage'], ['pole', 'Pole', 'Pole graphics: one of these, at random']];
+const DM_USED = { full: DM_POSE, head: DM_POSE, win: ['t05-100.happy', 'e58-75.happy', 't01-150.happy', 'e26-75.happy', 'e62-50.happy'], champ: ['happy_pose02_idle01.happy', 't05-100.happy', 'e58-75.happy', 't01-150.happy', 't02-90.happy'], pole: ['happy_pose02_idle01.happy', 'happy_pose03_idle01.smile_lips_closed', 'happy_pose01_idle01.happy', 'e41-90.happy', 't02-90.happy'] };
+/** The pose (full, head) or poses (win, champ, pole) used for something. */
+function dmUse(k) { const v = dmCfg().uses?.[k] ?? (k === 'full' || k === 'head' ? dmCfg().pose : null) ?? DM_USED[k], ok = (p) => DM_ALL.some(x => x[0] === p); return Array.isArray(DM_USED[k]) ? (Array.isArray(v) ? v : []).filter(ok) : ok(v) ? v : DM_POSE; }
 
 // ---- who looks like whom
 const dmPlain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ø/gi, 'o').replace(/ß/g, 'ss').toLowerCase().replace(/[^a-z]/g, '');
-const DM_SAME = { carlossainz: 'carlos_sainz-jr', kimiantonelli: 'andrea-kimi_antonelli', alexanderalbon: 'alex_albon', zhouguanyu: 'guanyu_zhou', emersonfittipaldijr: 'emmo_fittipaldi-jr', calliemayer: 'callie_mayer_malerig', alexanderdunne: 'alex_dunne', andreakimiantonelli: 'andrea-kimi_antonelli', josepmariamarti: 'pepe_marti', nyckdevries: null };
+const DM_SAME = { carlossainz: 'carlos_sainz-jr', kimiantonelli: 'andrea-kimi_antonelli', alexanderalbon: 'alex_albon', zhouguanyu: 'guanyu_zhou', emersonfittipaldijr: 'emmo_fittipaldi-jr', calliemayer: 'callie_mayer_malerig', alexanderdunne: 'alex_dunne', andreakimiantonelli: 'andrea-kimi_antonelli', josepmariamarti: 'pepe_marti', nyckdevries: null, sonnyhayes: 'zenith_driverfirst', joshuapearce: 'zenith_driversecond' };
+// the game paints these drivers' hair on and has them in a cap: their team's cap covers it
+const DM_CAPS = new Set(['michael_schumacher', 'mika_hakkinen', 'mark_webber', 'jenson_button', 'felipe_massa', 'david_coulthard', 'jacques_villeneuve', 'casper_akkerman', 'lucas_blakeley', 'ayrton_senna']);
 const dmName = (c, id) => id === PLAYER_ID ? `${c?.profile.first || ''} ${c?.profile.last || ''}` : anyName(id);
 /** The game's own head for a driver, by name, or null. */
 function dmHeadOf(name) { const k = dmPlain(name); if (!k || !DM.opt) return null; const h = k in DM_SAME ? DM_SAME[k] : DM.opt.byName[k]; return h && DM.opt.heads.includes(h) ? h : null; }
 const dmIsMade = (h) => /^(male|female)_ls/.test(h);
 /** A head's name for people: "Lando Norris", "Face 12". */
+const DM_NAMES = { zenith_driverfirst: 'Sonny Hayes', zenith_driversecond: 'Joshua Pearce', zenith_principal: 'Ruben Cervantes' };
 function dmHeadName(h) {
+  if (DM_NAMES[h]) return DM_NAMES[h];
   if (!h) return 'Black helmet'; if (dmIsMade(h)) return `${h.startsWith('f') ? 'Woman' : 'Man'} ${DM.opt.heads.filter(x => dmIsMade(x) && x[0] === h[0]).indexOf(h) + 1}`;
   return h.replace(/_malerig$/, '').replace(/-jr$/, '').split(/[_-]/).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
@@ -58,7 +73,7 @@ function dmTeam(c, s, id) {
   for (let j = i + 1; j < c.seasons.length; j++) { const x = teamOf(c.seasons[j], id); if (x) return { t: x, year: c.seasons[j].year }; }
   return null;
 }
-const DM_SUITS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'renault', aston: 'forceindia', rb: 'tororosso', sauber: 'sauber', audi: 'sauber', cadillac: 'cadillac', konnersport: 'konnersport' };
+const DM_SUITS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'renault', aston: 'forceindia', rb: 'tororosso', sauber: 'sauber', audi: 'sauber', cadillac: 'cadillac', konnersport: 'konnersport', apxgp: 'zenith' };
 const DM_SECOND = { renault: '#15151E', forceindia: '#FFFFFF', racingpoint: '#FFFFFF', manor: '#1F4FA3' };
 /** A team's suit that year: { suit } (the game's) or { design, colors, logo } (the plain one, painted). */
 function dmSuit(c, t, year) {
@@ -74,14 +89,17 @@ function dmSuit(c, t, year) {
 const DM_DESIGN = 'tier01_livery76';
 const dmHash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const _dmLogo = new Map(); const dmLogoKey = (u) => { if (!u) return ''; if (!_dmLogo.has(u)) _dmLogo.set(u, dmHash(u)); return _dmLogo.get(u); };
-/** What a driver's picture is made of: { head, suit | design, colors, logo, pose, key }, or null. */
+/** What a driver's picture is made of: { head, cap, suit | design, colors, logo }, or null. */
 function dmSpec(c, id, s, with_ = null) {
   if (!DM.opt) return null; const T = dmTeam(c, s, id); if (!T) return null;
   const L = with_ || dmCfg().list?.[bodyKey(c, id)] || {}; if (L.off) return null;
   const head = L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id));
-  return dmKeyed({ head, ...dmSuit(c, T.t, T.year), pose: L.pose || dmCfg().pose || DM_POSE });
+  return { head, cap: !!head && (L.cap ?? DM_CAPS.has(head)), ...dmSuit(c, T.t, T.year) };
 }
-function dmKeyed(sp) { sp.key = [sp.head || 'helmet', sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, sp.pose.replace('_idle01', ''), 'v' + DM_V].join('~'); return sp; }
+const dmTurned = (pose, kind) => dmCfg().turn?.[`${kind === 'head' ? 'head' : 'full'}|${pose}`]; // (a graphic's pose is turned as the full body is)
+const dmLook = (pose, kind) => `v${DM_V}${dmHash(JSON.stringify([dmLightNow(), dmTurned(pose, kind) ?? null]))}`;
+/** A picture's name: who, in what, in which pose ('full' or 'head' of it), in the light and turned as they are now. */
+const dmKey = (sp, pose, kind) => [(sp.head || 'helmet') + (sp.cap ? '-cap' : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', ''), kind, dmLook(pose, kind)].join('~');
 
 // ---- the pictures
 /** Reads once what the game (or, on a phone, the computer) has. */
@@ -100,25 +118,30 @@ function dmOptions() {
 function modelPic(c, id, s) {
   if (!dmCfg().on || !c || !id || !dmApi()) return null; s ||= curSeason(); if (!s) return null;
   if (!DM.opt) { dmOptions().then(o => { if (o) dmRefresh(); }); return null; }
-  const sp = dmSpec(c, id, s); return sp && dmGet(sp);
+  const sp = dmSpec(c, id, s); return sp && dmGet(sp, dmUse('full'), dmUse('head')).pic;
 }
-/** The same, waited for (the graphics and videos). */
-async function modelPicReady(c, id, s) {
+/** The same, waited for (the graphics and videos), in a pose of your own when it's given: then `stands` says where in the picture someone standing would be. */
+async function modelPicReady(c, id, s, pose = null) {
   if (!dmCfg().on || !c || !id || !dmApi()) return null; s ||= curSeason(); if (!s || !await dmOptions()) return null;
-  const sp = dmSpec(c, id, s); if (!sp) return null; dmGet(sp); const e = DM.pics.get(sp.key); return (await e.done) || null;
+  const sp = dmSpec(c, id, s); return (sp && await dmGet(sp, pose || dmUse('full'), pose ? null : dmUse('head')).done) || null;
 }
-function dmGet(sp) {
-  let e = DM.pics.get(sp.key); if (e && !(e.failed && Date.now() - e.failed > 60000)) return e.pic || null;
-  DM.pics.set(sp.key, e = { pic: null }); e.done = (async () => {
+/** One of the poses ticked for wins or poles, the same one every time for the same race (seed). */
+function dmPosed(use, seed) { const L = dmUse(use); return L.length ? L[Math.floor(seeded(`${seed}-${use}-pose`)() * L.length)] : null; }
+function dmGet(sp, full, head) {
+  const want = (head ? [[full, 'full'], [head, 'head']] : [[full, 'pose']]).map(([pose, kind]) => ({ pose, kind, key: dmKey(sp, pose, kind) })); const k = want.map(w => w.key).join('|');
+  let e = DM.pics.get(k); if (e && !(e.failed && Date.now() - e.failed > 60000)) return e;
+  DM.pics.set(k, e = { pic: null }); e.done = (async () => {
     try {
-      const [a, b] = await Promise.all([dmApi().picture(sp.key), dmApi().picture(sp.key + '~h')]);
-      if (a?.length && b?.length) e.pic = dmPic(a, b); else if (dmApi().model) e.pic = await dmMake(sp);
-    } catch (err) { console.warn('driver picture', sp.key, err); }
+      const got = await Promise.all(want.map(w => dmOne(w.key))); const miss = want.filter((w, i) => !got[i]);
+      if (miss.length && dmApi().model) { const made = await dmQueue(() => dmShoot(sp, miss)); want.forEach((w, i) => { got[i] ||= made[w.key]; }); }
+      if (got.every(Boolean)) e.pic = { url: got[0], head: got[1] || got[0], look: 'center', model: true, ...(head ? {} : { stands: DM_STANDS }) };
+    } catch (err) { console.warn('driver picture', k, err); }
     if (e.pic) dmRefresh(); else e.failed = Date.now(); return e.pic;
-  })(); return null;
+  })(); return e;
 }
+/** A picture already made, as an address to show, or null. */
+async function dmOne(key) { DM.urls ||= new Map(); if (DM.urls.has(key)) return DM.urls.get(key); const b = await dmApi().picture(key); if (!b?.length) return null; const u = dmUrl(b); DM.urls.set(key, u); return u; }
 const dmUrl = (b) => URL.createObjectURL(b instanceof Blob ? b : new Blob([b], { type: 'image/webp' }));
-const dmPic = (a, b) => ({ url: dmUrl(a), head: dmUrl(b), look: 'center', model: true });
 /** Redraws the page once a few have come in (not under your hands while you type, nor the editor). */
 function dmRefresh() {
   if (DM.wait) return; DM.wait = setTimeout(() => {
@@ -126,17 +149,58 @@ function dmRefresh() {
     if ((a && a.matches('input, textarea, select')) || $('#modal-root').innerHTML) { dmRefresh(); return; } render();
   }, DM.jobs ? 2500 : 120);
 }
-/** Makes one, after the ones before it. Not while a session is being driven: the game needs the computer. */
-function dmMake(sp) {
-  DM.jobs++; const run = (DM.chain || Promise.resolve()).then(async () => { while (typeof isLive === 'function' && isLive()) await new Promise(r => setTimeout(r, 10000)); return dmShoot(sp); }).finally(() => { DM.jobs--; });
+/** Work for the graphics card, one piece after another. Not while a session is being driven: the game needs the computer. */
+function dmQueue(work) {
+  DM.jobs++; const run = (DM.chain || Promise.resolve()).then(async () => { while (typeof isLive === 'function' && isLive()) await new Promise(r => setTimeout(r, 10000)); return work(); }).finally(() => { DM.jobs--; });
   DM.chain = run.catch(() => { }).then(() => new Promise(r => setTimeout(r, 60))); return run;
 }
-async function dmShoot(sp) {
-  const M = await dmModel(sp); try {
-    const full = dmStill(M, 'full'), head = dmStill(M, 'head'); const blob = (cv) => new Promise(r => cv.toBlob(r, 'image/webp', 0.9)); const [a, b] = [await blob(full), await blob(head)];
-    await Promise.all([dmApi().keep(sp.key, new Uint8Array(await a.arrayBuffer())), dmApi().keep(sp.key + '~h', new Uint8Array(await b.arrayBuffer()))]);
-    return dmPic(a, b);
-  } finally { if (M !== DM.cur) M.dispose(); }
+/** Makes the pictures asked for ([{ pose, kind, key }]) of one driver: { key: address }. */
+async function dmShoot(sp, want) {
+  const out = {}; for (const pose of new Set(want.map(w => w.pose))) {
+    const M = await dmModel({ ...sp, pose }); try {
+      for (const w of want.filter(x => x.pose === pose)) { const b = await new Promise(r => dmStill(M, w.kind).toBlob(r, 'image/webp', 0.9)); await dmApi().keep(w.key, new Uint8Array(await b.arrayBuffer())); (DM.urls ||= new Map()).set(w.key, out[w.key] = dmUrl(b)); }
+    } finally { M.dispose(); }
+  } return out;
+}
+
+// ---- the light
+/*
+  Shared by every driver: { bright, contrast, colour, warm: -50 to 50; side: -100 (from the left) to 100 }. The last step of
+  every material, so what the editor shows and what the pictures get are the same.
+*/
+const DM_LIGHT = { bright: 0, contrast: 0, colour: 0, warm: 0, side: -50 };
+const dmLightNow = () => ({ ...DM_LIGHT, ...dmCfg().light });
+const DM_GRADE = { value: null };
+const DM_GRADE_GL = '#include <dithering_fragment>\n{vec3 c=gl_FragColor.rgb*vec3(1.+.16*dmG.w,1.+.02*dmG.w,1.-.18*dmG.w);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,dmG.z);c=(c-.45)*dmG.y+.45;gl_FragColor.rgb=clamp(c,0.,1.);OPAQUE}';
+function dmGraded(m) {
+  const was = m.onBeforeCompile, solid = !m.transparent; // (what isn't see-through never is, whatever its texture keeps in its fourth channel)
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = function () { return (key.call(this) || '') + solid; };
+  m.onBeforeCompile = (q, r) => { was.call(m, q, r); q.uniforms.dmG = DM_GRADE; q.fragmentShader = 'uniform vec4 dmG;\n' + q.fragmentShader.replace('#include <dithering_fragment>', DM_GRADE_GL.replace('OPAQUE', solid ? 'gl_FragColor.a=1.;' : '')); }; return m;
+}
+function dmLight(M) {
+  const L = dmLightNow(); DM.R.toneMappingExposure = 0.8 * 2 ** (L.bright / 40); DM_GRADE.value ||= new THREE.Vector4(); DM_GRADE.value.set(0, 1.06 + L.contrast / 100, 1.22 + L.colour / 50, 0.1 + L.warm / 50);
+  const a = L.side / 100 * 1.25; M.key.position.set(Math.sin(a) * 4.4, 3.2, Math.cos(a) * 4.4); M.rim.position.set(L.side > 0 ? -2.5 : 2.5, 2.5, -2.5);
+}
+
+// ---- a car for a team without a picture of one
+/*
+  F1 25's own car in the team's main colour, with its logo on the side (Racing Point, Manor, the teams you make up…).
+  Made the first time it's needed and kept like the drivers' pictures. Taking a team's car picture away keeps it away.
+*/
+function paintedCar(c, id) {
+  if (!c || !id || !dmApi() || (id !== MYTEAM && hasOwn(state.images?.cars, id))) return null; const m = teamMeta(c, id); const col = (id === MYTEAM && c.myTeam?.color) || m?.color; if (!/^#[0-9a-f]{6}$/i.test(col || '')) return null;
+  const logo = teamLogoUrl(c, id); const key = `car~${dmHash(col.toLowerCase() + dmLogoKey(logo))}~v1`; DM.cars ||= new Map(); let e = DM.cars.get(key); if (e && !(e.failed && Date.now() - e.failed > 60000)) return e.url || null;
+  DM.cars.set(key, e = { url: null }); e.done = (async () => {
+    try { const b = await dmApi().picture(key); if (b?.length) e.url = dmUrl(b); else if (edApi()?.carModel) e.url = await dmQueue(async () => { const x = await dmPaintCar(col, logo); await dmApi().keep(key, new Uint8Array(await x.arrayBuffer())); return dmUrl(x); }); } catch (err) { console.warn('car picture', id, err.message); }
+    if (e.url) dmRefresh(); else e.failed = Date.now(); return e.url;
+  })(); return null;
+}
+/** A team's car picture, waited for when it's still to be painted (the graphics and videos). */
+async function carPhotoReady(c, id) { const u = carPhoto(c, id); if (u || !c || !id) return u; await Promise.all([...(DM.cars?.values() || [])].map(e => e.done)); return carPhoto(c, id); }
+async function dmPaintCar(col, logo) {
+  const im = await loadImg(await edRenderCarPicture({ year: 2025, w: 64, h: 64, base: { color: col }, layers: [] })); const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; const g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+  const l = logo && await loadImg(logo); if (l) { const w = l.naturalWidth || 256, h = l.naturalHeight || 256, k = Math.min(130 / w, 52 / h); g.imageSmoothingQuality = 'high'; g.globalAlpha = 0.95; g.drawImage(l, 600 - w * k / 2, 322 - h * k / 2, w * k, h * k); }
+  return new Promise(r => cv.toBlob(r, 'image/webp', 0.92));
 }
 
 // ---- drawing
@@ -149,10 +213,11 @@ function dmRenderer() {
   const box = (x, y, z, w, h, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(i, i, i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); rs.add(m); };
   box(-5, 3, 4, 4, 5, 4); box(5, 2, 3, 3, 5, 2); box(0, 6, 0, 6, 6, 2.5); box(3, 2, -6, 3, 5, 3); DM.env = pm.fromScene(rs, 0.03).texture; pm.dispose(); return R;
 }
-const dmTurn = (pose) => (/pose0[67]/.test(pose) ? 30 : -20) * Math.PI / 180; // tilted to one side, like the official pictures (two of the stances are already turned: back towards us)
+/** How far a pose is turned in a view, in radians: as it was dragged, else the face looking at the camera. */
+const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -176,9 +241,9 @@ async function dmModel(sp) {
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular*=diffuseColor.rgb*2.5;reflectedLight.indirectSpecular*=diffuseColor.rgb*2.5;');
     }; return m;
   };
-  // eyes: the iris (the middle of the texture) deeper and fuller, as the game lights it, or brown eyes look grey
-  const eyes = () => { const m = std({ map: T(pick('eye', '_d'), true), color: 0xb8b0aa, roughness: 0.12, envMapIntensity: 0.18 }); m.customProgramCacheKey = () => 'eyes';
-    m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat ir=1.-smoothstep(.115,.14,distance(vUv,vec2(.5)));vec3 ic=max(vec3(0.),mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.7));diffuseColor.rgb=mix(diffuseColor.rgb,ic*vec3(.48,.4,.31),ir);'); }; return m; };
+  // eyes: the iris (the middle of the texture) a little fuller
+  const eyes = () => { const m = std({ map: T(pick('eye', '_d'), true), color: 0xf0ece8, roughness: 0.12, envMapIntensity: 0.18 }); m.customProgramCacheKey = () => 'eyes';
+    m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat ir=1.-smoothstep(.115,.14,distance(vUv,vec2(.5)));vec3 ic=max(vec3(0.),mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.15));diffuseColor.rgb=mix(diffuseColor.rgb,ic,ir);'); }; return m; };
   // the plain suit: its pattern's map says where each of the team's colours goes
   const painted = () => {
     const m = std({ map: T(`${sp.design}_livery_v2_m`), normalMap: T(`${sp.design}_livery_v2_n`), roughness: 0.8 }); const [a, b] = sp.colors; const col = [lin('#121318'), lin(a), lin(b), lin(dmThird(a, b))];
@@ -186,7 +251,7 @@ async function dmModel(sp) {
   };
   const decal = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   let badge = null; if (!sp.suit && sp.logo) { const im = await loadImg(sp.logo); if (im) { const cv = document.createElement('canvas'); cv.width = cv.height = 512; const w = im.naturalWidth || 512, h = im.naturalHeight || 512, k = Math.min(480 / w, 480 / h); cv.getContext('2d').drawImage(im, 256 - w * k / 2, 256 - h * k / 2, w * k, h * k); badge = new THREE.CanvasTexture(cv); badge.flipY = false; badge.encoding = THREE.sRGBEncoding; badge.anisotropy = 8; gone.push(badge); } }
-  const mat = (n) => n === 'eye_shadow' ? new THREE.MeshBasicMaterial({ color: 0, map: T((J.mats.eye_shadow || [])[0]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
+  const mat = (n) => n === 'eye_shadow' ? new THREE.MeshBasicMaterial({ color: 0, map: T((J.mats.eye_shadow || [])[0]), transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
     : n === 'livery_v2_badge' ? badge && std({ map: badge, roughness: 0.7, ...decal })
     : /logo/.test(n) ? std({ map: T(pick('livery_v2_logo', '_d'), true), roughness: 0.7, ...decal })
     : n === 'livery_v2' ? (sp.suit ? std({ map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.8 }) : painted())
@@ -195,43 +260,60 @@ async function dmModel(sp) {
     : n === 'eyes' ? eyes()
     : n === 'mouth' ? std({ map: T('charname_teeth_d', true), roughness: 0.3 })
     : n === 'arm' ? std({ map: T('male_arm_d', true), normalMap: T('male_arm_n'), roughness: 0.55 })
+    : n === 'cap' ? std(sp.suit ? { map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.85 } : { color: new THREE.Color(sp.colors[0]).convertSRGBToLinear(), normalMap: T(pick(n, '_n')), roughness: 0.85 })
     : n === 'balaclava' ? std({ color: 0x0b0b0d, roughness: 0.95 })
     : n === 'helmet' ? new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.4, reflectivity: 0.3, clearcoat: 0.55, clearcoatRoughness: 0.12, envMapIntensity: 0.4, side })
     : n === 'visor' ? new THREE.MeshPhysicalMaterial({ color: 0x050608, roughness: 0.1, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.45, side })
     : n === 'boots' && !sp.suit ? std({ color: 0x020203, roughness: 0.7 })
     : std({ map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.75 });
   const scene = new THREE.Scene(), G = new THREE.Group(); scene.add(G); scene.environment = DM.env;
-  const key = new THREE.DirectionalLight(0xfff4ea, 1.5); key.position.set(-2, 3.2, 3.5); key.target.position.set(0, 1, 0); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2, near: 0.1, far: 10 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.004; key.shadow.radius = 4;
+  const key = new THREE.DirectionalLight(0xfff4ea, 1.5); key.position.set(-2, 3.2, 3.5); key.target.position.set(0, 1, 0); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.1, far: 10 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.004; key.shadow.radius = 4;
   const rim = new THREE.DirectionalLight(0xdfeaff, 1.2); rim.position.set(2.5, 2.5, -2.5); scene.add(key, key.target, rim);
   let top = 0, hx = 0, hz = 0; const box = {};
   for (const p of J.parts) {
     const m = mat(p.name); if (!m) continue; const g = new THREE.BufferGeometry(); const F = (q, n) => new THREE.BufferAttribute(at(Float32Array, q), n); gone.push(m, g);
     g.setAttribute('position', F(p.pos, 3)); g.setAttribute('normal', F(p.nor, 3)); g.setAttribute('tangent', F(p.tan, 4)); g.setAttribute('uv', F(/logo|badge/.test(p.name) && p.uv2 ? p.uv2 : p.uv, 2)); g.setIndex(new THREE.BufferAttribute(at(Uint32Array, p.idx), 1));
+    dmGraded(m);
     const o = new THREE.Mesh(g, m); o.castShadow = !/lash|logo|badge|eye_sh/.test(p.name); o.receiveShadow = true; G.add(o);
-    if (p.name === 'hair') { const m2 = hair(true); gone.push(m2); const o2 = new THREE.Mesh(g, m2); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
+    if (p.name === 'hair') { const m2 = dmGraded(hair(true)); gone.push(m2); const o2 = new THREE.Mesh(g, m2); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
     if (sp.head && /^(eyes|hair|head_cutscene)$/.test(p.name)) { g.computeBoundingBox(); box[p.name] = (box[p.name] || new THREE.Box3()).union(g.boundingBox); }
     if (p.name === (sp.head ? 'head_cutscene' : 'helmet')) { g.computeBoundingBox(); const b = g.boundingBox; top = b.max.y + (sp.head ? 0.015 : 0); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
   }
   // a plain head (Sainz, most of the legends) stops at the hairline: measured from the eyes, with the hair, instead
   const eye = box.eyes && (box.eyes.min.y + box.eyes.max.y) / 2; if (eye && top < eye + 0.1) { top = eye + 0.137; const b = box.head_cutscene.clone(); if (box.hair) b.union(box.hair); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
-  return { scene, G, key: sp.key, top, hx, hz, turn: dmTurn(sp.pose), dispose() { key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
+  // a celebration from the podium: stood on the floor
+  if (!/^happy/.test(sp.pose)) { let lo = 9; J.parts.forEach(p => { if (p.name === 'boots') { const a = at(Float32Array, p.pos); for (let i = 1; i < a.length; i += 3) lo = Math.min(lo, a[i]); } }); if (lo < 9) { G.position.y = -lo; top -= lo; } }
+  return { scene, G, pose: sp.pose, key, rim, top, hx, hz, look: J.look || 0, dispose() { key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
 }
 /** The pattern's third colour: white or near black, whichever stands off the other two. */
 function dmThird(a, b) { const l = (h) => { const q = new THREE.Color(h); return 0.3 * q.r + 0.59 * q.g + 0.11 * q.b; }; return (l(a) + l(b)) / 2 > 0.55 ? '#17181E' : '#F4F4F2'; }
 /** Draws a model on the renderer's canvas: what's in view is h metres tall around (x, y), at w x ht pixels. */
-function dmDraw(M, w, ht, { h, y, x = 0, turn = M.turn }) {
-  const R = DM.R; R.setSize(w, ht, false); R.setClearColor(0, 0); M.G.rotation.y = turn; const d = h / 2 / Math.tan(12 * Math.PI / 180), cam = new THREE.PerspectiveCamera(24, w / ht, 0.05, 50); cam.position.set(x, y + 0.05, d); cam.lookAt(x, y, 0); R.render(M.scene, cam);
+function dmDraw(M, w, ht, { h, y, x = 0, turn = 0 }) {
+  const R = DM.R; dmLight(M); R.setSize(w, ht, false); R.setClearColor(0, 0); M.G.rotation.y = turn; const d = h / 2 / Math.tan(12 * Math.PI / 180), cam = new THREE.PerspectiveCamera(24, w / ht, 0.05, 50); cam.position.set(x, y + 0.05, d); cam.lookAt(x, y, 0); R.render(M.scene, cam);
 }
-const dmHeadX = (M, turn = M.turn) => M.hx * Math.cos(turn) + M.hz * Math.sin(turn);
-const DM_VIEW = { full: [760, 1400], head: [512, 512] };
-/** A still on a canvas: 'full' (head to boots) or 'head' (chest up), drawn at twice the size and brought down. */
-function dmStill(M, kind, turn = M.turn) {
-  const [w, h] = DM_VIEW[kind]; dmDraw(M, w * 2, h * 2, kind === 'full' ? { h: M.top + 0.16, y: (M.top - 0.04) / 2, turn } : { h: 0.5, y: M.top - 0.225, x: dmHeadX(M, turn), turn });
+const dmHeadX = (M, turn) => M.hx * Math.cos(turn) + M.hz * Math.sin(turn);
+const DM_VIEW = { full: [760, 1400], head: [512, 512], pose: [1600, 1960] };
+// a celebration's picture: room for the arms and legs, always at the same size, whatever the pose
+const DM_PXM = 740, DM_STANDS = { cx: 800, top: 1900 - Math.round(1.8 * DM_PXM), h: Math.round(1.8 * DM_PXM) };
+/** What a view of a model shows: its height in metres and middle (see dmDraw), and how wide it has to be for its height. */
+function dmFrame(M, kind, turn) {
+  if (kind === 'head') return { h: 0.5, y: M.top - 0.225, x: dmHeadX(M, turn), turn };
+  if (kind === 'pose') return { h: DM_VIEW.pose[1] / DM_PXM, y: DM_VIEW.pose[1] / DM_PXM / 2 - 60 / DM_PXM, turn };
+  const b = dmBox(M, turn), h = b.hi + 0.12; return { h, y: h / 2 - 0.05, x: (b.x0 + b.x1) / 2, turn, wide: (b.x1 - b.x0 + 0.08) / h };
+}
+/** How much room a model takes when it's turned: from x0 to x1, up to hi. */
+function dmBox(M, turn) {
+  const c = Math.cos(turn), n = Math.sin(turn); let x0 = 9, x1 = -9, hi = 0; M.G.children.forEach(o => { const p = o.geometry.attributes.position.array; for (let i = 0; i < p.length; i += 9) { const x = p[i] * c + p[i + 2] * n; if (x < x0) x0 = x; if (x > x1) x1 = x; if (p[i + 1] > hi) hi = p[i + 1]; } });
+  return { x0, x1, hi: hi + M.G.position.y };
+}
+/** A still on a canvas: 'full' (head to boots), 'head' (chest up) or 'pose' (see DM_STANDS), drawn at twice the size and brought down. */
+function dmStill(M, kind, turn = dmTurn(M, kind)) {
+  let [w, h] = DM_VIEW[kind]; const V = dmFrame(M, kind, turn); w = Math.max(w, Math.ceil(h * (V.wide || 0))); dmDraw(M, w * 2, h * 2, V);
   const step = document.createElement('canvas'); step.width = w; step.height = h; const g = step.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(DM.R.domElement, 0, 0, w, h); if (DM.tab?.isConnected) dmPaint(); return step;
 }
 
 // ---- the Editor's Driver tab
-const DMT = { id: null, year: null, turn: 0, zoom: 'full', find: '', faces: '', busy: 0, n: 0 };
+const DMT = { id: null, year: null, page: 'driver', pose: null, zoom: 'full', find: '', faces: '', busy: 0, n: 0 };
 /** Everyone you can dress: you, the grid, then everyone else who has raced or been added. */
 function dmPeople(c) {
   const s = latestSeason(); const seen = new Set(); const add = (ids) => ids.filter(d => d && !seen.has(d) && seen.add(d)); const me = add([PLAYER]);
@@ -243,7 +325,7 @@ function dmWore(c, id) { const out = []; for (const s of c.seasons.slice().rever
 function dmTabMount(root) {
   let el = DM.tab; if (!el) {
     el = DM.tab = document.createElement('div'); el.className = 'dm';
-    el.addEventListener('click', dmClick); el.addEventListener('change', dmChange); el.addEventListener('input', (e) => { if (e.target.id === 'dm-find') { DMT.find = e.target.value; dmList(); } if (e.target.id === 'dm-ffind') { DMT.faces = e.target.value; dmFaces(); } });
+    el.addEventListener('click', dmClick); el.addEventListener('change', dmChange); el.addEventListener('input', (e) => { if (e.target.id === 'dm-find') { DMT.find = e.target.value; dmList(); } if (e.target.dataset.dmlight) { const d = dmSet(); d.light = { ...d.light, [e.target.dataset.dmlight]: +e.target.value }; dmLights(); dmPaint(); } if (e.target.id === 'dm-ffind') { DMT.faces = e.target.value; dmFaces(); } });
   }
   if (el.parentElement !== root) root.appendChild(el); if (!career()) { el.innerHTML = '<div class="panel"><div class="panel-b muted">Start a career first: the suits come from it.</div></div>'; return; }
   if (!DM.opt) {
@@ -254,35 +336,51 @@ function dmTabMount(root) {
 }
 function dmBuild() {
   const c = career(); if (DMT.career !== c.id) { DMT.career = c.id; DMT.id = PLAYER; DMT.year = null; }
-  DM.tab.innerHTML = `<div class="dm-ed">
-    <section class="panel he-panel"><div class="he-ph"><span class="label">Driver</span></div><div class="he-pb"><input class="he-search" id="dm-find" placeholder="Find a driver" value="${esc(DMT.find)}"><div id="dm-list"></div></div></section>
+  const poses = DMT.page === 'poses', range = (k, n, min, max) => `<div class="he-prow"><span>${n}</span><input type="range" data-dmlight="${k}" min="${min}" max="${max}" step="1"><span class="v" data-dmlv="${k}"></span></div>`;
+  DM.tab.innerHTML = `<div class="dm-ed ${poses ? 'dm-poses' : ''}">
+    ${poses ? '' : `<section class="panel he-panel"><div class="he-ph"><span class="label">Driver</span></div><div class="he-pb"><input class="he-search" id="dm-find" placeholder="Find a driver" value="${esc(DMT.find)}"><div id="dm-list"></div></div></section>`}
     <section class="panel he-view dm-view" id="dm-view"><canvas id="dm-cv"></canvas>
-      <div class="he-vbar"><div class="he-row" id="dm-years"></div><div class="he-row"><div class="seg he-seg"><button data-dmzoom="full">Full body</button><button data-dmzoom="head">Chest up</button></div><button class="btn sm" data-dm="straight" title="Back to the angle the pictures use">Reset angle</button></div></div>
-      <div class="he-msg" id="dm-msg"></div><div class="he-foot"><span class="he-hint">Drag to turn · the suit comes from your career, so it changes with the team</span></div></section>
-    <section class="panel he-panel"><div class="he-ph"><span class="label">Face</span><span class="muted he-small" id="dm-face"></span></div><div class="he-pb"><div class="he-row"><button class="btn sm" data-dm="prev" title="Previous face">‹</button><button class="btn sm" data-dm="next" title="Next face">›</button><button class="btn sm ghost" data-dm="auto" id="dm-auto">Automatic</button></div><input class="he-search" id="dm-ffind" placeholder="Find a face" value="${esc(DMT.faces)}"><div id="dm-faces"></div></div>
-      <div class="he-ph he-bt"><span class="label">Stance</span></div><div class="he-pb" style="flex:0 0 auto"><select id="dm-pose"></select><label class="he-chk" style="margin-top:8px"><input type="checkbox" id="dm-poseall"> Use it for every driver</label><div id="dm-design"></div></div></section></div>
+      <div class="he-vbar"><div class="he-row" id="dm-years"></div><div class="he-row"><div class="seg he-seg"><button data-dmzoom="full">Full body</button><button data-dmzoom="head">Profile</button></div></div></div>
+      <div class="he-msg" id="dm-msg"></div><div class="he-foot dm-foot"><span class="he-hint" id="dm-hint"></span><button class="btn sm" data-dm="straight" title="Back to the face looking at the camera">Reset angle</button></div></section>
+    ${poses ? `<section class="panel he-panel dm-plist"><div class="he-ph"><span class="label">Poses</span><button class="btn sm" data-dm="back">Back to the drivers</button></div><div class="he-pb"><div class="dm-ph"><span></span>${DM_USES.map(([, n, tip]) => `<b title="${esc(tip)}">${n}</b>`).join('')}</div><div id="dm-poses"></div></div><div class="he-ph he-bt"><span class="muted he-small">Every driver shares these. Full body and Profile use one pose each. Wins and poles pick one of theirs at random, and two or more for Champion make a collage.</span></div></section>`
+    : `<section class="panel he-panel"><div class="he-ph"><span class="label">Face</span><span class="muted he-small" id="dm-face"></span></div><div class="he-pb dm-facebox"><div class="he-row"><button class="btn sm" data-dm="prev" title="Previous face">‹</button><button class="btn sm" data-dm="next" title="Next face">›</button><button class="btn sm ghost" data-dm="auto" id="dm-auto">Automatic</button></div><input class="he-search" id="dm-ffind" placeholder="Find a face" value="${esc(DMT.faces)}"><div id="dm-faces"></div></div>
+      <div class="he-ph he-bt"><label class="he-chk"><input type="checkbox" id="dm-cap"> Wears the team cap</label></div><div class="he-pb dm-part" id="dm-design"></div>
+      <div class="he-ph he-bt"><span class="label">Light, for every driver</span><button class="btn sm ghost" data-dm="light0">Reset</button></div><div class="he-pb dm-part">${range('bright', 'Brightness', -50, 50)}${range('contrast', 'Contrast', -50, 50)}${range('colour', 'Colour', -50, 50)}${range('warm', 'Warmth', -50, 50)}${range('side', 'Side', -100, 100)}</div>
+      <div class="he-ph he-bt"><button class="btn" data-dm="poses" style="flex:1">Poses…</button></div></section>`}</div>
     <div class="he-bottom"><label class="he-chk"><input type="checkbox" id="dm-on"> <b>Show these in Pitwall</b> <span class="muted he-small">in place of the drivers’ own pictures</span></label>
-      <div class="he-row"><span class="muted he-small" id="dm-status"></span><label class="he-chk he-small" title="Keep this driver’s own pictures"><input type="checkbox" id="dm-off"> Not for this driver</label><button class="btn" data-dm="save-head">Save chest-up PNG</button><button class="btn" data-dm="save-full">Save full-body PNG</button><button class="btn primary" data-dm="grid">Make the whole grid</button></div></div>`;
+      <div class="he-row"><span class="muted he-small" id="dm-status"></span><label class="he-chk he-small" title="Keep this driver’s own pictures"><input type="checkbox" id="dm-off"> Not for this driver</label><button class="btn" data-dm="save-head">Save profile PNG</button><button class="btn" data-dm="save-full">Save full-body PNG</button><button class="btn primary" data-dm="grid">Make the whole grid</button></div></div>`;
   const v = DM.tab.querySelector('#dm-view'); let from = null;
-  v.addEventListener('pointerdown', (e) => { if (e.target.closest('button, select, input')) return; from = [e.clientX, DMT.turn]; v.setPointerCapture(e.pointerId); });
-  v.addEventListener('pointermove', (e) => { if (from) { DMT.turn = from[1] + (e.clientX - from[0]) * 0.01; dmPaint(); } }); v.addEventListener('pointerup', () => { from = null; });
+  v.addEventListener('pointerdown', (e) => { if (e.target.closest('button, select, input')) return; if (!DM.cur) return; from = [e.clientX, dmTurn(DM.cur, DMT.zoom) * 180 / Math.PI]; v.setPointerCapture(e.pointerId); });
+  v.addEventListener('pointermove', (e) => { if (from && DM.cur) { const d = dmSet(); (d.turn ||= {})[`${DMT.zoom}|${DM.cur.pose}`] = Math.round((((from[1] + (e.clientX - from[0]) * 0.5) % 360) + 540) % 360 - 180); dmPaint(); } });
+  const done = () => { if (from) { from = null; dmChanged(); } }; v.addEventListener('pointerup', done); v.addEventListener('pointercancel', done);
   if (DMT.ro) DMT.ro.disconnect(); DMT.ro = new ResizeObserver(() => dmPaint()); DMT.ro.observe(v); dmPanels(); dmShow();
 }
+/** The light or an angle has changed: the pictures made before go, and are made again as they're needed. */
+function dmChanged() { store.save(); clearTimeout(DMT.tidy); DMT.tidy = setTimeout(() => { DM.pics.clear(); dmApi()?.tidy?.([...new Set(DM_ALL.flatMap(([p]) => [dmLook(p, 'full'), dmLook(p, 'head')]))]); }, 1500); }
+/** The pose on show: the one picked on the poses page, else the one this view uses. */
+const dmShown = () => (DMT.page === 'poses' && DMT.pose) || dmUse(DMT.zoom);
 const dmChoice = () => dmCfg().list?.[bodyKey(career(), DMT.id)] || {};
 /** Changes a choice for the driver being dressed (undefined takes it away). */
 function dmChoose(patch) { const L = dmSet().list, k = bodyKey(career(), DMT.id); const o = { ...L[k], ...patch }; for (const x of Object.keys(o)) if (o[x] === undefined) delete o[x]; if (Object.keys(o).length) L[k] = o; else delete L[k]; store.save(); dmPanels(); dmShow(); }
 function dmSeasonShown() { const c = career(); return c.seasons.find(s => s.year === DMT.year && teamOf(s, DMT.id)) || latestSeason(); }
 function dmPanels() {
-  const c = career(), q = (x) => DM.tab.querySelector(x), L = dmChoice(); dmList(); dmFaces();
-  const sp = dmSpec(c, DMT.id, dmSeasonShown(), { ...L, off: false }); q('#dm-face').textContent = sp ? dmHeadName(sp.head) : '';
+  const c = career(), q = (x) => DM.tab.querySelector(x), L = dmChoice(); if (DMT.page === 'poses') dmPoseList(); else { dmList(); dmFaces(); }
+  const sp = dmSpec(c, DMT.id, dmSeasonShown(), { ...L, off: false }); q('#dm-hint').textContent = `${dmPoseName(dmShown())} · drag to turn: every driver’s ${DMT.zoom === 'head' ? 'profile' : 'full-body'} picture uses this angle`;
+  q('#dm-on').checked = !!dmCfg().on; q('#dm-off').checked = !!L.off; DM.tab.querySelectorAll('[data-dmzoom]').forEach(b => b.classList.toggle('on', b.dataset.dmzoom === DMT.zoom)); dmYears(c, sp); if (DMT.page === 'poses') return; dmLights();
+  q('#dm-cap').checked = !!sp?.cap; q('#dm-cap').disabled = !sp?.head; q('#dm-face').textContent = sp ? dmHeadName(sp.head) : '';
   q('#dm-auto').classList.toggle('on', !L.head); q('#dm-auto').title = dmHeadOf(dmName(c, DMT.id)) ? 'Their own face' : 'The game has no face for this driver: a black helmet';
-  q('#dm-pose').innerHTML = DM_POSES.map(([v, n]) => `<option value="${v}" ${(sp?.pose || DM_POSE) === v ? 'selected' : ''}>${n}</option>`).join('');
-  q('#dm-poseall').checked = !L.pose; q('#dm-on').checked = !!dmCfg().on; q('#dm-off').checked = !!L.off;
-  // the seasons they've raced: each in that year's suit
-  const wore = dmWore(c, DMT.id), now = dmSeasonShown(); q('#dm-years').innerHTML = wore.length > 1 ? `<select class="he-mini" id="dm-year" title="The suit follows the team they drove for that year">${wore.map(w => `<option value="${w.year}" ${w.s === now ? 'selected' : ''}>${w.year} · ${esc(w.t.name)}</option>`).join('')}</select>` : sp ? `<span class="muted he-small">${esc(dmTeam(c, now, DMT.id).t.name)}</span>` : '';
   // My Team's suit: one of the game's patterns, in its colours
-  const T = dmTeam(c, now, DMT.id)?.t; q('#dm-design').innerHTML = T?.id === MYTEAM ? `<div class="he-row" style="margin-top:10px"><span class="muted he-small">Your team’s suit</span><select id="dm-pattern">${DM.opt.designs.map((d, i) => `<option value="${d}" ${sp?.design === d ? 'selected' : ''}>Pattern ${i + 1}</option>`).join('')}</select></div>` : '';
-  DM.tab.querySelectorAll('[data-dmzoom]').forEach(b => b.classList.toggle('on', b.dataset.dmzoom === DMT.zoom));
+  const T = dmTeam(c, dmSeasonShown(), DMT.id)?.t; q('#dm-design').innerHTML = T?.id === MYTEAM ? `<div class="he-row"><span class="muted he-small">Your team’s suit</span><select id="dm-pattern">${DM.opt.designs.map((d, i) => `<option value="${d}" ${sp?.design === d ? 'selected' : ''}>Pattern ${i + 1}</option>`).join('')}</select></div>` : '';
+}
+/** The seasons they've raced: each in that year's suit. */
+function dmYears(c, sp) {
+  const wore = dmWore(c, DMT.id), now = dmSeasonShown(); DM.tab.querySelector('#dm-years').innerHTML = wore.length > 1 ? `<select class="he-mini" id="dm-year" title="The suit follows the team they drove for that year">${wore.map(w => `<option value="${w.year}" ${w.s === now ? 'selected' : ''}>${w.year} · ${esc(w.t.name)}</option>`).join('')}</select>` : sp ? `<span class="muted he-small">${esc(dmTeam(c, now, DMT.id).t.name)}</span>` : '';
+}
+function dmLights() { const L = dmLightNow(); DM.tab.querySelectorAll('[data-dmlight]').forEach(x => { if (document.activeElement !== x) x.value = L[x.dataset.dmlight]; }); DM.tab.querySelectorAll('[data-dmlv]').forEach(x => { const k = x.dataset.dmlv, v = L[k]; x.textContent = k === 'side' ? (v < -5 ? 'left' : v > 5 ? 'right' : 'front') : (v > 0 ? '+' : '') + v; }); }
+/** Every pose with its ticks: a click on its name shows it on the driver. */
+function dmPoseList() {
+  const on = dmShown(), used = Object.fromEntries(DM_USES.map(([k]) => [k, [].concat(dmUse(k))])); const el = DM.tab.querySelector('#dm-poses');
+  el.innerHTML = DM_POSES.map(([h, L]) => `<div class="he-group"><span class="label">${h}</span></div>${L.map(([p, n]) => `<div class="dm-prow ${p === on ? 'on' : ''}"><button class="dm-who" data-pose="${p}"><span>${n}</span></button>${DM_USES.map(([k, t]) => `<label title="${esc(n)}: ${t}"><input type="checkbox" data-use="${k}" data-p="${p}" aria-label="${esc(n)}: ${t}" ${used[k].includes(p) ? 'checked' : ''}></label>`).join('')}</div>`).join('')}`).join('');
 }
 function dmList() {
   const c = career(), s = latestSeason(), f = dmPlain(DMT.find);
@@ -300,34 +398,40 @@ function dmFaces() {
 async function dmShow() {
   const n = ++DMT.n, c = career(), msg = (t) => { const m = DM.tab.querySelector('#dm-msg'); if (m) { m.innerHTML = t; m.style.display = t ? '' : 'none'; } };
   const sp = dmSpec(c, DMT.id, dmSeasonShown(), { ...dmChoice(), off: false }); if (!sp) { msg('This driver hasn’t raced for a team in your career yet.'); return; }
-  if (DM.cur?.key === sp.key) { msg(''); dmPaint(); return; } msg('<span class="spinner"></span>');
+  sp.pose = dmShown(); const key = JSON.stringify(sp); if (DM.curKey === key && DM.cur) { msg(''); dmPaint(); return; } msg('<span class="spinner"></span>');
   await (DMT.run = (DMT.run || Promise.resolve()).then(async () => { // (one at a time; the ones passed over while it read are skipped)
-    if (n !== DMT.n) return; try { const M = await dmModel(sp); DM.cur?.dispose(); DM.cur = M; if (n === DMT.n) { msg(''); dmPaint(); } } catch (e) { if (n === DMT.n) msg(esc(e.message)); }
+    if (n !== DMT.n) return; try { const M = await dmModel(sp); DM.cur?.dispose(); DM.cur = M; DM.curKey = key; if (n === DMT.n) { msg(''); dmPaint(); } } catch (e) { if (n === DMT.n) msg(esc(e.message)); }
   }));
 }
 function dmPaint() {
-  const cv = DM.tab?.querySelector('#dm-cv'), v = DM.tab?.querySelector('#dm-view'); if (!DM.cur || !cv || !v.clientWidth || ED.tab !== 'driver') return; const M = DM.cur, k = Math.min(2, (window.devicePixelRatio || 1) * 1.5), w = Math.round(v.clientWidth * k), h = Math.round(v.clientHeight * k), turn = M.turn + DMT.turn;
-  dmDraw(M, w, h, DMT.zoom === 'full' ? { h: M.top + 0.35, y: M.top / 2, turn } : { h: 0.62, y: M.top - 0.24, x: dmHeadX(M, turn), turn });
+  const cv = DM.tab?.querySelector('#dm-cv'), v = DM.tab?.querySelector('#dm-view'); if (!DM.cur || !cv || !v.clientWidth || ED.tab !== 'driver') return; const M = DM.cur, k = Math.min(2, (window.devicePixelRatio || 1) * 1.5), w = Math.round(v.clientWidth * k), h = Math.round(v.clientHeight * k), turn = dmTurn(M, DMT.zoom);
+  const room = DMT.zoom === 'full' && (M.hi ??= dmBox(M, 0).hi) + 0.25; dmDraw(M, w, h, room ? { h: Math.max(room, 2 / (w / h)), y: Math.max(room, 2 / (w / h)) / 2 - 0.16, turn } : { h: 0.62, y: M.top - 0.24, x: dmHeadX(M, turn), turn });
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const g = cv.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(DM.R.domElement, 0, 0);
 }
 async function dmClick(e) {
-  const t = e.target.closest('[data-dm],[data-who],[data-face],[data-dmzoom]'); if (!t) return;
+  const t = e.target.closest('[data-dm],[data-who],[data-face],[data-dmzoom],[data-pose]'); if (!t) return;
   if (t.dataset.who) { DMT.id = t.dataset.who; DMT.year = null; dmPanels(); dmShow(); return; }
   if (t.dataset.face) { const f = t.dataset.face; dmChoose({ head: f === (dmHeadOf(dmName(career(), DMT.id)) || 'helmet') ? undefined : f }); return; }
-  if (t.dataset.dmzoom) { DMT.zoom = t.dataset.dmzoom; dmPanels(); dmPaint(); return; }
+  if (t.dataset.dmzoom) { DMT.zoom = t.dataset.dmzoom; dmPanels(); dmShow(); return; }
+  if (t.dataset.pose) { DMT.pose = t.dataset.pose; dmPanels(); dmShow(); return; }
   const a = t.dataset.dm;
   if (a === 'prev' || a === 'next') { const L = dmFaceList(), cur = dmChoice().head || dmHeadOf(dmName(career(), DMT.id)) || 'helmet'; dmChoose({ head: L[(L.indexOf(cur) + (a === 'next' ? 1 : L.length - 1)) % L.length] }); DM.tab.querySelector('#dm-faces .on')?.scrollIntoView({ block: 'nearest' }); }
   if (a === 'auto') dmChoose({ head: undefined });
-  if (a === 'straight') { DMT.turn = 0; dmPaint(); }
+  if (a === 'straight' && DM.cur) { const d = dmSet(); if (d.turn) delete d.turn[`${DMT.zoom}|${DM.cur.pose}`]; dmPaint(); dmChanged(); }
+  if (a === 'light0') { delete dmSet().light; dmLights(); dmPaint(); dmChanged(); }
+  if (a === 'poses' || a === 'back') { DMT.page = a === 'poses' ? 'poses' : 'driver'; DMT.pose = null; dmBuild(); }
   if (a === 'game') { const r = await edApi().pickGame(); if (r?.ok) { DM.opt = null; dmTabMount(ED.root); } else if (r?.error) toast(r.error); }
-  if ((a === 'save-full' || a === 'save-head') && DM.cur) { const cv = dmStill(DM.cur, a.slice(5), DM.cur.turn + DMT.turn); const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (await edApi().savePng(new Uint8Array(await b.arrayBuffer()), dmName(career(), DMT.id) + (a === 'save-head' ? ' chest' : ''))) toast('Picture saved'); }
+  if ((a === 'save-full' || a === 'save-head') && DM.cur) { const cv = dmStill(DM.cur, a.slice(5)); const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (await edApi().savePng(new Uint8Array(await b.arrayBuffer()), dmName(career(), DMT.id) + (a === 'save-head' ? ' profile' : ''))) toast('Picture saved'); }
   if (a === 'grid') dmGrid();
 }
 function dmChange(e) {
   const t = e.target, c = career();
   if (t.id === 'dm-year') { DMT.year = +t.value; dmPanels(); dmShow(); }
-  if (t.id === 'dm-pose') { if (DM.tab.querySelector('#dm-poseall').checked) { dmSet().pose = t.value; dmChoose({ pose: undefined }); } else dmChoose({ pose: t.value }); }
-  if (t.id === 'dm-poseall') { const p = DM.tab.querySelector('#dm-pose').value; if (t.checked) { dmSet().pose = p; dmChoose({ pose: undefined }); } else dmChoose({ pose: p }); }
+  if (t.dataset.use) { // one pose for the pages, any number for the graphics
+    const k = t.dataset.use, p = t.dataset.p, u = (dmSet().uses ||= {}); if (Array.isArray(DM_USED[k])) { const L = dmUse(k).filter(x => x !== p); u[k] = t.checked ? [...L, p] : L; } else u[k] = p;
+    store.save(); dmPoseList(); DM.tab.querySelector(`[data-use="${k}"][data-p="${p}"]`)?.focus(); }
+  if (t.dataset.dmlight) dmChanged();
+  if (t.id === 'dm-cap') dmChoose({ cap: t.checked });
   if (t.id === 'dm-on') { dmSet().on = t.checked; store.save(); toast(t.checked ? 'Drivers now wear their team’s suit across Pitwall' : 'Back to the drivers’ own pictures'); }
   if (t.id === 'dm-off') dmChoose({ off: t.checked || undefined });
   if (t.id === 'dm-pattern') { c.myTeam.suit = t.value; store.save(); dmPanels(); dmShow(); }

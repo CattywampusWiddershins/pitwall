@@ -398,6 +398,7 @@ ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
 ipcMain.handle('drivers:picture', (_e, key) => driverModels.picture(key));
 ipcMain.handle('drivers:keep', (_e, key, bytes) => driverModels.keep(key, bytes));
+ipcMain.handle('drivers:tidy', (_e, ends) => Array.isArray(ends) && ends.length > 0 && driverModels.tidy(ends.map(String)));
 ipcMain.handle('editor:save', edOpen((_e, d) => helmetEd.save(d)));
 ipcMain.handle('editor:open', edOpen((_e, id) => helmetEd.open(id)));
 ipcMain.handle('editor:remove', edOpen((_e, id) => helmetEd.remove(id)));

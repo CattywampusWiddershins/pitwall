@@ -105,7 +105,7 @@ const SF_COLS = ['#b91c1c', '#ea580c', '#d97706', '#65a30d', '#16a34a', '#0d9488
 function socFan(seed, c, s, team = null, driver = null) {
   const rnd = seeded('fan' + seed);
   const first = socPick(rnd, SF_FIRST); const w = socPick(rnd, SF_WORDS); const n = Math.floor(rnd() * 99) + 1;
-  const sup = driver ? lastName(dName(s, driver)).toLowerCase() : team ? (D.TEAM_BIO[team]?.short || team).toLowerCase() : '';
+  const sup = driver ? lastName(gName(s, driver)).toLowerCase() : team ? (D.TEAM_BIO[team]?.short || team).toLowerCase() : '';
   const handle = socPick(rnd, [`${first.toLowerCase()}_${w}`, `${w}${n}`, `${first.toLowerCase()}${n}`, sup ? `${sup}_${w}` : `${w}_${first.toLowerCase()}`, sup ? `${sup}fan${n}` : `f1_${first.toLowerCase()}`, `${w}.${socPick(rnd, ['enjoyer', 'hunter', 'merchant', 'connoisseur', 'truther'])}`, `${first.toLowerCase()}watchesf1`, sup ? `team${sup}` : `${w}army`, `the${w}`, `${first.toLowerCase()}.${w}`, `${w}_${1990 + Math.floor(rnd() * 18)}`, `its${first.toLowerCase()}again`, `${first.toLowerCase()}_on_${socPick(rnd, ['track', 'the_grid', 'the_pitwall', 'softs', 'mediums', 'sundays'])}`, sup ? `${sup}${socPick(rnd, ['szn', 'era', 'stan', 'army', 'nation'])}` : `f1${socPick(rnd, ['szn', 'brain', 'addict', 'insider'])}`, rnd() < 0.15 ? `not${first.toLowerCase()}` : `${first.toLowerCase()}${w.slice(0, 4)}`]).replace(/[^a-z0-9_.]/g, '');
   const name = socPick(rnd, [first, `${first} ${String.fromCharCode(65 + Math.floor(rnd() * 26))}.`, `${first}${socPick(rnd, SF_FLAIR)}`, sup ? `${first} | ${sup[0].toUpperCase() + sup.slice(1)} fan` : first, handle.replace(/[_.]/g, ' '), `${first} 🏁`]);
   const style = { lower: rnd() < 0.3, caps: rnd() < 0.05, emoji: rnd() < 0.45, aside: rnd() < 0.25, nopunct: rnd() < 0.35, slang: rnd() < 0.1 }; // about one fan in ten writes in slang
@@ -164,14 +164,14 @@ function socAcct(c, s, kind, id) {
   if (kind === 'team') { const t = s.teams.find(x => x.id === id) || teamMeta(c, id); const lg = teamLogoUrl(c, id) || teamLogoUrl(c, teamRoot(id));
     return { kind, id, name: t?.name || id, handle: socHandle(t?.name || id), tick: 'blue', followers: socTeamFollowers(c, s, id), av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${mixHex(t?.color || '#333', '#000000', 0.45)}">${lg ? `<img src="${esc(lg)}" alt="" style="object-fit:contain;padding:18%">` : esc((t?.name || '?')[0])}</span>` }; }
   if (kind === 'me' || (kind === 'driver' && id === PLAYER)) {
-    const me = socMe(c); const nm = PLAYER === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : dName(s, PLAYER);
+    const me = socMe(c); const nm = PLAYER === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : gName(s, PLAYER);
     return { kind: 'driver', id: PLAYER, me: true, name: nm, handle: me.handle, tick: 'grey', followers: F.at(PLAYER, s, i), av: (z, ri) => socFace(c, wearing(s, ri), PLAYER, z) };
   }
-  if (kind === 'driver') { const nm = dName(s, id) || anyName(id); const num = s.drivers[id]?.number;
+  if (kind === 'driver') { const nm = gName(s, id) || anyName(id); const num = s.drivers[id]?.number;
     return { kind, id, name: nm, handle: socHandle(nm) + (num ?? ''), tick: 'grey', followers: F.at(id, s, i), av: (z, ri) => socFace(c, wearing(s, ri), id, z) }; }
   return null;
 }
-function socFace(c, s, id, z) { const u = headOf(c, id, s); const col = teamOf(s, id)?.color || '#444'; return u ? `<img class="sp-av" src="${esc(u)}" alt="" style="width:${z}px;height:${z}px;background:${col}">` : `<span class="sp-av" style="width:${z}px;height:${z}px;background:${col}">${esc(initials(dName(s, id)))}</span>`; }
+function socFace(c, s, id, z) { const u = headOf(c, id, s); const col = teamOf(s, id)?.color || '#444'; return u ? `<img class="sp-av" src="${esc(u)}" alt="" style="width:${z}px;height:${z}px;background:${col}">` : `<span class="sp-av" style="width:${z}px;height:${z}px;background:${col}">${esc(initials(gName(s, id)))}</span>`; }
 const socTick = (t) => t ? `<span class="sp-tick ${t}" title="${t === 'gold' ? 'Official' : t === 'grey' ? 'Driver' : 'Verified'}">✓</span>` : '';
 
 /* ------------------------------------------------------------------ posts */
@@ -193,14 +193,14 @@ function socPosts(c, s) {
     const acct = x.fanVoice ? socAcct(c, s, 'f1') : f1 ? socAcct(c, s, 'f1') : socAcct(c, s, 'outlet', x.outlet || 'Pit Lane Radio');
     const caps = (x.kicker || '').toUpperCase();
     const text = f1 ? `${caps} ${SOC_EMO[x.kind] || ''} ${x.headline}${x.standfirst && x.standfirst.length < 220 && x.kind !== 'race' ? '. ' + x.standfirst.replace(/\.$/, '') + '.' : '.'} ${socTag(x.r)}`.replace(/\.\./g, '.').replace(/\s+/g, ' ')
-      : x.kind === 'rumour' ? `RUMOUR ${SOC_EMO.rumour} ${x.headline}` : x.quotes?.[0] && x.kind !== 'interview' ? `“${quoteClip(x.quotes[0].text, 140)}” — ${x.quotes[0].id ? dName(s, x.quotes[0].id) : 'Paddock source'} ${socTag(x.r)}` : `${SOC_EMO[x.kind] || ''} ${x.standfirst || x.headline}`.trim();
+      : x.kind === 'rumour' ? `RUMOUR ${SOC_EMO.rumour} ${x.headline}` : x.quotes?.[0] && x.kind !== 'interview' ? `“${quoteClip(x.quotes[0].text, 140)}” — ${x.quotes[0].id ? gName(s, x.quotes[0].id) : 'Paddock source'} ${socTag(x.r)}` : `${SOC_EMO[x.kind] || ''} ${x.standfirst || x.headline}`.trim();
     // the title review comes after the announcement that someone is champion
     const seq = (live?.seq ?? x.seq ?? 0) + (/-retro$/.test(x.id) ? 0.25 : 0);
     const p = { id: 'st:' + x.id, seq, i: x.i, r: x.r, acct, text, story: x, card: !f1 || x.kind === 'title' || x.kind === 'review' ? { kicker: x.kicker, headline: x.headline } : null, videos: socVideosFor(c, s, x), weight: { race: 2.2, title: 4, quali: 1.2, sprint: 1, dotd: 1, practice: 0.35, interview: 0.8, pen: 0.7, rivalry: 1.4, incident: 1.6, rumour: 1.5, transfer: 1.8, record: 1.2, milestone: 0.9, preview: 0.7, friday: 0.5, ratings: 0.8, calendar: 0.6, review: 1.5, battle: 1.4 }[x.kind] || 0.7 };
     out.push(p); if (live) out.push(...live.posts);
     // the race starting: F1's lights-out post opens the race's timeline (and the sprint's)
     if ((x.kind === 'race' || x.kind === 'sprint') && x.r) for (const lp of socLatePasses(s, x.i, x.kind === 'sprint' ? 'SPR' : 'R')) {
-      const k = x.kind === 'sprint' ? 'SPR' : 'R'; const sq = ctx.at(x.i, k, lp.lap); const Ln = (id) => lastName(dName(s, id));
+      const k = x.kind === 'sprint' ? 'SPR' : 'R'; const sq = ctx.at(x.i, k, lp.lap); const Ln = (id) => lastName(gName(s, id));
       out.push({ id: `lp:${x.id}-${lp.lap}`, seq: sq, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.6, kind: 'live', pass: { a: lp.a, b: lp.b }, text: `LAP ${lp.lap} 🔥 ${Ln(lp.a).toUpperCase()} TAKES THE LEAD FROM ${Ln(lp.b).toUpperCase()}! ${ctx.laps(x.i, k) - lp.lap + 1 <= 1 ? 'On the final lap!' : `${ctx.laps(x.i, k) - lp.lap} to go.`} ${socTag(x.r)}` });
       for (let q = 0; q < 2; q++) { const f = socFan(`lp${x.id}-${lp.lap}-${q}`, c, s, null, q ? lp.b : lp.a); out.push(socFanPost(f, `lpf:${x.id}-${lp.lap}-${q}`, sq + 0.001 * (q + 1), x.i, x.r, socLine(f, q ? 'passLost' : 'pass', { d: q ? Ln(lp.b) : Ln(lp.a), o: q ? Ln(lp.a) : Ln(lp.b) }, q ? 'sad' : 'joy'))); }
     }
@@ -234,7 +234,7 @@ function socPosts(c, s) {
  * [{ v, label, group }]: v is 'st:<story id>' or 'rv:<driver id>'.
  */
 function socAboutOptions(c, s) {
-  const out = []; const L = (id) => lastName(dName(s, id));
+  const out = []; const L = (id) => lastName(gName(s, id));
   for (const x of socStories(c, s).slice().sort((a, b) => b.seq - a.seq)) {
     const where = x.r ? ` · ${x.r.name}` : '';
     if (x.kind === 'quali' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `${/sprint/i.test(x.kicker || '') ? 'Sprint pole' : 'Pole position'}${where}`, group: 'Your season' });
@@ -250,7 +250,7 @@ function socAboutOptions(c, s) {
   for (const id of rivals) if (s.drivers[id]) out.push({ v: 'rv:' + id, label: `Your rivalry with ${L(id)}`, group: 'Rivalries' });
   return out.slice(0, 14);
 }
-function socTop3(s, i) { const ds = driverStandings(s, seasonStats(s, i + 1)).slice(0, 3); return ds.map(x => `${x.pos}. ${lastName(dName(s, x.id))} ${fmtPts(x.pts)}`).join(' · ') + '.'; }
+function socTop3(s, i) { const ds = driverStandings(s, seasonStats(s, i + 1)).slice(0, 3); return ds.map(x => `${x.pos}. ${lastName(gName(s, x.id))} ${fmtPts(x.pts)}`).join(' · ') + '.'; }
 function socDriverWin(rnd, s, w, r, feat = null) {
   const gp = r ? gpTitle(r) : 'this one'; const tm = teamOf(s, w)?.name || 'the team';
   const a = feat === 'slam' ? socPick(rnd, ['GRAND SLAM', 'Pole, win, fastest lap, every lap led. GRAND SLAM', 'The full set. GRAND SLAM']) : feat === 'hat' ? socPick(rnd, ['HAT-TRICK', 'Pole, win and fastest lap', 'The hat-trick']) : socPick(rnd, ['WHAT A DAY', 'P1', 'We did it', 'Unreal', 'Get in there', 'Speechless', 'That one felt special', 'Yes yes yes', 'Back on top', 'Dreams do come true', 'Another one']);
@@ -265,7 +265,7 @@ function socDriverPole(rnd, s, d, r) {
   return `${a} ${socPick(rnd, ['⏱️', '🔥', '💪', '🙌', ''])} ${b}`.replace(/\s+/g, ' ');
 }
 function socTeamWin(rnd, s, w, tm, r, feat = null) {
-  const ln = nameParts(dName(s, w))[0] || lastName(dName(s, w)); const gp = r ? gpTitle(r) : ''; // teams call their drivers by first name
+  const ln = nameParts(gName(s, w))[0] || lastName(gName(s, w)); const gp = r ? gpTitle(r) : ''; // teams call their drivers by first name
   if (feat === 'slam') return `A GRAND SLAM FOR ${ln.toUpperCase()}! 🏆 Pole, the win, the fastest lap and every single lap led in the ${gp}.`;
   if (feat === 'hat') return `HAT-TRICK! 🎩 Pole, win and fastest lap for ${ln} in the ${gp}.`;
   return socPick(rnd, [`P1 FOR ${ln.toUpperCase()}! 🏆 What a drive in the ${gp}.`, `${ln} WINS THE ${gp.toUpperCase()}! 🏁 Incredible work from everyone.`, `Race winners. 🥇 ${ln} brings it home.`, `That's a win! ${ln} is unstoppable today. 🔥`, `GET IN THERE ${ln.toUpperCase()}! 🙌 ${gp} winners.`]);
@@ -301,7 +301,7 @@ function socBlame(rnd, x) { const v = rnd(); const a = x.noFault ? 0.1 : x.kicke
 function socLive(c, s, x, ctx) {
   if (!['incident', 'battle'].includes(x.kind) || !x.replay?.k || x.i == null) return null;
   const k = x.replay.k === 'SPR' ? 'SPR' : 'R'; const lap = x.replay.lap || 1; const seq = ctx.at(x.i, k, lap);
-  const [a, b] = x.replay.ds || []; const L = (id) => lastName(dName(s, id)); const posts = []; const rnd = seeded('lv' + x.id);
+  const [a, b] = x.replay.ds || []; const L = (id) => lastName(gName(s, id)); const posts = []; const rnd = seeded('lv' + x.id);
   const big = x.kind === 'battle' || x.kicker === 'Stewards' || (a && b && ([...ctx.contenders(x.i)].some(id => id === a || id === b) || ctx.rivals(x.i, a, b)));
   const n = big ? 2 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 2);
   for (let q = 0; q < n; q++) {
@@ -342,7 +342,7 @@ function socFanPosts(c, s, i) {
     const f = socFan(`fp${s.index}-${i}-${k}`, c, s, null, it.sup || null);
     const tm = it.d ? teamOf(s, it.d) : null;
     out.push({ id: `fan:${s.index}-${i}-${k}`, seq: i * 10 + 4.6 + k * 0.07, i, r, acct: { kind: 'fan', id: f.handle, name: f.name, handle: f.handle, tick: null, followers: 200 + Math.round(f.rnd() * 9000), av: (z) => `<span class="sp-av" style="width:${z}px;height:${z}px;background:${f.col}">${esc(f.init)}</span>` },
-      text: socLine(f, it.kind, { d: it.d ? lastName(dName(s, it.d)) : '', o: it.o ? lastName(dName(s, it.o)) : '', t: tm?.name, gp: r.name }, /dnf/i.test(it.kind) ? 'kind' : /win/.test(it.kind) ? 'joy' : /Blame/.test(it.kind) ? 'mad' : 'fun') + (f.rnd() < 0.4 ? ' ' + socTag(r) : ''), weight: 0.3, fan: true });
+      text: socLine(f, it.kind, { d: it.d ? lastName(gName(s, it.d)) : '', o: it.o ? lastName(gName(s, it.o)) : '', t: tm?.name, gp: r.name }, /dnf/i.test(it.kind) ? 'kind' : /win/.test(it.kind) ? 'joy' : /Blame/.test(it.kind) ? 'mad' : 'fun') + (f.rnd() < 0.4 ? ' ' + socTag(r) : ''), weight: 0.3, fan: true });
   });
   return out;
 }
@@ -360,7 +360,7 @@ function socStats(p) {
  */
 function socReplies(c, s, p, n = 4) {
   const x = p.story; const out = []; const rnd = seeded('rp' + p.id); const used = new Set();
-  const L = (id) => lastName(dName(s, id));
+  const L = (id) => lastName(gName(s, id));
   const add = (f, kind, vars, mood) => { const text = socLine(f, kind, vars, mood, used); if (text) out.push({ fan: f, text }); };
   const fanOf = (k, d, t) => socFan(`${p.id}-${k}`, c, s, t || null, d || null);
   // drivers on the podium reply under F1's race result
@@ -505,7 +505,7 @@ function renderStories() {
         <div class="sp-box"><small>${nr ? `NEXT UP · ROUND ${rounds.indexOf(nr) + 1}` : 'SEASON COMPLETE'}</small><b class="big">${esc(nr ? gpTitle(nr) : `${s.year} is in the books`)}</b>${nr ? `<small>${esc(nr.venue)} · ${weekendTxt(s, nr)}</small>` : ''}</div>
         <div class="sp-box"><h3>Trending</h3>${trending.map(t => `<div class="sp-trend"><small>${esc(t.cat)}</small><b>${esc(t.tag)}</b><small>${socNum(t.n)} posts</small></div>`).join('')}</div>
         <div class="sp-box"><h3>Most followed</h3>${socTopFollowed(c, s)}</div>
-        <div class="sp-box sp-wide-only"><h3>Standings</h3>${driverStandings(s).slice(0, 6).map(x => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${x.id}">${socFace(c, s, x.id, 32)}<div><b>${x.pos}. ${esc(lastName(dName(s, x.id)))}</b><small>${fmtPts(x.pts)} pts</small></div></div>`).join('')}</div>
+        <div class="sp-box sp-wide-only"><h3>Standings</h3>${driverStandings(s).slice(0, 6).map(x => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${x.id}">${socFace(c, s, x.id, 32)}<div><b>${x.pos}. ${esc(lastName(gName(s, x.id)))}</b><small>${fmtPts(x.pts)} pts</small></div></div>`).join('')}</div>
       </aside>
     </div>
   </div>`;
@@ -516,14 +516,14 @@ function socTrending(c, s, posts) {
   const i = roundsDone(s) - 1; const r = activeRounds(s)[Math.max(0, i)]; const rnd = seeded('tr' + s.index + i); const out = [];
   if (r) out.push({ cat: 'Racing · Trending', tag: socTag(r), n: 20000 + rnd() * 60000 });
   const st = seasonStats(s); const W = r && gridIds(s).find(id => st[id]?.byRound[r.id]?.r === 1);
-  if (W) out.push({ cat: `Trending with ${lastName(dName(s, W))}`, tag: lastName(dName(s, W)), n: 8000 + rnd() * 30000 });
-  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: k.feud ? 'Rivalry · Trending' : 'Contact · Trending', tag: `${lastName(dName(s, k.a))} ${lastName(dName(s, k.b))}`, n: 5000 + rnd() * 20000 });
-  const ds = driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(dName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
+  if (W) out.push({ cat: `Trending with ${lastName(gName(s, W))}`, tag: lastName(gName(s, W)), n: 8000 + rnd() * 30000 });
+  for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: k.feud ? 'Rivalry · Trending' : 'Contact · Trending', tag: `${lastName(gName(s, k.a))} ${lastName(gName(s, k.b))}`, n: 5000 + rnd() * 20000 });
+  const ds = driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(gName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
   return out.slice(0, 4);
 }
 function socTopFollowed(c, s) {
   const F = socFollowers(c); const i = roundsDone(s) - 1;
-  return gridIds(s).map(id => ({ id, f: F.at(id, s, i), g: F.gain(id, s, i) })).sort((a, b) => b.f - a.f).slice(0, 5).map(o => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${o.id}">${socFace(c, s, o.id, 36)}<div><b>${esc(dName(s, o.id))}</b><small>${socNum(o.f)} followers${o.g ? ` · <span class="${o.g > 0 ? 'up' : 'down'}">${o.g > 0 ? '+' : '−'}${socNum(Math.abs(o.g))}</span>` : ''}</small></div></div>`).join('');
+  return gridIds(s).map(id => ({ id, f: F.at(id, s, i), g: F.gain(id, s, i) })).sort((a, b) => b.f - a.f).slice(0, 5).map(o => `<div class="sp-follow" data-act="sp-nav" data-v="prof:driver:${o.id}">${socFace(c, s, o.id, 36)}<div><b>${esc(gName(s, o.id))}</b><small>${socNum(o.f)} followers${o.g ? ` · <span class="${o.g > 0 ? 'up' : 'down'}">${o.g > 0 ? '+' : '−'}${socNum(Math.abs(o.g))}</span>` : ''}</small></div></div>`).join('');
 }
 /** A profile's header: banner, picture, name, bio, followers (and for you, an editable bio). */
 function socProfileHead(c, s, key) {
@@ -549,7 +549,7 @@ function socPostHtml(c, s, p) {
     <div class="sp-post-av" data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${p.acct.av(46, p.i)}</div>
     <div class="sp-post-b">
       <div class="sp-who"><b data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${esc(p.acct.name)}</b>${socTick(p.acct.tick)}<span>@${esc(p.acct.handle)}</span>${when ? `<span>· ${when}</span>` : ''}${p.mine ? `<button class="sp-x" data-act="sp-del" data-id="${esc(p.mine.id)}" title="Delete your post">✕</button>` : ''}</div>
-      ${p.about || p.rival ? `<div class="sp-about-tag">${p.rival ? `⚔️ About your rivalry with ${esc(lastName(dName(s, p.rival)))}` : `${SOC_EMO[p.about.kind] || '📌'} ${esc(p.about.kicker || '')}${p.about.r ? ' · ' + esc(p.about.r.name) : ''}`}</div>` : ''}
+      ${p.about || p.rival ? `<div class="sp-about-tag">${p.rival ? `⚔️ About your rivalry with ${esc(lastName(gName(s, p.rival)))}` : `${SOC_EMO[p.about.kind] || '📌'} ${esc(p.about.kicker || '')}${p.about.r ? ' · ' + esc(p.about.r.name) : ''}`}</div>` : ''}
       <p class="sp-txt ${p.fan || p.mine || p.acct.kind === 'driver' ? 'no-caps' : ''}">${socLinkify(esc(p.text))}</p>
       ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
       ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
@@ -626,7 +626,7 @@ async function vidScene(spec) {
         g.fillStyle = col; g.fillRect(x, cy, colW, ch); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, cy, 74, ch);
         g.fillStyle = '#fff'; g.font = font(44, 900); g.textAlign = 'center'; g.fillText(String(o.p), x + 37, cy + ch / 2 + 15);
         if (o.ph) { g.save(); g.beginPath(); g.rect(x + 80, cy, ch, ch); g.clip(); g.drawImage(o.ph, x + 80, cy, ch, ch); g.restore(); }
-        g.fillStyle = lum(col) > 170 ? '#15151e' : '#fff'; g.textAlign = 'left'; g.font = font(34, 800); g.fillText(lastName(dName(s, o.id)).toUpperCase(), x + 90 + ch, cy + ch / 2 + 2);
+        g.fillStyle = lum(col) > 170 ? '#15151e' : '#fff'; g.textAlign = 'left'; g.font = font(34, 800); g.fillText(lastName(gName(s, o.id)).toUpperCase(), x + 90 + ch, cy + ch / 2 + 2);
         g.font = font(21, 600); g.globalAlpha = a * 0.85; g.fillText(OUT.includes(o.st) ? o.st : o.lap, x + 90 + ch, cy + ch / 2 + 28); g.globalAlpha = a;
         if (o.lg) { const sz = ch * 0.55, kk = Math.min(sz / o.lg.width, sz / o.lg.height); g.drawImage(o.lg, x + colW - 14 - o.lg.width * kk, cy + (ch - o.lg.height * kk) / 2, o.lg.width * kk, o.lg.height * kk); }
         g.restore();
@@ -642,15 +642,15 @@ async function vidScene(spec) {
       bg(g); head(g, t, 'DRIVER OF THE DAY', `${gpU} · FANS' VOTE`);
       rows.forEach((o, k) => { const y = 330 + k * 150; const a = ease((t - 0.8 - k * 0.15) / 0.5); if (a <= 0) return; const grow = ease((t - 1.4) / 2.8); const pct = o.v * grow; const col = o.tm?.color || '#5E6A82';
         g.save(); g.globalAlpha = a; if (o.ph) { g.save(); g.beginPath(); g.arc(120, y + 50, 50, 0, Math.PI * 2); g.clip(); g.fillStyle = col; g.fillRect(70, y, 100, 100); g.drawImage(o.ph, 70, y, 100, 100); g.restore(); }
-        g.fillStyle = '#fff'; g.font = font(36, 800); g.textAlign = 'left'; g.fillText(lastName(dName(s, o.id)).toUpperCase(), 200, y + 32);
+        g.fillStyle = '#fff'; g.font = font(36, 800); g.textAlign = 'left'; g.fillText(lastName(gName(s, o.id)).toUpperCase(), 200, y + 32);
         g.fillStyle = '#2A2A34'; g.fillRect(200, y + 50, 760, 42); g.fillStyle = k === 0 && grow >= 1 ? '#E9C46A' : col; g.fillRect(200, y + 50, 760 * (pct / max) * 0.98, 42);
         g.fillStyle = '#fff'; g.font = font(40, 900); g.textAlign = 'right'; g.fillText(`${Math.round(pct * 1000) / 10}%`, 1010, y + 32); g.restore(); });
-      const e = ease((t - 4.8) / 0.6); if (e > 0 && rows[0]) { g.save(); g.globalAlpha = e; g.fillStyle = '#E9C46A'; g.font = font(54, 900); g.textAlign = 'center'; g.fillText(`${lastName(dName(s, rows[0].id)).toUpperCase()} WINS THE VOTE`, VID_W / 2, VID_H - 90); g.restore(); }
+      const e = ease((t - 4.8) / 0.6); if (e > 0 && rows[0]) { g.save(); g.globalAlpha = e; g.fillStyle = '#E9C46A'; g.font = font(54, 900); g.textAlign = 'center'; g.fillText(`${lastName(gName(s, rows[0].id)).toUpperCase()} WINS THE VOTE`, VID_W / 2, VID_H - 90); g.restore(); }
     } };
   }
   if (spec.type === 'winner' || spec.type === 'champion') {
-    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = await modelPicReady(c, spec.id, wearing(s, spec.ri)) || bodyFor(c, spec.id, s); const body = await im(b?.url); const num = s.drivers[spec.id]?.number;
-    const [fn, ln] = nameParts(dName(s, spec.id)); const champ = spec.type === 'champion';
+    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = await gfxBody(c, spec.id, wearing(s, spec.ri), dmPosed(spec.type === 'champion' ? 'champ' : 'win', `${s.index}-${activeRounds(s)[spec.ri]?.id}-R`)); const body = await im(b?.url), stands = b?.stands; const num = s.drivers[spec.id]?.number;
+    const [fn, ln] = nameParts(gName(s, spec.id)); const champ = spec.type === 'champion';
     const bgc = champ ? '#C9A227' : col; // the champion's video is gold, a winner's in their team's colour
     // a line of text no wider than the frame: smaller until it fits
     const fitFont = (g, txt, size, weight, max = VID_W - 100) => { let z = size; g.font = font(z, weight); while (z > 18 && g.measureText(txt).width > max) { z -= 4; g.font = font(z, weight); } return z; };
@@ -660,7 +660,7 @@ async function vidScene(spec) {
       g.save(); g.globalAlpha = champ ? 0.16 : 0.12; g.fillStyle = '#fff'; for (let k = 0; k < 6; k++) { const x = ((t * 500 + k * 260) % (VID_W + 600)) - 300; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 70, 0); g.lineTo(x - 330, VID_H); g.lineTo(x - 400, VID_H); g.fill(); } g.restore();
       // the number, huge, behind
       const nA = ease((t - 0.2) / 0.8); g.save(); g.globalAlpha = 0.18 * nA; g.fillStyle = '#000'; g.font = font(760, 900); g.textAlign = 'center'; g.fillText(String(num ?? ''), VID_W / 2, 980 + (1 - nA) * 80); g.restore();
-      if (body) { const a = ease((t - 0.5) / 0.9); const h = 1150, w = body.width * (h / body.height); g.save(); g.globalAlpha = a; g.drawImage(body, VID_W / 2 - w / 2, 230 + (1 - a) * 120, w, h); g.restore(); }
+      if (body) { const a = ease((t - 0.5) / 0.9); const h = stands ? 1060 * body.height / stands.h : 1150, w = body.width * (h / body.height); g.save(); g.globalAlpha = a; g.drawImage(body, VID_W / 2 - w * (stands ? stands.cx / body.width : 0.5), (stands ? 385 - stands.top * h / body.height : 230) + (1 - a) * 120, w, h); g.restore(); }
       const sh = g.createLinearGradient(0, 860, 0, VID_H); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = sh; g.fillRect(0, 860, VID_W, VID_H - 860);
       if (logo) { const k = Math.min(160 / logo.width, 44 / logo.height); g.drawImage(logo, 60, 56, logo.width * k, logo.height * k); }
       const big = ease((t - 1.4) / 0.5); const head = champ ? 'WORLD CHAMPION' : 'WINNER';
@@ -678,7 +678,7 @@ async function vidScene(spec) {
   }
   // constructors' champions: gold, the car, the logo, the team and its drivers
   if (spec.type === 'teamchamp') {
-    const tm = s.teams.find(t => t.id === spec.id) || teamMeta(c, spec.id); const car = await im(carPhoto(c, spec.id)); const lg = await im(teamLogoUrl(c, spec.id) || teamLogoUrl(c, teamRoot(spec.id)));
+    const tm = s.teams.find(t => t.id === spec.id) || teamMeta(c, spec.id); const car = await im(await carPhotoReady(c, spec.id)); const lg = await im(teamLogoUrl(c, spec.id) || teamLogoUrl(c, teamRoot(spec.id)));
     const drv = (tm?.drivers || []).filter(Boolean).slice(0, 2); const faces = []; for (const d of drv) faces.push(await im(await headOfAsync(c, d, wearing(s, spec.ri))));
     const fitFont = (g, txt, size, weight, max = VID_W - 100) => { let z = size; g.font = font(z, weight); while (z > 18 && g.measureText(txt).width > max) { z -= 4; g.font = font(z, weight); } };
     return { dur: VID_DUR.teamchamp, draw(g, t) {
@@ -689,14 +689,14 @@ async function vidScene(spec) {
       if (lg) { const a = ease((t - 0.9) / 0.6); const z = 170 * (0.7 + 0.3 * a), k = Math.min(z / lg.width, z / lg.height); g.save(); g.globalAlpha = a; g.drawImage(lg, VID_W / 2 - lg.width * k / 2, 400, lg.width * k, lg.height * k); g.restore(); }
       if (car) { const a = ease((t - 1.4) / 0.9); const w = 1000, hh = car.height * (w / car.width); g.save(); g.globalAlpha = a; g.drawImage(car, VID_W / 2 - w / 2 + (1 - a) * -500, 560, w, hh); g.restore(); }
       const n = ease((t - 2.4) / 0.6); g.save(); g.globalAlpha = n; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 12; fitFont(g, (tm?.name || '').toUpperCase(), 92, 900); g.fillText((tm?.name || '').toUpperCase(), VID_W / 2, 1060); g.restore();
-      drv.forEach((d, k) => { const a = ease((t - 3.2 - k * 0.25) / 0.5); if (a <= 0) return; const x = VID_W / 2 + (k ? 60 : -60) + (k ? 0 : -300); g.save(); g.globalAlpha = a; const f = faces[k]; if (f) { g.save(); g.beginPath(); g.arc(x + 45, 1160, 45, 0, Math.PI * 2); g.clip(); g.fillStyle = tm?.color || '#333'; g.fillRect(x, 1115, 90, 90); g.drawImage(f, x, 1115, 90, 90); g.restore(); } g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = font(26, 600); g.fillText(nameParts(dName(s, d))[0].toUpperCase(), x + 105, 1150); g.font = font(36, 900); g.fillText(lastName(dName(s, d)).toUpperCase(), x + 105, 1188); g.restore(); });
+      drv.forEach((d, k) => { const a = ease((t - 3.2 - k * 0.25) / 0.5); if (a <= 0) return; const x = VID_W / 2 + (k ? 60 : -60) + (k ? 0 : -300); g.save(); g.globalAlpha = a; const f = faces[k]; if (f) { g.save(); g.beginPath(); g.arc(x + 45, 1160, 45, 0, Math.PI * 2); g.clip(); g.fillStyle = tm?.color || '#333'; g.fillRect(x, 1115, 90, 90); g.drawImage(f, x, 1115, 90, 90); g.restore(); } g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = font(26, 600); g.fillText(nameParts(gName(s, d))[0].toUpperCase(), x + 105, 1150); g.font = font(36, 900); g.fillText(lastName(gName(s, d)).toUpperCase(), x + 105, 1188); g.restore(); });
       const y = ease((t - 4) / 0.6); g.save(); g.globalAlpha = y; g.textAlign = 'center'; g.fillStyle = '#2b2205'; g.font = font(34, 800); g.fillText(`${s.year} FORMULA 1 SEASON`, VID_W / 2, 1290); g.restore();
     } };
   }
   // a title showdown going into the last race: the contenders side by side, their points and the gaps
   if (spec.type === 'showdown') {
     const team = spec.kind === 'team'; const m = titleMath(s, team ? 'team' : 'driver', spec.ri); const rows = spec.ids.map(id => m.rows.find(x => x.id === id)).filter(Boolean);
-    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(carPhoto(c, o.id)); o.lg = await im(teamLogoUrl(c, o.id) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im((await modelPicReady(c, o.id, wearing(s, spec.ri)) || bodyFor(c, o.id, s))?.url); } }
+    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(await carPhotoReady(c, o.id)); o.lg = await im(teamLogoUrl(c, o.id) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im((await modelPicReady(c, o.id, wearing(s, spec.ri)) || bodyFor(c, o.id, s))?.url); } }
     const n = rows.length; const lead = rows[0]?.pts || 0; const fitFont = (g, txt, size, weight, max) => { let z = size; g.font = font(z, weight); while (z > 14 && g.measureText(txt).width > max) { z -= 2; g.font = font(z, weight); } };
     return { dur: VID_DUR.showdown, draw(g, t) {
       g.fillStyle = '#0d0d14'; g.fillRect(0, 0, VID_W, VID_H); const w = VID_W / n;
@@ -708,7 +708,7 @@ async function vidScene(spec) {
         const sh = g.createLinearGradient(0, 860, 0, VID_H); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.9)'); g.fillStyle = sh; g.fillRect(x, 860, w, VID_H - 860);
         g.restore();
         const ta = ease((t - 2 - k * 0.2) / 0.5); g.save(); g.globalAlpha = ta; g.textAlign = 'center'; g.fillStyle = '#fff';
-        const nm = team ? (o.tm?.name || o.name || '').toUpperCase() : lastName(dName(s, o.id)).toUpperCase(); fitFont(g, nm, 64, 900, w - 30); g.fillText(nm, x + w / 2, 1130);
+        const nm = team ? (o.tm?.name || o.name || '').toUpperCase() : lastName(gName(s, o.id)).toUpperCase(); fitFont(g, nm, 64, 900, w - 30); g.fillText(nm, x + w / 2, 1130);
         g.font = font(46, 900); g.fillStyle = k === 0 ? '#F3D98B' : '#fff'; g.fillText(`${fmtPts(o.pts)} PTS`, x + w / 2, 1195);
         g.font = font(28, 700); g.fillStyle = '#C9CFDC'; g.fillText(k === 0 ? 'LEADS' : `−${fmtPts(lead - o.pts)}`, x + w / 2, 1240); g.restore(); });
       // the heading over everyone
@@ -748,7 +748,7 @@ async function vidScene(spec) {
         g.stroke(); g.restore(); o.end = [lx, ly]; });
       // the leaders' faces at the ends of their lines, then the order
       const placed = series.map(o => ({ o, y: o.end[1] })).sort((a, b) => a.y - b.y); let last = -99; placed.forEach(p => { p.y = Math.max(p.y, last + 96); last = p.y; }); let cap = Y0; for (const p of placed.slice().reverse()) { p.y = Math.min(p.y, cap); cap = p.y - 96; } // (apart, and never past the foot of the graph)
-      placed.forEach(({ o, y }) => { const [x] = o.end; g.save(); g.beginPath(); g.arc(x, o.end[1], 10, 0, Math.PI * 2); g.fillStyle = o.col; g.fill(); if (o.ph) { g.beginPath(); g.arc(X1 + 90, y, 42, 0, Math.PI * 2); g.closePath(); g.save(); g.clip(); g.fillStyle = o.col; g.fillRect(X1 + 48, y - 42, 84, 84); g.drawImage(o.ph, X1 + 48, y - 42, 84, 84); g.restore(); } g.fillStyle = '#fff'; g.font = font(36, 800); g.textAlign = 'left'; const q = Math.min(upto, Math.floor(prog + 1e-6)); const cur = Math.round(o.v[q] + ((o.v[q + 1] ?? o.v[q]) - o.v[q]) * (prog - q)); const nm = lastName(dName(s, o.id)).toUpperCase(); g.fillText(nm, X1 + 148, y - 2, W - X1 - 168); g.fillStyle = '#B8C0D0'; g.font = font(30, 700); g.fillText(`${cur} PTS`, X1 + 148, y + 34); g.restore(); });
+      placed.forEach(({ o, y }) => { const [x] = o.end; g.save(); g.beginPath(); g.arc(x, o.end[1], 10, 0, Math.PI * 2); g.fillStyle = o.col; g.fill(); if (o.ph) { g.beginPath(); g.arc(X1 + 90, y, 42, 0, Math.PI * 2); g.closePath(); g.save(); g.clip(); g.fillStyle = o.col; g.fillRect(X1 + 48, y - 42, 84, 84); g.drawImage(o.ph, X1 + 48, y - 42, 84, 84); g.restore(); } g.fillStyle = '#fff'; g.font = font(36, 800); g.textAlign = 'left'; const q = Math.min(upto, Math.floor(prog + 1e-6)); const cur = Math.round(o.v[q] + ((o.v[q + 1] ?? o.v[q]) - o.v[q]) * (prog - q)); const nm = lastName(gName(s, o.id)).toUpperCase(); g.fillText(nm, X1 + 148, y - 2, W - X1 - 168); g.fillStyle = '#B8C0D0'; g.font = font(30, 700); g.fillText(`${cur} PTS`, X1 + 148, y + 34); g.restore(); });
     } };
   }
   return null;

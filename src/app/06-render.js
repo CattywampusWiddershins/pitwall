@@ -476,7 +476,7 @@ const readLogo = (file) => readImage(file, { max: 256 });
 const readPhoto = (file) => readImage(file, { max: 220, square: true, type: 'image/webp' });
 const readCar = (file) => readImage(file, { max: 1000, type: 'image/webp' });
 /** A team's car picture: for the profile banners and the undercut graphic. */
-const carPhoto = (c, id) => !id ? null : id === MYTEAM ? c?.myTeam?.car || null : picOf('cars', id) || picOf('cars', teamRoot(id));
+const carPhoto = (c, id) => !id ? null : (id === MYTEAM ? c?.myTeam?.car : picOf('cars', id) || picOf('cars', teamRoot(id))) || paintedCar(c, id);
 
 /** Upload / remove controls for a driver photo or team logo. kind: driver | team | setup */
 /** Upload and remove for a fallback driver picture: scope 'team' (id: the team) or 'default'. */

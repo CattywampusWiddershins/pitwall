@@ -17,8 +17,8 @@ function seasonReview(c, s) {
 }
 function buildSeasonReview(c, s, rounds) {
   const N = rounds.length; const rnd = seeded(`${s.index}-${s.year}-review`); const w = phrasebook(rnd);
-  const L = (id) => id === PLAYER_ID ? c.profile.last : lastName(dName(s, id));
-  const full = (id) => dName(s, id);
+  const L = (id) => id === PLAYER_ID ? c.profile.last : lastName(gName(s, id));
+  const full = (id) => gName(s, id);
   const facts = rounds.map((r, i) => raceFacts(c, s, i));
   const F0 = facts.filter(Boolean); if (!F0.length) return null;
   const st = seasonStatsCache(s); const ds = driverStandings(s, st); const cs = constructorStandings(s, st);
@@ -268,7 +268,7 @@ function buildStories(c, s) {
   const out = [];
   const rounds = activeRounds(s);
   const nr = nextRound(s); const nri = nr ? rounds.indexOf(nr) : rounds.length;
-  const name = (id) => dName(s, id);
+  const name = (id) => gName(s, id);
   const last = (id) => id === PLAYER_ID ? c.profile.last : lastName(name(id));
   const tName = (id) => teamOf(s, id)?.name || '';
   const outletFor = (rnd) => choose(rnd, D.OUTLETS);
@@ -739,7 +739,7 @@ function rumourVoices(c, s, rm, rnd, { L, cur, tgt, strong, salt }) {
       const SHRUG = ['I don’t read the rumours. My job is to drive the car, and that’s what I’m doing.', 'Honestly, I don’t think about it. I have a contract and I’m focused on results.', 'There’s always noise in F1. It doesn’t change how I go about my weekend.', 'I’m not worried. I just need to keep doing my job.'];
       const SHAKEN = ['Of course it’s not nice to read. I want to stay here, and I think I’ve shown what I can do.', 'If the team wants to go another way, that’s their call. But I’ll make it a hard decision for them.', 'It does put pressure on you, I won’t lie. The only answer is results on track.'];
       quotes.push({ id: risk, text: pick(shaken ? SHAKEN : SHRUG) });
-      lines.push(shaken ? `${lastName(dName(s, risk))}, whose seat would be at risk, sounded less relaxed about it.` : `${lastName(dName(s, risk))}, whose seat would be the one at risk, was asked about the reports.`);
+      lines.push(shaken ? `${lastName(gName(s, risk))}, whose seat would be at risk, sounded less relaxed about it.` : `${lastName(gName(s, risk))}, whose seat would be the one at risk, was asked about the reports.`);
     }
   }
   return { quotes, lines };
@@ -945,11 +945,11 @@ function storyHtml(c, s, x, lead = false) {
     ${G.some(o => o.type !== 'title') ? `<div class="gfx-row">${G.filter(o => o.type !== 'title').map(gfxSlot).join('')}</div>` : ''}
     ${x.permsHtml ? (has('perm') ? `<details class="perms-more"><summary>Read the permutations as text</summary><div class="perms-box">${x.permsHtml}</div></details>` : `<div class="perms-box">${x.permsHtml}</div>`) : ''}
     ${x.qa ? `<div class="qa">${x.qa.map(([qq, a]) => `<div class="q"><div class="qt">${esc(qq)}</div><div class="ans">“${esc(a)}”</div></div>`).join('')}</div>` : ''}
-    ${x.results && !has('results') ? `<div class="mini-results">${x.results.map(r => `<div class="${r.d === PLAYER ? 'me' : ''}"><span class="p">${OUT.includes(r.st) ? r.st : r.pos}</span>${avatar(c, ps, r.d, 20)}<span class="nm">${esc(dName(s, r.d))}</span><span class="muted">${r.pts ? '+' + r.pts : ''}</span></div>`).join('')}</div>` : ''}
-    ${x.standings && !has('standings') ? (() => { const mv = (n) => n > 0 ? `<span class="pos-up">▲${n}</span>` : n < 0 ? `<span class="neg">▼${-n}</span>` : ''; return `<div class="fv-cols"><div><span class="label">Drivers’ championship</span><div class="mini-results">${x.standings.drivers.map(r => `<div class="${r.id === PLAYER ? 'me' : ''}"><span class="p">${r.pos}</span>${avatar(c, ps, r.id, 20)}<span class="nm">${esc(dName(s, r.id))} ${mv(r.mv)}</span><span class="muted">${r.pts}</span></div>`).join('')}</div></div><div><span class="label">Constructors’ championship</span><div class="mini-results">${x.standings.teams.map(r => `<div class="${r.team.id === s.playerTeamId ? 'me' : ''}"><span class="p">${r.pos}</span>${teamLogo(c, r.team, 20)}<span class="nm">${esc(r.team.name)} ${mv(r.mv)}</span><span class="muted">${r.pts}</span></div>`).join('')}</div></div></div>`; })() : ''}
+    ${x.results && !has('results') ? `<div class="mini-results">${x.results.map(r => `<div class="${r.d === PLAYER ? 'me' : ''}"><span class="p">${OUT.includes(r.st) ? r.st : r.pos}</span>${avatar(c, ps, r.d, 20)}<span class="nm">${esc(gName(s, r.d))}</span><span class="muted">${r.pts ? '+' + r.pts : ''}</span></div>`).join('')}</div>` : ''}
+    ${x.standings && !has('standings') ? (() => { const mv = (n) => n > 0 ? `<span class="pos-up">▲${n}</span>` : n < 0 ? `<span class="neg">▼${-n}</span>` : ''; return `<div class="fv-cols"><div><span class="label">Drivers’ championship</span><div class="mini-results">${x.standings.drivers.map(r => `<div class="${r.id === PLAYER ? 'me' : ''}"><span class="p">${r.pos}</span>${avatar(c, ps, r.id, 20)}<span class="nm">${esc(gName(s, r.id))} ${mv(r.mv)}</span><span class="muted">${r.pts}</span></div>`).join('')}</div></div><div><span class="label">Constructors’ championship</span><div class="mini-results">${x.standings.teams.map(r => `<div class="${r.team.id === s.playerTeamId ? 'me' : ''}"><span class="p">${r.pos}</span>${teamLogo(c, r.team, 20)}<span class="nm">${esc(r.team.name)} ${mv(r.mv)}</span><span class="muted">${r.pts}</span></div>`).join('')}</div></div></div>`; })() : ''}
     ${q.length ? `<div class="quotes">${q.map(o => o.team
       ? `<blockquote>${teamLogo(c, s.teams.find(t => t.id === o.team) || teamMeta(c, o.team), 30)}<div><p>“${esc(o.text)}”</p><cite>${esc((s.teams.find(t => t.id === o.team) || teamMeta(c, o.team))?.name || '')} · ${esc(o.role || 'Spokesperson')}</cite></div></blockquote>`
-      : `<blockquote>${avatar(c, ps, o.id, 30)}<div><p>“${esc(o.text)}”</p><cite>${esc(dName(s, o.id))}${o.real ? ' · from your interview' : ''}</cite></div></blockquote>`).join('')}</div>` : ''}
+      : `<blockquote>${avatar(c, ps, o.id, 30)}<div><p>“${esc(o.text)}”</p><cite>${esc(gName(s, o.id))}${o.real ? ' · from your interview' : ''}</cite></div></blockquote>`).join('')}</div>` : ''}
     ${x.media ? `<div><button class="btn sm ghost" data-act="nav" data-view="media">Read the full interview</button></div>` : ''}
     ${storyReplay(s, x)}
     ${has('award') ? '' : x.dotd ? `<div><button class="btn sm ghost" data-act="award-card" data-kind="dotd" data-ri="${x.dotd.ri}">${ICON.camera} Image</button></div>` : x.dots ? `<div><button class="btn sm ghost" data-act="award-card" data-kind="dots">${ICON.camera} Image</button></div>` : ''}
@@ -1010,7 +1010,7 @@ function drawRumourModal() {
   modal(`<div class="modal-h"><h2>Start a rumour</h2><button class="icon-btn" data-act="modal-close">${ICON.x}</button></div>
     <div class="modal-b">
       <div class="form-grid">
-        <label class="field"><span>Driver</span><select data-ch="rm-field" data-k="driver">${s.teams.map(t => `<optgroup label="${esc(t.name)}">${t.drivers.filter(Boolean).map(d => opt('driver', d, d === PLAYER_ID ? `${c.profile.first} ${c.profile.last} (you)` : dName(s, d))).join('')}</optgroup>`).join('')}</select></label>
+        <label class="field"><span>Driver</span><select data-ch="rm-field" data-k="driver">${s.teams.map(t => `<optgroup label="${esc(t.name)}">${t.drivers.filter(Boolean).map(d => opt('driver', d, d === PLAYER_ID ? `${c.profile.first} ${c.profile.last} (you)` : gName(s, d))).join('')}</optgroup>`).join('')}</select></label>
         <label class="field"><span>The rumour</span><select data-ch="rm-field" data-k="rkind">${opt('rkind', 'move', 'Moving to another team')}${opt('rkind', 'stay', 'Signing a new contract')}${opt('rkind', 'retire', 'Retiring from F1')}</select></label>
         ${m.rkind === 'move' ? `<label class="field"><span>Moving to</span><select data-ch="rm-field" data-k="team">${targets.map(t => opt('team', t.id, t.name)).join('')}</select></label>` : ''}
         ${m.rkind !== 'stay' ? `<label class="field"><span>When</span><select data-ch="rm-field" data-k="timing">${opt('timing', 'next', m.rkind === 'retire' ? `At the end of ${s.year}` : `For ${s.year + 1}`)}${opt('timing', 'now', m.rkind === 'retire' ? 'With immediate effect' : 'Mid-season')}</select></label>` : ''}
