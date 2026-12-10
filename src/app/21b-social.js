@@ -649,7 +649,10 @@ async function vidScene(spec) {
     } };
   }
   if (spec.type === 'winner' || spec.type === 'champion') {
-    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = await gfxBody(c, spec.id, wearing(s, spec.ri), dmPosed(spec.type === 'champion' ? 'champ' : 'win', `${s.index}-${activeRounds(s)[spec.ri]?.id}-R`)); const body = await im(b?.url), stands = b?.stands; const num = s.drivers[spec.id]?.number;
+    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = await gfxBody(c, spec.id, wearing(s, spec.ri), dmPosed(spec.type === 'champion' ? 'champ' : 'win', `${s.index}-${activeRounds(s)[spec.ri]?.id}-R`), spec.type === 'champion' ? DM_CUP_TITLE : dmCup(activeRounds(s)[spec.ri])); const body = await im(b?.url), stands = b?.stands;
+    // how tall they stand and where the top of the head is: raised arms and a trophy stay below the headline
+    const box = stands && await gfxBodyBox(b.url), over = box ? (stands.top - box.y) / stands.h : 0; let tall = 1060; while (tall > 780 && over * tall + 245 > 560) tall -= 10; const headY = Math.max(385, over * tall + 245);
+    const num = s.drivers[spec.id]?.number;
     const [fn, ln] = nameParts(gName(s, spec.id)); const champ = spec.type === 'champion';
     const bgc = champ ? '#C9A227' : col; // the champion's video is gold, a winner's in their team's colour
     // a line of text no wider than the frame: smaller until it fits
@@ -660,7 +663,7 @@ async function vidScene(spec) {
       g.save(); g.globalAlpha = champ ? 0.16 : 0.12; g.fillStyle = '#fff'; for (let k = 0; k < 6; k++) { const x = ((t * 500 + k * 260) % (VID_W + 600)) - 300; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 70, 0); g.lineTo(x - 330, VID_H); g.lineTo(x - 400, VID_H); g.fill(); } g.restore();
       // the number, huge, behind
       const nA = ease((t - 0.2) / 0.8); g.save(); g.globalAlpha = 0.18 * nA; g.fillStyle = '#000'; g.font = font(760, 900); g.textAlign = 'center'; g.fillText(String(num ?? ''), VID_W / 2, 980 + (1 - nA) * 80); g.restore();
-      if (body) { const a = ease((t - 0.5) / 0.9); const h = stands ? 1060 * body.height / stands.h : 1150, w = body.width * (h / body.height); g.save(); g.globalAlpha = a; g.drawImage(body, VID_W / 2 - w * (stands ? stands.cx / body.width : 0.5), (stands ? 385 - stands.top * h / body.height : 230) + (1 - a) * 120, w, h); g.restore(); }
+      if (body) { const a = ease((t - 0.5) / 0.9); const h = stands ? tall * body.height / stands.h : 1150, w = body.width * (h / body.height); g.save(); g.globalAlpha = a; g.drawImage(body, VID_W / 2 - w * (stands ? stands.cx / body.width : 0.5), (stands ? headY - stands.top * h / body.height : 230) + (1 - a) * 120, w, h); g.restore(); }
       const sh = g.createLinearGradient(0, 860, 0, VID_H); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = sh; g.fillRect(0, 860, VID_W, VID_H - 860);
       if (logo) { const k = Math.min(160 / logo.width, 44 / logo.height); g.drawImage(logo, 60, 56, logo.width * k, logo.height * k); }
       const big = ease((t - 1.4) / 0.5); const head = champ ? 'WORLD CHAMPION' : 'WINNER';

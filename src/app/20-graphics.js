@@ -133,7 +133,7 @@ async function gfxBodyBox(url) {
   _bodyBox.set(url, box); return box;
 }
 /** The driver's full-body picture if it loads: { url, look }, in a pose of its own when there are poses to pick from (dmPosed). */
-async function gfxBody(c, id, s = curSeason(), pose = null) { const b = (pose && await modelPicReady(c, id, s, pose)) || await modelPicReady(c, id, s) || bodyFor(c, id, s); return b && await gfxBodyBox(b.url) ? b : null; }
+async function gfxBody(c, id, s = curSeason(), pose = null, cup) { const b = (pose && await modelPicReady(c, id, s, pose, cup)) || await modelPicReady(c, id, s) || bodyFor(c, id, s); return b && await gfxBodyBox(b.url) ? b : null; }
 /**
  * A full-body picture from the top of the head at `top`, scaled so `frac` of the body reaches `bottom` (cut off there),
  * centred on cx, facing the way it was uploaded (never mirrored: the way it faces decides where it stands instead).
@@ -554,13 +554,21 @@ const m_left = (s, kind, ri) => titleMath(s, kind, ri).left.length;
  * each a little smaller.
  */
 /**
- * The champion as a collage: the poses ticked for Champion (27b-drivers.js), one large in front and up to four behind,
- * on paint in their team's colour and gold. False with fewer than two, or without the game's drivers: the single picture then.
+ * The champion as a collage (27b-drivers.js): in front with the championship's trophy, in a pose ticked for Champion, and
+ * behind them up to four of the races they won that season, each with that race's trophy and the suit they wore, on paint
+ * in their team's colour and gold. False without the game's drivers: the single picture then.
  */
 async function gfxChampion(g, k, c, s, o) {
-  const id = o.ids[0], ws = wearing(s, o.ri), L = dmUse('champ'); if (L.length < 2 || !dmCfg().on) return false;
-  const rnd = seeded(`${s.index}-${id}-collage`), main = L.find(p => /^happy/.test(p)) || L[0], rest = L.filter(p => p !== main).sort(() => rnd() - 0.5).slice(0, 4);
-  const pics = []; for (const p of [main, ...rest]) { const b = await modelPicReady(c, id, ws, p), im = b && await loadImg(b.url); if (im) pics.push({ im, q: b.stands }); } if (pics.length < 2) return false;
+  const id = o.ids[0], L = dmUse('champ'); if (!L.length || !dmCfg().on) return false;
+  const rnd = seeded(`${s.index}-${id}-collage`), mix = (l) => l.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const pic = async (ri, p, cup) => { const b = await modelPicReady(c, id, wearing(s, ri), p, cup), im = b && await loadImg(b.url); return im ? { im, pose: p, q: b.stands, B: await gfxBodyBox(b.url) } : null; };
+  const inHand = mix(L.filter(p => DM_HELD.includes(p))), front = await pic(o.ri, inHand[0] || mix(L)[0], DM_CUP_TITLE); if (!front) return false;
+  // the wins: the first, the last and two from between; the trophy lifted in the top row, held in the one below
+  const R = activeRounds(s), won = R.map((r, i) => i).filter(i => i <= o.ri && s.weekends[R[i].id]?.sessions?.R?.done && s.weekends[R[i].id].sessions.R.results.find(x => !OUT.includes(x.st))?.d === id);
+  const wins = won.length <= 4 ? won : [0, 1, 2, 3].map(i => won[Math.round(i * (won.length - 1) / 3)]), ticked = dmUse('win'), own = (l) => { const q = mix(l.filter(p => p !== front.pose)); return [...q.filter(p => ticked.includes(p)), ...q.filter(p => !ticked.includes(p))]; };
+  const up = own(DM_RAISED), near = (p) => DM_HELD.indexOf(p) > 1, low = own(DM_HELD).sort((a, b) => near(a) - near(b)), pics = [front]; // (those with the trophy close to them fit the sides best)
+  for (const [i, ri] of wins.entries()) { const x = await pic(ri, i < 2 ? up[i] : low[i - 2], dmCup(R[ri])); if (x) pics.push(x); }
+  const high = (x) => (x.B ? x.q.top - x.B.y : 0);
   const W = GFX_W, H = GFX_H, tm = teamAt(s, id, o.ri) || teamOf(s, id), col = tm?.color || '#D4AF37', gold = '#E9C46A';
   const bg = g.createRadialGradient(W / 2, 480, 60, W / 2, 560, 1050); bg.addColorStop(0, mixHex(col, '#0B0C12', 0.55)); bg.addColorStop(0.55, '#12131B'); bg.addColorStop(1, '#07080C'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   // the paint: broad dry strokes, each of many thin bristles
@@ -579,11 +587,16 @@ async function gfxChampion(g, k, c, s, o) {
     x.globalCompositeOperation = 'destination-in'; const f = x.createLinearGradient(0, end - 260, 0, end); f.addColorStop(0, '#000'); f.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = f; x.fillRect(0, 0, W, H);
     g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 34; g.drawImage(oc, 0, 0); g.restore();
   };
-  const back = pics.length === 2 ? [[250, 190, 1250, 1000]] : pics.length === 3 ? [[235, 230, 1200, 1000], [845, 230, 1200, 1000]] : [[255, 190, 930, 820], [825, 190, 930, 820], [170, 500, 980, 1080], [910, 480, 980, 1080]];
-  back.slice(0, pics.length - 1).forEach(([x, y, t, e], i) => put(pics[i + 1], x, y, t, e, i < 2 && pics.length > 3 ? 0.22 : 0.08));
-  gfxGlow(g, W / 2, 620, 430, mixHex(col, '#07080C', 0.5), 0.75); put(pics[0], pics.length === 2 ? 690 : W / 2, 330, 2350, 1210, 0);
+  const back = pics.length <= 3 ? [[225, 230, 1150, 1000], [855, 230, 1150, 1000]] : [[235, 190, 930, 820], [835, 190, 930, 820], [130, 560, 960, 1080], [900, 560, 960, 1080]];
+  back.slice(0, pics.length - 1).forEach(([x, y, t, e], i) => {
+    // what they hold up stays in the picture: they stand lower, a little smaller and further in
+    const f = pics[i + 1], { B, q } = f; if (B) { if (y < 400) for (const t0 = t; t > t0 * 0.74 && high(f) * t / q.h + 64 > y + 130; t -= 10); const sc = t / q.h; if (y < 400) y = Math.max(y, high(f) * sc + 64); x = Math.min(Math.max(x, (q.cx - B.x) * sc - 30), W - 12 - (B.x + B.w - q.cx) * sc); }
+    put(f, x, y, t, e, i < 2 && pics.length > 3 ? 0.14 : 0.08); });
+  gfxGlow(g, W / 2, 620, 430, mixHex(col, '#07080C', 0.5), 0.75); 
+  // in front: as large as leaves the whole trophy above the name (lower in their hands, in some poses)
+  { const held = DM_HELD.includes(front.pose), low = /^t02/.test(front.pose); put(front, pics.length === 2 ? 640 : W / 2 - (held ? 40 : 0), held ? 350 : 330, !held ? 2350 : low ? 1500 : 1680, 1210, 0); }
   const fade = g.createLinearGradient(0, 860, 0, 1150); fade.addColorStop(0, 'rgba(7,8,12,0)'); fade.addColorStop(1, 'rgba(7,8,12,0.97)'); g.fillStyle = fade; g.fillRect(0, 860, W, H - 860);
-  const tro = trophyOf('driver'), tim = tro && await loadImg(tro);
+  const tro = /^t\d/.test(front.pose) ? null : trophyOf('driver'), tim = tro && await loadImg(tro); // (unless it's already in their hands)
   if (tim) { const h = 420, w = tim.width * h / tim.height; g.save(); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 30; g.drawImage(tim, W - 70 - w, 680, w, h); g.restore(); }
   await gfxHeader(g, k, W); const T = titleWords(c, s, o);
   k.text(T.small, W / 2, 1118, { size: 44, weight: 800, align: 'center', max: W - 80 });
@@ -788,7 +801,7 @@ function gfxSpaced(g, k, t, x, y, { size = 36, weight = 700, color = '#FFFFFF', 
   for (const ch of chars) { g.fillText(ch, cx, y); cx += g.measureText(ch).width + sp; }
 }
 /** A driver standing in a graphic, from their full body (or the fallbacks). False when there is no picture at all. */
-async function gfxStand(g, c, s, id, o, pose) { const b = await gfxBody(c, id, s, pose); return b ? gfxFigure(g, b, o) : false; }
+async function gfxStand(g, c, s, id, o, pose, cup) { const b = await gfxBody(c, id, s, pose, cup); return b ? gfxFigure(g, b, o) : false; }
 
 /** Pole: the team's colour, two white bars, "POLE" across the driver. */
 async function gfxPole(g, k, c, s, { ri, k: key = 'Q' }) {
@@ -799,7 +812,7 @@ async function gfxPole(g, k, c, s, { ri, k: key = 'Q' }) {
   g.fillStyle = bg; g.fillRect(0, 0, GFX_W, GFX_H);
   gfxDiag(g, 0, 0, GFX_W, GFX_H, { gap: 150, width: 60, alpha: 0.07 });
   g.fillStyle = '#FFFFFF'; g.fillRect(64, 0, 30, GFX_H); g.fillRect(118, 0, 30, GFX_H); // the two bars
-  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: 520, top: 170, bottom: GFX_H, frac: 0.6 }, dmPosed('pole', `${s.index}-${r.id}-${key}`))) return false;
+  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: 520, top: 170, bottom: GFX_H, frac: 0.6 }, dmPosed('pole', `${s.index}-${r.id}-${key}`), null)) return false;
   const ink = gfxLum(col) > 150 ? '#15151E' : '#FFFFFF';
   k.text(`ROUND ${ri + 1}`, GFX_W - 56, 70, { size: 34, weight: 800, color: ink, align: 'right' });
   k.text(r.venue.toUpperCase(), GFX_W - 56, 110, { size: 28, weight: 600, color: ink, align: 'right', max: 460 });
@@ -823,7 +836,7 @@ async function gfxWinner(g, k, c, s, { ri, k: key = 'R' }) {
   g.restore();
   g.fillStyle = '#FFFFFF'; g.fillRect(0, 44, 780, 16); g.fillRect(0, 74, 780, 16); // two lines
   await k.logo(GFX_W - 250, 36, 200, 62, '#FFFFFF', 'right');
-  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: GFX_W / 2, top: 190, bottom: GFX_H, frac: 0.62 }, dmPosed('win', `${s.index}-${r.id}-${key}`))) return false;
+  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: GFX_W / 2, top: 190, bottom: GFX_H, frac: 0.62 }, dmPosed('win', `${s.index}-${r.id}-${key}`), dmCup(r))) return false;
   const fade = g.createLinearGradient(0, 760, 0, GFX_H); fade.addColorStop(0, 'rgba(8,8,20,0)'); fade.addColorStop(0.6, 'rgba(8,8,20,0.88)'); fade.addColorStop(1, 'rgba(8,8,20,0.96)'); g.fillStyle = fade; g.fillRect(0, 760, GFX_W, GFX_H - 760);
   const ws = driverRecord(c, id, careerCtxTo(c, s, ri)).tot.wins; // before this race
   gfxSpaced(g, k, shortName(trName(c, s, id)).toUpperCase(), GFX_W / 2, 1000, { size: 40, weight: 700, spacing: 0.75 });

@@ -17,20 +17,34 @@
   A driver the game has no face for wears a black helmet.
 */
 const DM = { opt: null, optWait: null, pics: new Map(), q: [], busy: false, R: null, env: null, tab: null, cur: null, wait: null, jobs: 0 };
-const DM_V = 2; // the look of the pictures: raised, they're made again
+const DM_V = 3; // the look of the pictures: raised, they're made again
 const dmApi = () => window.api?.drivers || window.__dmStub || null; // (__dmStub: the browser copy's stand-in, for testing)
 const dmCfg = () => state.driverModels || {};
 const dmSet = () => { const d = (state.driverModels ||= { on: false }); d.list ||= {}; return d; };
 // the standing poses, then moments of the game's podium celebrations ('e58-75': emote 58 at frame 75); after a dot, the look on their face
-const DM_PARTY = [['t05-100', 'Arms aloft'], ['e58-75', 'Both arms up, cheering'], ['t01-150', 'One arm up'], ['e26-75', 'Arm up, striding'], ['e62-50', 'Punching the air'], ['e49-100', 'Fist pump'], ['e40-50', 'Pointing to the sky'], ['t04-170', 'Clapping overhead'], ['t02-90', 'Hand on heart'], ['t02-115', 'Blowing a kiss'], ['e43-90', 'Salute'], ['e41-90', 'Hands on hips, feet apart'], ['e44-90', 'Swagger'], ['e12-75', 'Leaning back, arms up'], ['e26-25', 'Dancing, arm up'], ['e26-50', 'Wide stance, arm up'], ['e53-100', 'Leaping'], ['e61-25', 'High step'], ['e60-25', 'Big stride']].map(([p, n]) => [p + '.happy', n]);
+const DM_PARTY = [['e58-75', 'Both arms up, cheering'], ['e26-75', 'Arm up, striding'], ['e62-50', 'Punching the air'], ['e49-100', 'Fist pump'], ['e40-50', 'Pointing to the sky'], ['e43-90', 'Salute'], ['e41-90', 'Hands on hips, feet apart'], ['e44-90', 'Swagger'], ['e12-75', 'Leaning back, arms up'], ['e26-25', 'Dancing, arm up'], ['e26-50', 'Wide stance, arm up'], ['e53-100', 'Leaping'], ['e61-25', 'High step'], ['e60-25', 'Big stride']].map(([p, n]) => [p + '.happy', n]);
+// the ones from the trophy ceremony, with the trophy in hand (dmCup says which)
+const DM_LIFT = [['t05-100', 'Trophy up, both arms aloft'], ['t01-150', 'Trophy up in one hand'], ['t04-170', 'Trophy lifted in both hands'], ['t05-50', 'Trophy in front, smiling down at it'], ['t03-90', 'Holding the trophy'], ['t03-155', 'Trophy in hand, thumbs up'], ['t02-90', 'Trophy in hand, hand on heart'], ['t02-115', 'Trophy in hand, blowing a kiss']].map(([p, n]) => [p + '.happy', n]);
+const DM_RAISED = DM_LIFT.slice(0, 3).map(x => x[0]), DM_HELD = DM_LIFT.slice(3).map(x => x[0]);
 const DM_POSES = [
   ['Standing', [['happy_pose03_idle01', 'Hands crossed'], ['happy_pose03_idle01.smile_lips_closed', 'Hands crossed, smiling'], ['happy_pose02_idle01', 'Hands on hips'], ['happy_pose02_idle01.happy', 'Hands on hips, smiling'], ['happy_pose01_idle01', 'Arms by the side'], ['happy_pose01_idle01.happy', 'Arms by the side, smiling'], ['happy_pose05_idle01', 'Hands behind the back'], ['happy_pose04_idle01', 'Arms folded'], ['happy_pose07_idle01', 'Hands together'], ['happy_pose06_idle01', 'Rubbing hands'], ['happy_pose08_idle01', 'Thinking']]],
-  ['Celebrating', DM_PARTY]];
+  ['With the trophy', DM_LIFT], ['Celebrating', DM_PARTY]];
 const DM_ALL = DM_POSES.flatMap(([, L]) => L), DM_POSE = DM_ALL[0][0], dmPoseName = (p) => DM_ALL.find(x => x[0] === p)?.[1] || 'Pose';
-const DM_USES = [['full', 'Full body', 'Full-body pictures: pages, cards and graphics. One pose, for every driver'], ['head', 'Profile', 'Chest-up pictures: lists, tables and small cards. One pose, for every driver'], ['win', 'Win', 'Race win graphics: one of these, at random'], ['champ', 'Champion', 'Championship graphics: two or more make a collage'], ['pole', 'Pole', 'Pole graphics: one of these, at random']];
-const DM_USED = { full: DM_POSE, head: DM_POSE, win: ['t05-100.happy', 'e58-75.happy', 't01-150.happy', 'e26-75.happy', 'e62-50.happy'], champ: ['happy_pose02_idle01.happy', 't05-100.happy', 'e58-75.happy', 't01-150.happy', 't02-90.happy'], pole: ['happy_pose02_idle01.happy', 'happy_pose03_idle01.smile_lips_closed', 'happy_pose01_idle01.happy', 'e41-90.happy', 't02-90.happy'] };
+const DM_USES = [['full', 'Full body', 'Full-body pictures: pages, cards and graphics. One pose, for every driver'], ['head', 'Profile', 'Chest-up pictures: lists, tables and small cards. One pose, for every driver'], ['win', 'Win', 'Race win graphics: one of these, at random'], ['champ', 'Champion', 'Championship graphics: one of these in front, with the drivers’ trophy, and the season’s wins behind'], ['pole', 'Pole', 'Pole graphics: one of these, at random']];
+const DM_USED = { full: DM_POSE, head: DM_POSE, win: ['t05-100.happy', 't01-150.happy', 't04-170.happy', 't05-50.happy', 't03-90.happy', 't03-155.happy', 'e58-75.happy', 'e26-75.happy', 'e62-50.happy'], champ: DM_HELD, pole: ['happy_pose02_idle01.happy', 'happy_pose03_idle01.smile_lips_closed', 'happy_pose01_idle01.happy', 'e41-90.happy', 't02-90.happy'] };
 /** The pose (full, head) or poses (win, champ, pole) used for something. */
 function dmUse(k) { const v = dmCfg().uses?.[k] ?? (k === 'full' || k === 'head' ? dmCfg().pose : null) ?? DM_USED[k], ok = (p) => DM_ALL.some(x => x[0] === p); return Array.isArray(DM_USED[k]) ? (Array.isArray(v) ? v : []).filter(ok) : ok(v) ? v : DM_POSE; }
+
+/*
+  The trophies. The game has one for nearly every Grand Prix, with its country's ribbon: a win shows that race's. A
+  circuit without one gets its country's, and the rest the game's Grand Prix cup; a title has the championship's own trophy.
+*/
+const DM_CUPS = { aus: 'mel', chn: 'sha', jpn: 'suz', bhr: 'bah', sau: 'jed', mia: 'mia', emi: 'imo', mon: 'mon', esp: 'cat', can: 'mot', aut: 'aus', gbr: 'sil', bel: 'spa', hun: 'hun', ned: 'zan', ita: 'moz', aze: 'bak', sgp: 'sin', usa: 'tex', mex: 'mex', bra: 'bra', lvg: 'tex', qat: 'los', abu: 'abu', mad: 'cat', por: 'por', fra: 'pau' };
+const DM_CUP_GP = 'trophy_grand_prix_a', DM_CUP_TITLE = 'trophy_f1_career_championship_a';
+/** The trophy for winning a round. */
+function dmCup(r) { const t = trackOf(r), k = DM_CUPS[t] || DM_CUPS[Object.keys(DM_CUPS).find(x => D.TRACKS[x] && D.TRACKS[x].country === D.TRACKS[t]?.country)]; return k ? `trophy_country_career_champion_${k}_a` : DM_CUP_GP; }
+/** A driver's look in a pose, with the trophy when it's one that holds it. */
+const dmHolding = (sp, pose, cup) => ({ ...sp, pose, trophy: (/^t\d/.test(pose) && cup) || null });
 
 // ---- who looks like whom
 const dmPlain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ø/gi, 'o').replace(/ß/g, 'ss').toLowerCase().replace(/[^a-z]/g, '');
@@ -99,7 +113,7 @@ function dmSpec(c, id, s, with_ = null) {
 const dmTurned = (pose, kind) => dmCfg().turn?.[`${kind === 'head' ? 'head' : 'full'}|${pose}`]; // (a graphic's pose is turned as the full body is)
 const dmLook = (pose, kind) => `v${DM_V}${dmHash(JSON.stringify([dmLightNow(), dmTurned(pose, kind) ?? null]))}`;
 /** A picture's name: who, in what, in which pose ('full' or 'head' of it), in the light and turned as they are now. */
-const dmKey = (sp, pose, kind) => [(sp.head || 'helmet') + (sp.cap ? '-cap' : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', ''), kind, dmLook(pose, kind)].join('~');
+const dmKey = (sp, pose, kind, cup) => [(sp.head || 'helmet') + (sp.cap ? '-cap' : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', '') + (dmHolding(sp, pose, cup).trophy || '').replace(/^trophy_(country_career_champion_)?|_a$/g, '').replace(/^(?=.)/, '-'), kind, dmLook(pose, kind)].join('~');
 
 // ---- the pictures
 /** Reads once what the game (or, on a phone, the computer) has. */
@@ -120,20 +134,20 @@ function modelPic(c, id, s) {
   if (!DM.opt) { dmOptions().then(o => { if (o) dmRefresh(); }); return null; }
   const sp = dmSpec(c, id, s); return sp && dmGet(sp, dmUse('full'), dmUse('head')).pic;
 }
-/** The same, waited for (the graphics and videos), in a pose of your own when it's given: then `stands` says where in the picture someone standing would be. */
-async function modelPicReady(c, id, s, pose = null) {
+/** The same, waited for (the graphics and videos), in a pose of your own when it's given: then `stands` says where in the picture someone standing would be. cup: the trophy in their hand, in the poses with one (null: none). */
+async function modelPicReady(c, id, s, pose = null, cup = DM_CUP_GP) {
   if (!dmCfg().on || !c || !id || !dmApi()) return null; s ||= curSeason(); if (!s || !await dmOptions()) return null;
-  const sp = dmSpec(c, id, s); return (sp && await dmGet(sp, pose || dmUse('full'), pose ? null : dmUse('head')).done) || null;
+  const sp = dmSpec(c, id, s); return (sp && await dmGet(sp, pose || dmUse('full'), pose ? null : dmUse('head'), cup).done) || null;
 }
 /** One of the poses ticked for wins or poles, the same one every time for the same race (seed). */
 function dmPosed(use, seed) { const L = dmUse(use); return L.length ? L[Math.floor(seeded(`${seed}-${use}-pose`)() * L.length)] : null; }
-function dmGet(sp, full, head) {
-  const want = (head ? [[full, 'full'], [head, 'head']] : [[full, 'pose']]).map(([pose, kind]) => ({ pose, kind, key: dmKey(sp, pose, kind) })); const k = want.map(w => w.key).join('|');
+function dmGet(sp, full, head, cup = DM_CUP_GP) {
+  const want = (head ? [[full, 'full'], [head, 'head']] : [[full, 'pose']]).map(([pose, kind]) => ({ pose, kind, key: dmKey(sp, pose, kind, cup) })); const k = want.map(w => w.key).join('|');
   let e = DM.pics.get(k); if (e && !(e.failed && Date.now() - e.failed > 60000)) return e;
   DM.pics.set(k, e = { pic: null }); e.done = (async () => {
     try {
       const got = await Promise.all(want.map(w => dmOne(w.key))); const miss = want.filter((w, i) => !got[i]);
-      if (miss.length && dmApi().model) { const made = await dmQueue(() => dmShoot(sp, miss)); want.forEach((w, i) => { got[i] ||= made[w.key]; }); }
+      if (miss.length && dmApi().model) { const made = await dmQueue(() => dmShoot(sp, miss, cup)); want.forEach((w, i) => { got[i] ||= made[w.key]; }); }
       if (got.every(Boolean)) e.pic = { url: got[0], head: got[1] || got[0], look: 'center', model: true, ...(head ? {} : { stands: DM_STANDS }) };
     } catch (err) { console.warn('driver picture', k, err); }
     if (e.pic) dmRefresh(); else e.failed = Date.now(); return e.pic;
@@ -155,9 +169,9 @@ function dmQueue(work) {
   DM.chain = run.catch(() => { }).then(() => new Promise(r => setTimeout(r, 60))); return run;
 }
 /** Makes the pictures asked for ([{ pose, kind, key }]) of one driver: { key: address }. */
-async function dmShoot(sp, want) {
+async function dmShoot(sp, want, cup) {
   const out = {}; for (const pose of new Set(want.map(w => w.pose))) {
-    const M = await dmModel({ ...sp, pose }); try {
+    const M = await dmModel(dmHolding(sp, pose, cup)); try {
       for (const w of want.filter(x => x.pose === pose)) { const b = await new Promise(r => dmStill(M, w.kind).toBlob(r, 'image/webp', 0.9)); await dmApi().keep(w.key, new Uint8Array(await b.arrayBuffer())); (DM.urls ||= new Map()).set(w.key, out[w.key] = dmUrl(b)); }
     } finally { M.dispose(); }
   } return out;
@@ -217,7 +231,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, trophy: sp.trophy || null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -261,6 +275,7 @@ async function dmModel(sp) {
     : n === 'mouth' ? std({ map: T('charname_teeth_d', true), roughness: 0.3 })
     : n === 'arm' ? std({ map: T('male_arm_d', true), normalMap: T('male_arm_n'), roughness: 0.55 })
     : n === 'cap' ? std(sp.suit ? { map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.85 } : { color: new THREE.Color(sp.colors[0]).convertSRGBToLinear(), normalMap: T(pick(n, '_n')), roughness: 0.85 })
+    : /^trophy/.test(n) ? std({ map: T((J.cup[n] || []).find(x => x.endsWith('_d')), true), normalMap: T((J.cup[n] || []).find(x => x.endsWith('_n'))), ...(n === 'trophy_ribbon' ? { roughness: 0.8 } : { metalness: 0.85, roughness: 0.22, envMapIntensity: 1.1 }) })
     : n === 'balaclava' ? std({ color: 0x0b0b0d, roughness: 0.95 })
     : n === 'helmet' ? new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.4, reflectivity: 0.3, clearcoat: 0.55, clearcoatRoughness: 0.12, envMapIntensity: 0.4, side })
     : n === 'visor' ? new THREE.MeshPhysicalMaterial({ color: 0x050608, roughness: 0.1, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.45, side })
@@ -342,7 +357,7 @@ function dmBuild() {
     <section class="panel he-view dm-view" id="dm-view"><canvas id="dm-cv"></canvas>
       <div class="he-vbar"><div class="he-row" id="dm-years"></div><div class="he-row"><div class="seg he-seg"><button data-dmzoom="full">Full body</button><button data-dmzoom="head">Profile</button></div></div></div>
       <div class="he-msg" id="dm-msg"></div><div class="he-foot dm-foot"><span class="he-hint" id="dm-hint"></span><button class="btn sm" data-dm="straight" title="Back to the face looking at the camera">Reset angle</button></div></section>
-    ${poses ? `<section class="panel he-panel dm-plist"><div class="he-ph"><span class="label">Poses</span><button class="btn sm" data-dm="back">Back to the drivers</button></div><div class="he-pb"><div class="dm-ph"><span></span>${DM_USES.map(([, n, tip]) => `<b title="${esc(tip)}">${n}</b>`).join('')}</div><div id="dm-poses"></div></div><div class="he-ph he-bt"><span class="muted he-small">Every driver shares these. Full body and Profile use one pose each. Wins and poles pick one of theirs at random, and two or more for Champion make a collage.</span></div></section>`
+    ${poses ? `<section class="panel he-panel dm-plist"><div class="he-ph"><span class="label">Poses</span><button class="btn sm" data-dm="back">Back to the drivers</button></div><div class="he-pb"><div class="dm-ph"><span></span>${DM_USES.map(([, n, tip]) => `<b title="${esc(tip)}">${n}</b>`).join('')}</div><div id="dm-poses"></div></div><div class="he-ph he-bt"><span class="muted he-small">Every driver shares these. Full body and Profile use one pose each. Wins, titles and poles pick one of theirs at random. A win has that race’s trophy, and a title the drivers’ one.</span></div></section>`
     : `<section class="panel he-panel"><div class="he-ph"><span class="label">Face</span><span class="muted he-small" id="dm-face"></span></div><div class="he-pb dm-facebox"><div class="he-row"><button class="btn sm" data-dm="prev" title="Previous face">‹</button><button class="btn sm" data-dm="next" title="Next face">›</button><button class="btn sm ghost" data-dm="auto" id="dm-auto">Automatic</button></div><input class="he-search" id="dm-ffind" placeholder="Find a face" value="${esc(DMT.faces)}"><div id="dm-faces"></div></div>
       <div class="he-ph he-bt"><label class="he-chk"><input type="checkbox" id="dm-cap"> Wears the team cap</label></div><div class="he-pb dm-part" id="dm-design"></div>
       <div class="he-ph he-bt"><span class="label">Light, for every driver</span><button class="btn sm ghost" data-dm="light0">Reset</button></div><div class="he-pb dm-part">${range('bright', 'Brightness', -50, 50)}${range('contrast', 'Contrast', -50, 50)}${range('colour', 'Colour', -50, 50)}${range('warm', 'Warmth', -50, 50)}${range('side', 'Side', -100, 100)}</div>
@@ -398,7 +413,7 @@ function dmFaces() {
 async function dmShow() {
   const n = ++DMT.n, c = career(), msg = (t) => { const m = DM.tab.querySelector('#dm-msg'); if (m) { m.innerHTML = t; m.style.display = t ? '' : 'none'; } };
   const sp = dmSpec(c, DMT.id, dmSeasonShown(), { ...dmChoice(), off: false }); if (!sp) { msg('This driver hasn’t raced for a team in your career yet.'); return; }
-  sp.pose = dmShown(); const key = JSON.stringify(sp); if (DM.curKey === key && DM.cur) { msg(''); dmPaint(); return; } msg('<span class="spinner"></span>');
+  Object.assign(sp, dmHolding(sp, dmShown(), DM_CUP_GP)); const key = JSON.stringify(sp); if (DM.curKey === key && DM.cur) { msg(''); dmPaint(); return; } msg('<span class="spinner"></span>');
   await (DMT.run = (DMT.run || Promise.resolve()).then(async () => { // (one at a time; the ones passed over while it read are skipped)
     if (n !== DMT.n) return; try { const M = await dmModel(sp); DM.cur?.dispose(); DM.cur = M; DM.curKey = key; if (n === DMT.n) { msg(''); dmPaint(); } } catch (e) { if (n === DMT.n) msg(esc(e.message)); }
   }));
