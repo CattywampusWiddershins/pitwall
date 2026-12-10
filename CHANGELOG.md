@@ -2,6 +2,13 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.1.0
+
+- **More variety in the drivers' pictures.** In the Drivers tab's Poses, you can now tick several poses for Full body and for Profile. Each driver gets one of them at random and keeps it, and "Make the whole grid" deals them out again.
+- **The celebrating poses are gone.** Standing and trophy poses stay. If one of the celebrating poses was ticked, the usual ones are used instead.
+- **Social posts are in the right order on race day.** Posts about contact or a battle during the race only react to what's happening at that moment. The drivers' interviews and how it all ended come after the flag.
+- More work on the 3D race replay, which is still being tested and isn't switched on yet.
+
 ## 8.0.0
 
 - Groundwork for a 3D race replay, which is still being tested and isn't switched on yet. Nothing changes for now.
