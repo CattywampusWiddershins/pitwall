@@ -2,6 +2,17 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.10.0
+
+- **Trophies.** In the poses from the podium ceremony, the driver now has the trophy in their hands, read from your own copy of F1 25 like the drivers themselves.
+  - **The right one for the race.** A win graphic or video shows that Grand Prix's trophy, with its country's ribbon. Las Vegas and Madrid have none of their own in the game, so they get their country's. Circuits without one at all get the game's Grand Prix cup.
+  - **Championships** have the drivers' trophy.
+  - **New poses:** smiling down at the trophy, cradling it, and a thumbs up with it. They're ticked for Win and Champion to begin with, and the rest of the trophy poses have clearer names and a list of their own.
+- **A new championship graphic.** The champion stands in front with the drivers' trophy. Behind them are up to four of the races they won that season, each with that race's trophy and the suit they wore.
+- **Win and title videos** keep raised arms and the trophy below the headline.
+- **Team caps** fit the made-up faces: their hair no longer comes through the top.
+- The drivers' pictures are made again the first time each is needed, so pages may take a moment to fill in.
+
 ## 7.9.0
 
 - **The drivers, from the game.** Pitwall can now make every driver's picture from F1 25 itself: their own face and hair, in their team's race suit. It's the new Drivers tab in the Editor. Tick "Show these in Pitwall" and they show on every page, card, graphic and video.
