@@ -249,10 +249,17 @@ function car(dir, team, year) {
   const put = (pos, idx, uv, uv2) => ({ pos: pack(pos), idx: [idx, thin(pos, idx, 0.03), thin(pos, idx, 0.09)].map(pack), ...(uv ? { uv: pack(uv) } : {}), ...(uv2 ? { uv2: pack(uv2) } : {}) });
   /** Only what some of the index list uses, moved so that `at` is the middle. */
   const cut = (g, run, at) => {
-    const pos = floats(g.pos), uv = g.uv && floats(g.uv), map = new Map(), P = [], U = [], I = []; for (const [from, n] of run) for (let i = from; i < from + n; i++) { const v = g.ix[i]; let j = map.get(v); if (j == null) { map.set(v, j = map.size); P.push(pos[v * 3] - at[0], pos[v * 3 + 1] - at[1], pos[v * 3 + 2] - at[2]); if (uv) U.push(uv[v * 2], uv[v * 2 + 1]); } I.push(j); }
-    return put(new Float32Array(P), new Uint32Array(I), uv ? new Float32Array(U) : null);
+    const pos = floats(g.pos), uv = g.uv && floats(g.uv), u2 = g.uv2 && floats(g.uv2), map = new Map(), P = [], U = [], U2 = [], I = []; for (const [from, n] of run) for (let i = from; i < from + n; i++) { const v = g.ix[i]; let j = map.get(v); if (j == null) { map.set(v, j = map.size); P.push(pos[v * 3] - at[0], pos[v * 3 + 1] - at[1], pos[v * 3 + 2] - at[2]); if (uv) U.push(uv[v * 2], uv[v * 2 + 1]); if (u2) U2.push(u2[v * 2], u2[v * 2 + 1]); } I.push(j); }
+    return put(new Float32Array(P), new Uint32Array(I), uv ? new Float32Array(U) : null, u2 ? new Float32Array(U2) : null);
   };
-  for (const k of ['liv', 'rest', 'glass', 'carbon', 'detail', 'number']) { const g = c[k]; if (g?.idx?.length) J.parts[k] = put(floats(g.pos), whole(g.idx), g.uv, g.uv2); }
+  // the wings that open: kept apart from the rest, each round its own hinge (at, and ax: the way the hinge runs)
+  const moves = {}; const HG = c.tex?.wings || {}; J.wings = {}; if (HG.rear) moves.rearwingmoving_top = 'rear'; for (const k of ['fl', 'fr']) if (HG[k]) moves['frontwingmoving_' + k] = k;
+  for (const [part, k] of Object.entries(moves)) { const at = k === 'rear' ? HG.rear : HG[k][0], d = k === 'rear' ? [1, 0, 0] : HG[k][1].map((v, a) => v - at[a]), n = Math.hypot(...d) * (d[0] < 0 ? -1 : 1); J.wings[k] = { at, ax: d.map(v => v / n), parts: {} }; }
+  for (const k of ['liv', 'rest', 'glass', 'carbon', 'detail', 'number']) {
+    const g = c[k]; if (!g?.idx?.length) continue; let ix = whole(g.idx); const go = (g.parts || []).filter(p => moves[p.name]);
+    if (go.length) { g.ix = ix; for (const p of go) J.wings[moves[p.name]].parts[k] = cut(g, [[p.start, p.count]], J.wings[moves[p.name]].at); const keep = new Uint32Array(ix.length - go.reduce((a, p) => a + p.count, 0)); let o = 0, from = 0; for (const p of [...go.sort((a, b) => a.start - b.start), { start: ix.length, count: 0 }]) { keep.set(ix.subarray(from, p.start), o); o += p.start - from; from = p.start + p.count; } ix = keep; }
+    if (ix.length) J.parts[k] = put(floats(g.pos), ix, g.uv, g.uv2);
+  }
   for (const k of ['tyre', 'tread', 'wheel', 'metal', 'steer']) if (c[k]?.idx?.length) c[k].ix = whole(c[k].idx);
   for (const w of ['fl', 'fr', 'bl', 'br']) {
     const t = c.tyre?.parts?.find(p => p.name === 'wheel_' + w); if (!t) continue; const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const g of [c.tyre, c.tread]) { const q = g?.parts?.find(p => p.name === 'wheel_' + w); if (!q) continue; const P = floats(g.pos); for (let i = q.start; i < q.start + q.count; i++) for (let a = 0; a < 3; a++) { const v = P[g.ix[i] * 3 + a]; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); } }

@@ -7,7 +7,7 @@
 // profile the ERS, and in a race it sends that profile on as you drive, so the plan can adapt lap by lap.
 const dgram = require('dgram');
 
-const PACKET = { MOTION: 0, SESSION: 1, LAP: 2, EVENT: 3, PARTICIPANTS: 4, SETUPS: 5, TELEMETRY: 6, STATUS: 7, FINAL: 8, DAMAGE: 10, HISTORY: 11, TYRE_SETS: 12 };
+const PACKET = { MOTION: 0, SESSION: 1, LAP: 2, EVENT: 3, PARTICIPANTS: 4, SETUPS: 5, TELEMETRY: 6, STATUS: 7, FINAL: 8, DAMAGE: 10, HISTORY: 11, TYRE_SETS: 12, TELEMETRY2: 16 };
 const ERS_BIN = 20; // metres: the ERS profile is kept in slices of the lap this long
 // the sessions your ERS is profiled in: the whole weekend (practice, qualifying, the sprint and the race), not time trial
 const ersSession = (info) => !!info && info.sessionType >= 1 && info.sessionType <= 17;
@@ -39,6 +39,7 @@ function parseSetup(b, L, i) {
   return S.fw || S.rw || S.on || S.bb ? S : null;
 }
 // ---- end of setup advisor block
+const zones = (b, o) => Array.from({ length: Math.min(8, b[o]) }, (_, k) => [b.readFloatLE(o + 1 + k * 8), b.readFloatLE(o + 5 + k * 8)]);
 function parseSession(b) {
   if (b.length < 753) return null;
   return {
@@ -50,6 +51,8 @@ function parseSession(b) {
     seasonLink: b.readUInt32LE(670), weekendLink: b.readUInt32LE(674), sessionLink: b.readUInt32LE(678),
     safetyCars: b.readUInt8(705), virtualSafetyCars: b.readUInt8(706), redFlags: b.readUInt8(707),
     weekend: [...b.subarray(733, 733 + b.readUInt8(732))],
+    // (2026 format) active aero: whether the track is on partial straight mode, and the stretches it may be used on, full and partial, as fractions of the lap
+    aero: b.length >= 926 ? { partial: b[753] === 1, full: zones(b, 754), part: zones(b, 819) } : null,
   };
 }
 // Every slot is read, not just the first numActiveCars: that count drops when a car retires, but the cars keep their
@@ -102,7 +105,13 @@ function allMotion(b, L) {
   return out;
 }
 /** Every car's speed (km/h), throttle and brake (0 to 1). */
-function allTelemetry(b, L) { const w = stride(b, L, 60, 3); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 18 > b.length) break; out.push({ spd: b.readUInt16LE(o), thr: b.readFloatLE(o + 2), brk: b.readFloatLE(o + 10), str: b.readFloatLE(o + 6), gear: b.readInt8(o + 15), rpm: b.readUInt16LE(o + 16), drs: w >= 60 && b.length > o + 18 ? b[o + 18] : 0 }); } return out; }
+function allTelemetry(b, L) { const w = stride(b, L, 60, 3); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 18 > b.length) break; out.push({ spd: b.readUInt16LE(o), thr: b.readFloatLE(o + 2), brk: b.readFloatLE(o + 10), str: b.readFloatLE(o + 6), gear: b.readInt8(o + 15), rpm: b.readUInt16LE(o + 16), drs: b.length > o + 18 && b[o + 18] === 1 ? 1 : 0 }); } return out; }
+/** (2026 format) Every car's wings and Overtake: { straight (the wings are flat), ok, ot (2 in use, 1 there to use, 0 not) }; null for a car that isn't to the 2026 rules. */
+function allTelemetry2(b, L) { const w = stride(b, L, 10); const out = []; for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 10 > b.length) break; out.push(b[o + 8] ? { straight: b[o] === 1, ot: b[o + 5] ? 2 : b[o + 4] ? 1 : 0 } : null); } return out; }
+/** How far a car's wings are open: 0 not, 1 full straight mode (front and rear), 2 partial (the front only): on a track set to partial, or on a stretch that's partial only. */
+function aeroOf(info, q, dist) {
+  if (!q?.straight) return 0; const A = info?.aero; if (!A) return 1; if (A.partial) return 2; const u = info.trackLength ? dist / info.trackLength : null, M = 0.01, on = (L) => u != null && L.some(([a, b]) => a <= b ? u >= a - M && u <= b + M : u >= a - M || u <= b + M); return on(A.part) && !on(A.full) ? 2 : 1;
+}
 /** Your car's speed (km/h), throttle and brake (0 to 1), and whether DRS is open. */
 function playerTelemetry(b, L, p) {
   const w = stride(b, L, 60, 3); const o = HEADER + p * w; if (o + 19 > b.length) return null;
@@ -340,7 +349,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     // every car's place on the map and the way it's going (decimetres, decimetres a second), with the session's clock (ms): for the 3D replay
     const dm = (v) => Math.round((v || 0) * 10); msg.mot = s.motAll ? { k: Math.round((s.clock || 0) * 1000), at: s.motAll.slice(0, n).map(m => m && isFinite(m.x) ? [dm(m.x), dm(m.z), dm(m.vx), dm(m.vz)] : 0),
       // what the onboard view shows: speed, gear, revs (hundreds), throttle, brake and steering (%), DRS open, DRS allowed, battery (% of 4 MJ), ERS mode
-      x: s.telAll ? s.motAll.slice(0, n).map((m, i) => { const q = s.telAll[i], e = s.tyres?.[i] || {}; const pc = (v) => Math.round((v || 0) * 100); return q ? [q.spd, q.gear, Math.round(q.rpm / 100), pc(q.thr), pc(q.brk), pc(q.str), q.drs ? 1 : 0, e.drsOk ? 1 : 0, isFinite(e.ers) ? Math.round(e.ers / 4e4) : -1, e.mode ?? -1] : 0; }) : null,
+      x: s.telAll ? s.motAll.slice(0, n).map((m, i) => { const q = s.telAll[i], e = s.tyres?.[i] || {}; const pc = (v) => Math.round((v || 0) * 100); return q ? [q.spd, q.gear, Math.round(q.rpm / 100), pc(q.thr), pc(q.brk), pc(q.str), q.drs ? 1 : 0, e.drsOk ? 1 : 0, isFinite(e.ers) ? Math.round(e.ers / 4e4) : -1, e.mode ?? -1, ...(s.tel2?.[i] ? [aeroOf(s.info, s.tel2[i], s.field?.[i]?.dist || 0), s.tel2[i].ot] : [])] : 0; }) : null, // (the last two in the 2026 format: the wings, and Overtake)
       flag: s.red ? 2 : (s.tyres || []).slice(0, n).some(x => x.flag === 3) ? 1 : 0 } : null; // (flag: 1 a yellow somewhere, 2 red)
     msg.sc = s.sc.now; msg.scPeriods = s.sc.periods; msg.weather = s.info.weather; msg.player = s.player; msg.tyreSets = withSetLaps(s); msg.setup = s.setup || null; // (setup: the setup advisor)
     msg.myDmg = s.myDmg || null; // your car's damage, part by part
@@ -512,6 +521,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       s.motAll.forEach((m, i) => { if (!m.spin) return; if (!(h.time - (sp.last[i] ?? -99) < 2)) sp.from[i] = h.time; sp.last[i] = h.time; });
     }
     else if (h.type === PACKET.TELEMETRY) { s.tel = playerTelemetry(b, L, h.player) || s.tel; s.telAll = allTelemetry(b, L); }
+    else if (h.type === PACKET.TELEMETRY2) s.tel2 = allTelemetry2(b, L);
     else if (h.type === PACKET.STATUS) { s.stat = playerStatus(b, L, h.player) || s.stat; s.tyres = allTyres(b, L); s.tyres.forEach((x, i) => { if (isFinite(x.dep)) s.depMax[i] = Math.max(s.depMax[i] || 0, x.dep); }); }
     else if (h.type === PACKET.TYRE_SETS) { const x = parseTyreSets(b); if (x && x.car === h.player) s.tyreSets = { sets: x.sets, fitted: x.fitted }; }
     else if (h.type === PACKET.HISTORY) { const x = parseHistory(b); if (x) { s.laps[x.car] = x.laps; s.stints[x.car] = x.stints; } }

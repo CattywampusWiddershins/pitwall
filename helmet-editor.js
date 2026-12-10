@@ -576,7 +576,9 @@ module.exports = function createHelmetEditor({ dataDir }) {
         }
         if (full) more.tyre = gameTexture(game, tb, TE, 'sidewall_logo_surface', 2048, '.texarray'); // (what's printed on the wall: P ZERO in the red, Cinturato in the green)
       } catch { } // (no tyres: the rims alone, as before)
-      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(game, b, E, `${f}_steering_wheel_d`, 512); more.steerAt = place.steer_master || null; }
+      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(game, b, E, `${f}_steering_wheel_d`, 512); more.steerAt = place.steer_master || null;
+        // the wings that move, and the line each turns round: the rear flap on its back edge, the front flaps along the game's own two markers (or, in 2025, where they sit; those don't move)
+        more.wings = { rear: place.rearwingmoving_top?.p || null, ...Object.fromEntries(['fl', 'fr'].map(k => [k, ['1', '2'].map(n => place[`x0_frontwingmoving${n}_fixed_${k}`]?.p)]).filter(([, q]) => q[0] && q[1])) }; }
       const out = (B) => ({ pos: f32(B.pos), idx: u32(B.idx), parts: B.parts, ...(B.uv.length ? { uv: f32(B.uv) } : {}), ...(B.uv2.length ? { uv2: f32(B.uv2) } : {}) });
       if (team) {
         const tex = (name) => name ? gameTexture(game, b, E, name) : null;

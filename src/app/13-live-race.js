@@ -704,7 +704,9 @@ function liveStandings(c, s, r, L, idOf, kind = 'driver') {
   const pts = {}; for (const x of M.rows) if (team ? s.teams.some(t => t.id === x.id) : s.drivers[x.id]) pts[x.id] = x.pts || 0;
   // each car's points as it runs: to its driver, or to the team it races for here (both cars add up)
   const add = {}; for (const x of L.field) { const d = idOf(x.i); const id = team ? d && (teamAt(s, d, ri) || teamOf(s, d))?.id : d; if (id && x.pos && (x.st === 2 || x.st === 3)) add[id] = (add[id] || 0) + (P[x.pos - 1] || 0); }
-  const rows = Object.keys({ ...pts, ...add }).map(id => ({ id, pts: (pts[id] || 0) + (add[id] || 0), now: add[id] || 0 })).sort((a, b) => b.pts - a.pts).map((x, i) => ({ ...x, pos: i + 1 }));
+  // (level on points: whoever has more wins, this one counted, then the order before the race)
+  const had = Object.fromEntries(M.rows.map(x => [x.id, x])), P1 = L.field.find(x => x.pos === 1 && (x.st === 2 || x.st === 3)), d1 = !sprint && P1 && idOf(P1.i), w1 = team ? d1 && (teamAt(s, d1, ri) || teamOf(s, d1))?.id : d1; const wins = (id) => (had[id]?.wins || 0) + (id === w1 ? 1 : 0);
+  const rows = Object.keys({ ...pts, ...add }).map(id => ({ id, pts: (pts[id] || 0) + (add[id] || 0), now: add[id] || 0 })).sort((a, b) => b.pts - a.pts || wins(b.id) - wins(a.id) || (had[a.id]?.pos ?? 99) - (had[b.id]?.pos ?? 99)).map((x, i) => ({ ...x, pos: i + 1 }));
   const teams = s.teams.map(t => ({ t, pts: rows.filter(x => teamOf(s, x.id)?.id === t.id).reduce((a, x) => a + x.pts, 0) })).sort((a, b) => b.pts - a.pts).map((x, i) => ({ ...x, pos: i + 1 }));
   // can the title be decided here? the most points left after this race, against the lead
   // points still up for grabs once this race is over: the rest of the season (and, after a sprint, this Grand Prix)
@@ -712,8 +714,8 @@ function liveStandings(c, s, r, L, idOf, kind = 'driver') {
   const here = M.left.find(x => x.r.id === r.id); const most = sprint ? M.M.SPR : M.M.R; const after = M.R - (sprint ? most : (here?.max || 0));
   const gap0 = (M.rows[0]?.pts || 0) - (M.rows[1]?.pts || 0);
   const canDecide = !!here && !M.decided && gap0 + most > after;
-  const decidedNow = rows.length > 1 && rows[0].pts - rows[1].pts > after;
-  return { rows, teams, canDecide, decidedNow, after, before: M.rows };
+  const decidedNow = rows.length > 1 && (rows[0].pts - rows[1].pts > after || after === 0 && L.field.length > 0);
+  return { rows, teams, canDecide, decidedNow, decided: M.decided, after, before: M.rows };
 }
 /*
   The TV graphics: the lap counter with the safety car under it, and the championship as it stands in F1's style. The

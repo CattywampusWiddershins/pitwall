@@ -67,7 +67,7 @@ function r3Tower(S, tw) {
 /** A car's controls at a moment as they were recorded: { spd (km/h), gear, rpm, thr, brk (%), steer (-1 left to 1 right), drs, allowed, ers (%), mode, flow (the battery: % a second, + filling) } or null. */
 function r3Drive(smp, i, T) {
   const k = replayIdx(T), A = smp[k], B = smp[k + 1] || A, a = A.x?.[i], b = B.x?.[i] || a; if (!a) return null; const u = B === A ? 0 : Math.max(0, Math.min(1, (T - A.t) / (B.t - A.t))), m = (j) => a[j] + (b[j] - a[j]) * u;
-  return { spd: m(0), gear: a[1], rpm: m(2) * 100, thr: m(3), brk: m(4), steer: m(5) / 100, drs: !!a[6], allowed: !!a[7], ers: a[8] < 0 ? null : m(8), mode: a[9], flow: a[8] < 0 ? null : b[8] - a[8] };
+  return { spd: m(0), gear: a[1], rpm: m(2) * 100, thr: m(3), brk: m(4), steer: m(5) / 100, drs: !!a[6], allowed: !!a[7], aero: (u < 0.5 ? a : b)[10] ?? null, ot: a[11] ?? null, ers: a[8] < 0 ? null : m(8), mode: a[9], flow: a[8] < 0 ? null : b[8] - a[8] };
 }
 /** The same from how the car moves, where it wasn't recorded: the speed from its places, the pedals from how it speeds up and slows down, the gear and revs from the speed. */
 function r3Doing(i) {
@@ -78,13 +78,33 @@ function r3Doing(i) {
   return { spd, thr: own?.thr ?? Math.max(0, Math.min(100, (acc + drag) / push * 100)), brk: own?.brk ?? Math.max(0, Math.min(100, (-acc - drag - 2) / 34 * 100)), gear: spd < 3 ? 0 : g, rpm: spd < 3 ? 4500 : 9000 + 2800 * Math.min(1, (spd - UP[g - 1]) / (UP[g] - UP[g - 1])), ers: null, flow: null, guess: true };
 }
 
+/** Where wings would be open on a track: its straights of 350 m and more, from just after the corner to the braking before the next one: [[from, to]] in metres round the lap (a pair the wrong way round goes over the line). */
+function r3Straights(W) {
+  if (W.straights) return W.straights; const N = Math.floor(W.length / 10), st = W.length / N, at = Array.from({ length: N }, (_, k) => r3At(W, W.lap, k * st, 0)), h = at.map(x => Math.atan2(x.dx, x.dz)); const ok = h.map((v, k) => Math.abs(r3Ang(h[(k + 3) % N] - h[(k - 3 + N) % N])) < 0.075); // (under about 4° in 60 m)
+  const out = []; const k0 = ok.indexOf(false); if (k0 < 0) return (W.straights = out); for (let k = 1, from = null; k <= N; k++) { const on = k < N && ok[(k0 + k) % N]; if (on && from == null) from = k; if (!on && from != null) { if ((k - from) * st >= 350) out.push([(k0 + from) * st + 30, (k0 + k) * st - 90].map(v => v % W.length)); from = null; } } return (W.straights = out);
+}
+/**
+ * Which of a car's wings are open: { front, rear }. As the game said where it was recorded (a 2026 car's straight mode, full
+ * or partial; DRS). Worked out where it wasn't: open along the track's straights, with the front alone in the rain (the
+ * track is on partial straight mode then); DRS for those allowed it.
+ */
+function r3Aero(i) {
+  const S = R3.src, t = S.time(), C = (TV.aero ||= {}), was = C[i]; if (was && was.t === t && was.key === S.key) return was; const car = R3.drawn.find(c => c.i === i), d = r3Doing(i), new26 = car?.c.year >= 2026; let front = false, rear = false;
+  if (d && d.aero != null) { front = d.aero > 0; rear = d.aero === 1; } else if (d && !d.guess && !new26) rear = d.drs;
+  else if (d) {
+    const me = S.laps ? null : (RP.L.field || []).find(x => x.i === i), p = car?.p; const flat = !!p && !me?.pit && p.line === R3.world.lap && d.spd > 120 && !(S.laps && d.thr < 60) && r3Straights(R3.world).some(([a, b]) => a <= b ? p.s > a && p.s < b : p.s > a || p.s < b);
+    const sc = S.laps ? 0 : RP.data.samples[replayIdx(RP.T)].sc; if (new26) { front = flat; rear = flat && !(!S.laps && RP.w?.now >= 3); } else rear = flat && (S.laps || !sc && r3Detected(i));
+  }
+  return (C[i] = { t, key: S.key, front, rear });
+}
+
 /**
  * Whether a car has Overtake (or DRS) this lap: decided once, where it last passed the detection point, by whether it was
  * within a second of the car ahead there, and kept until it comes round again. The game's own answer where it was recorded.
  */
 const R3_DETECT = 0.95; // how far round the lap that is: before the last corner
 function r3Detected(i) {
-  const smp = RP.data.samples, k = replayIdx(RP.T), C = TV.seen ||= {}; if (C[i]?.k === k && C[i].smp === smp) return C[i].on; const at = (j) => smp[j].f.find(x => x[0] === i); const own = smp[k].x?.[i]; let on = !!own?.[7];
+  const smp = RP.data.samples, k = replayIdx(RP.T), C = TV.seen ||= {}; if (C[i]?.k === k && C[i].smp === smp) return C[i].on; const at = (j) => smp[j].f.find(x => x[0] === i); const own = smp[k].x?.[i]; let on = !!own?.[7] || own?.[11] > 0; if (own?.[11] === 0) return false;
   if (!on) { const len = TV.len?.smp === smp ? TV.len.v : (TV.len = { smp, v: Math.max(1000, ...smp.map(S => Math.max(0, ...S.f.map(x => x[3] || 0)))) }).v, D1 = len * R3_DETECT; for (let j = k; j > 0 && j > k - 240; j--) { const b = at(j), a = at(j - 1); if (!a || !b) break; if (a[3] < D1 && (b[3] >= D1 || b[2] > a[2])) { on = b[5] > 0 && b[5] < 1000 && b[1] > 1 && !b[6] && !smp[j].sc; break; } } }
   C[i] = { k, smp, on }; return on;
 }
@@ -112,11 +132,27 @@ const r3Bright = (c) => { const q = new THREE.Color(c), h = { h: 0, s: 0, l: 0 }
 function r3Champ(el, on) {
   const f = on ? R3.f : null, id = f && RP.idOf(f.i); if (!id) { if (el.innerHTML) el.innerHTML = ''; TV.champAt = null; return; } const key = `${replayIdx(RP.T)}:${id}`; if (TV.champAt === key || TV.champAt && RP.playing && RP.speed > 2 && performance.now() - (TV.champMs || 0) < 500) return; TV.champAt = key; TV.champMs = performance.now();
   const c = career(), s = RP.s; let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf); } catch { /* no standings for this one */ } if (!S?.rows.length) { el.innerHTML = ''; return; }
-  const was = Object.fromEntries(S.before.map(x => [x.id, x.pos])), at = S.rows.findIndex(x => x.id === id), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)); const t = teamOf(s, id), last = S.after === 0, me = S.rows[at], name = r3Up(id); const done = (RP.L.field || []).some(x => x.pos === 1 && x.st === 3), will = done ? 'IS' : last ? 'WILL FINISH' : 'IS';
-  const say = !me ? '' : S.decidedNow && at === 0 ? `${name} ${done ? 'IS' : 'WILL BE'} WORLD CHAMPION` : `${name} ${will} ${ordinal(me.pos)} IN THE CHAMPIONSHIP`;
+  const was = Object.fromEntries(S.before.map(x => [x.id, x.pos])), at = S.rows.findIndex(x => x.id === id), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)); const done = (RP.L.field || []).some(x => x.pos === 1 && x.st === 3), say = r3ChampSay(S, s, id, done), who = say.who, t = teamOf(s, who);
   const row = (x) => { const tm = teamOf(s, x.id), mv = was[x.id] ? was[x.id] - x.pos : 0; return `<div class="tc-row ${x.id === id ? 'me' : ''}"><span class="tc-p">${x.pos}</span><span class="tc-l">${tm ? teamLogo(c, tm, 18) : ''}</span><b>${esc(r3Up(x.id))}</b><i class="${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${mv > 0 ? '▲' : mv < 0 ? '▼' : ''}</i><span class="tc-d">${x.now ? '+' + x.now : ''}</span><span class="tc-t">${fmtPts(x.pts)}</span></div>`; };
-  const html = `<div class="tc-tbl"><div class="tc-h">LIVE DRIVERS’ CHAMPIONSHIP <span>| POINTS</span></div>${S.rows.slice(from, from + 4).map(row).join('')}</div><div class="tc-face" style="--c:${r3Bright(t?.color || '#888888')}"><span>${esc(String(s.drivers[id]?.number ?? ''))}</span>${faceImg(c, s, id)}</div><div class="tc-say"><small>${done ? 'CHAMPIONSHIP' : 'AS IT STANDS'}</small><b>${esc(say)}</b></div>`;
+  const html = `<div class="tc-tbl"><div class="tc-h">LIVE DRIVERS’ CHAMPIONSHIP <span>| POINTS</span></div>${S.rows.slice(from, from + 4).map(row).join('')}</div><div class="tc-face" style="--c:${r3Bright(t?.color || '#888888')}"><span>${esc(String(s.drivers[who]?.number ?? ''))}</span>${faceImg(c, s, who)}</div><div class="tc-say"><small>${done ? 'CHAMPIONSHIP' : 'AS IT STANDS'}</small><b>${esc(say.text)}</b></div>`;
   if (el._h !== html || !el.innerHTML) { el._h = html; el.innerHTML = html; }
+}
+
+/**
+ * The headline beside the standings: { text, who (whose picture goes with it) }. The title comes first: while the driver in
+ * view is still in the fight (or is the champion), whoever would win it here, or that it goes on to the next race. Then
+ * their own place: settled for the season, gained, lost or kept.
+ */
+function r3ChampSay(S, s, id, done) {
+  const me = S.rows.find(x => x.id === id), was = S.before.find(x => x.id === id), lead = S.rows[0], nm = r3Up(id); if (!me) return { text: '', who: id }; const out = (text, who = id) => ({ text: text.toUpperCase(), who });
+  if (S.decided) { if (S.before[0].id === id) return out(`${nm} is world champion`); }
+  else if (S.decidedNow && (was?.alive || lead.id === id)) return out(`${r3Up(lead.id)} ${done ? 'is' : 'will be'} world champion`, lead.id);
+  else if (S.canDecide && was?.alive) { const R = activeRounds(s), k = R.findIndex(x => x.id === RP.r.id), next = RP.k === 'SPR' ? 'the Grand Prix' : R[k + 1]?.name; if (next) return out(`The championship goes on to ${next}`); }
+  const p = me.pos, up = S.rows[p - 2], dn = S.rows[p], place = `${ordinal(p)} in the championship`;
+  if ((!up || up.pts - me.pts > S.after || !S.after) && (!dn || me.pts - dn.pts > S.after || !S.after)) return out(`${nm} ${done ? 'finishes' : 'will finish'} ${place}`);
+  if (!was || !S.before[0].pts) return out(`${nm} is ${place}`); // (the first race: nobody had a place yet)
+  if (p === was.pos) return out(p === 1 ? `${nm} keeps the championship lead` : `${nm} stays in ${ordinal(p)}`);
+  return out(p === 1 ? `${nm} takes the championship lead` : `${nm} ${p < was.pos ? 'moves' : 'drops'} to ${place}`);
 }
 
 /* ---- miniboxes ---- */
@@ -197,7 +233,7 @@ function r3HudDraw(g, S, f) {
   const { w, h } = R3_HUD, d = r3Doing(f.i); g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); if (!d) return; const c = f.c, new26 = c.year >= 2026; const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', cx = w / 2, cy = h / 2;
   const txt = (s, x, y, size, col = '#fff', al = 'center', wt = 700) => { g.font = `${wt} ${size}px ${FONT}`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); }; const round = (x, y, a, b, r) => { g.beginPath(); g.roundRect(x, y, a, b, r); }; const arc = (r, a, b, wd, col) => { g.beginPath(); g.arc(cx, cy, r, a, b, b < a); g.lineWidth = wd; g.strokeStyle = col; g.stroke(); };
   const field = S.laps ? [] : RP.L.field || [], me = field.find(x => x.i === f.i), ahead = me && field.find(x => x.pos === me.pos - 1 && x.st === 2); const sc = S.laps ? 0 : RP.data.samples[replayIdx(RP.T)].sc;
-  const close = !!ahead && me.gapF > 0 && me.gapF < 1000, allowed = !!me && !sc && !me.pit && me.st === 2 && r3Detected(f.i); const open = d.drs || (d.guess || new26) && d.thr > 92 && d.spd > 215 && Math.abs(f.ang || 0) < 0.03 && (new26 || allowed); const boost = d.mode === 3;
+  const close = !!ahead && me.gapF > 0 && me.gapF < 1000, allowed = !!me && !sc && !me.pit && me.st === 2 && r3Detected(f.i); const aero = r3Aero(f.i), open = aero.front || aero.rear; const boost = d.mode === 3;
   // the band it's all on, along the halo
   round(20, cy - 172, w - 40, 344, 60); g.fillStyle = 'rgba(8,9,12,.8)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.16)'; g.stroke();
   // the dial
@@ -209,13 +245,13 @@ function r3HudDraw(g, S, f) {
   txt('KM/H', cx, cy - 128, 26, '#d5d9e2'); txt(String(Math.round(d.spd)), cx, cy - 66, 112, '#fff', 'center', 800); txt(`${Math.round(d.spd * 0.62137)} MPH`, cx, cy + 128, 28, '#d5d9e2');
   // Boost is the driver's to use at any time there's charge (lit while it's on); Overtake has to be earned at the detection point
   const pill = (s, y, lit, can, col) => { round(cx - 118, y, 236, 46, 10); g.fillStyle = lit ? col : 'rgba(255,255,255,.08)'; g.fill(); g.lineWidth = 3; g.strokeStyle = lit ? col : can ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.2)'; g.stroke(); txt(s, cx, y + 25, 31, lit ? '#06130b' : can ? '#fff' : 'rgba(255,255,255,.45)', 'center', 800); };
-  pill('BOOST', cy + 2, boost, d.ers == null || d.ers > 1, '#FFD21F'); pill(new26 ? 'OVERTAKE' : 'DRS', cy + 56, allowed, false, '#1FE06A');
+  pill('BOOST', cy + 2, boost, d.ers == null || d.ers > 1, '#FFD21F'); pill(new26 ? 'OVERTAKE' : 'DRS', cy + 56, d.ot != null ? d.ot === 2 : allowed, d.ot > 0, '#1FE06A'); // (where the game said so: outlined when it's there to use, lit while it's used)
   // the battery under the pedals' names
   const bx = cx - 400, lab = (s, x, y, al) => txt(s, x, y, 27, '#eef0f5', al, 700); lab('BRAKE', cx - 222, cy + 96, 'right'); lab('THROTTLE', cx + 222, cy + 96, 'left'); if (d.flow != null) { lab('RECHARGE', cx - 226, cy + 30, 'right'); lab('DEPLOY', cx + 226, cy + 30, 'left'); }
   const has = d.ers != null; lab('BATTERY', bx + 68, cy - 118, 'center'); g.lineWidth = 5; g.strokeStyle = has ? '#fff' : 'rgba(255,255,255,.5)'; round(bx, cy - 96, 136, 66, 10); g.stroke(); g.fillStyle = g.strokeStyle; g.fillRect(bx + 139, cy - 76, 9, 26); if (has) { g.fillStyle = d.ers > 25 ? '#16A94F' : '#D9480F'; g.fillRect(bx + 8, cy - 88, 120 * Math.min(1, d.ers / 100), 50); } txt(has ? `${Math.round(d.ers)}%` : '–', bx + 68, cy - 61, 38, '#fff', 'center', 800); // (–: this recording didn't keep it)
   // the aero: two flaps, flat on the straights and up in the corners; or the DRS
   const ax = cx + 262; round(ax, cy - 122, 168, 104, 12); g.lineWidth = 4; g.strokeStyle = open ? '#1FE06A' : 'rgba(255,255,255,.4)'; g.stroke();
-  if (new26) { txt('ACTIVE AERO', ax + 84, cy - 100, 22, '#d5d9e2'); g.strokeStyle = open ? '#1FE06A' : '#fff'; g.lineWidth = 11; g.lineCap = 'round'; for (const k of [0, 1]) { const x = ax + 30 + k * 62, y = cy - 52; g.beginPath(); g.moveTo(x, y + (open ? 0 : 14)); g.lineTo(x + 44, y - (open ? 0 : 14)); g.stroke(); } g.lineCap = 'butt'; } else { txt('DRS', ax + 84, cy - 68, 60, open ? '#1FE06A' : allowed ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800); }
+  if (new26) { txt('ACTIVE AERO', ax + 84, cy - 100, 22, '#d5d9e2'); g.lineWidth = 11; g.lineCap = 'round'; for (const k of [0, 1]) { const on = k ? aero.rear : aero.front, x = ax + 30 + k * 62, y = cy - 52; g.strokeStyle = on ? '#1FE06A' : '#fff'; g.beginPath(); g.moveTo(x, y + (on ? 0 : 14)); g.lineTo(x + 44, y - (on ? 0 : 14)); g.stroke(); } /* (the front wing, then the rear: one flat in partial straight mode) */ g.lineCap = 'butt'; } else { txt('DRS', ax + 84, cy - 68, 60, open ? '#1FE06A' : allowed ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800); }
   // the gears along an arc, and the revs under them
   const gx = (k) => ax + 225 + k * 57, gy = (k) => cy - 92 + k * k * 1.3; for (let k = 0; k <= 8; k++) { const on = d.gear === k || d.gear < 0 && k === 0; txt(d.gear < 0 && !k ? 'R' : k ? String(k) : 'N', gx(k), gy(k), on ? 74 : 38, on ? '#fff' : 'rgba(255,255,255,.72)', 'center', 800); }
   txt('GEAR', gx(0), cy - 148, 24, '#b9bfca'); const ry = (k) => gy(k) + 74, full = Math.max(0, Math.min(8, d.rpm / 12500 * 8)); g.lineWidth = 12; const line = (to, col) => { g.beginPath(); g.moveTo(gx(0), ry(0)); for (let k = 0.25; k <= to; k += 0.25) g.lineTo(gx(k), ry(k)); g.strokeStyle = col; g.stroke(); }; line(8, 'rgba(255,255,255,.16)'); line(full, d.rpm > 11600 ? '#FF2B2B' : '#E6E9F0'); txt('RPM x1000', gx(0) - 10, ry(0) + 40, 23, '#b9bfca', 'left'); txt((d.rpm / 1000).toFixed(1), gx(3.2), ry(3.2) + 38, 36, '#fff', 'left', 800);
