@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 7.8.1
+
+- **Team pages on ultrawide screens:** the car no longer gets cut off and covered by the stripes at the top of a team's page, and the team's name shows again.
+
 ## 7.8.0
 
 - **Every team's real car, from the game.** Pitwall can now make the teams' car pictures from F1 25 itself: each team's own car, with its own livery and sponsors. All the cars are seen from the same side, at the same size, just like My Team's. Use "Cars from F1 25" on the Teams page for all the teams at once, or "Car from F1 25" on a team's page for one.
