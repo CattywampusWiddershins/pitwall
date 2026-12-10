@@ -51,7 +51,7 @@ function r3Tower(S, tw) {
     if (mode === 'last') return x.last ? fmtLap(x.last) : '–'; if (mode === 'best') { const b = r3Best(x); return b ? fmtLap(b) : '–'; }
     return mode === 'age' ? x.age == null ? '–' : `${x.age} ${x.age === 1 ? 'lap' : 'laps'}` : String(x.stops || 0);
   };
-  const H = R3.el.clientHeight; tw.style.width = `${Math.round(Math.max(R3.el.clientWidth < 1000 ? 178 : 208, Math.min(270, H * 0.29)))}px`; const box = tw.querySelector('.tv-rows'), room = H - 64 - 60 - hd.offsetHeight - 26, w = tw.clientWidth, camH = M ? Math.round(Math.max(84, Math.min(w * 1.22 * 0.47, room - 15 * order.length))) : 0; const rh = Math.max(13, Math.floor((room - camH) / order.length)); tw.style.setProperty('--rh', rh + 'px'); tw.style.setProperty('--cam', camH + 'px');
+  const H = R3.el.clientHeight; tw.style.width = `${Math.round(Math.max(R3.el.clientWidth < 1000 ? 178 : 208, Math.min(270, H * 0.29)))}px`; const box = tw.querySelector('.tv-rows'), room = H - 64 - 60 - hd.offsetHeight - 26, w = tw.clientWidth, mw = Math.round(Math.max(w * 1.5, Math.min(H * 0.36, R3.el.clientWidth * 0.16))), camH = M ? Math.round(Math.max(84, Math.min(mw * 0.5625, room - 15 * order.length))) : 0; tw.style.setProperty('--mw', mw + 'px'); const rh = Math.max(13, Math.floor((room - camH) / order.length)); tw.style.setProperty('--rh', rh + 'px'); tw.style.setProperty('--cam', camH + 'px');
   let y = 0; const had = new Set();
   order.forEach((x, k) => {
     const id = RP.idOf(x.i), car = S.cars.find(q => q.i === x.i), o = out(x), w1 = TV.was[x.i], mv = w1 && !o && RP.T - w1.t < 5 ? w1.d : 0, cp = COMPOUNDS[x.c], mini = M?.i === x.i; had.add(x.i);

@@ -2062,7 +2062,8 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 /* the 3D replay as a broadcast (14c-replay-tv.js) */
 .r3-tvb { position: absolute; right: 10px; top: 46px; z-index: 2; }
 .r3-tvb .r3-b { padding: 3px 8px; font-size: 11.5px; } .r3-b[hidden] { display: none; }
-.tv { --rh: 22px; position: absolute; left: 10px; top: 50px; width: 214px; z-index: 3; font-family: var(--font-display); color: #fff; }
+@property --rh { syntax: '<length>'; inherits: true; initial-value: 22px; } @property --cam { syntax: '<length>'; inherits: true; initial-value: 0px; } /* (so the rows' height and the minibox slide along with the rows' places) */
+.tv { --rh: 22px; transition: --rh .35s, --cam .35s; position: absolute; left: 10px; top: 50px; width: 214px; z-index: 3; font-family: var(--font-display); color: #fff; }
 .tv-head { display: grid; justify-items: center; gap: 2px; padding-top: 7px; background: #15161c; border-radius: 6px 6px 0 0; text-align: center; overflow: hidden; }
 .tv-head small { font-size: 8.5px; color: #c8cede; }
 .tv-lap { justify-self: stretch; font-size: 14px; font-weight: 700; padding: 3px 0 4px; margin-top: 2px; background: #0c0d11; letter-spacing: .04em; } .tv-lap b { font-size: 18px; }
@@ -2084,8 +2085,8 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .tv-row.off .tv-line > * { opacity: .32; } .tv-row.out .tv-line { color: #7d828e; } .tv-row.out .tv-logo { filter: grayscale(1); opacity: .5; }
 .tv-row i { position: absolute; left: calc(100% + 2px); top: 0; width: min(29px, var(--rh)); height: var(--rh); display: grid; place-items: center; font-style: normal; font-weight: 900; font-size: min(20px, calc(var(--rh) * .7)); }
 .tv-fl { background: #A32BE0; } .tv-fl svg { width: 78%; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; } .tv-no { background: #E10600; }
-.tv-row.mini { z-index: 2; } .tv-row.mini .tv-line { background: #fff; color: #111; width: 122%; } .tv-row.mini .tv-line .tv-t { -webkit-text-stroke: .4px rgba(0, 0, 0, .35); } .tv-row.mini .tv-logo { background: #16181f; box-shadow: inset 0 -3px 0 var(--c); } .tv-row.mini .tv-p.lead { color: #fff; } .tv-row.mini i { left: calc(122% + 2px); }
-.tv-cam { width: 122%; height: var(--cam); box-shadow: inset 0 0 0 2px #fff; }
+.tv-row.mini { z-index: 2; } .tv-row.mini .tv-line { background: #fff; color: #111; width: var(--mw); } .tv-row.mini .tv-line .tv-t { -webkit-text-stroke: .4px rgba(0, 0, 0, .35); } .tv-row.mini .tv-logo { background: #16181f; box-shadow: inset 0 -3px 0 var(--c); } .tv-row.mini .tv-p.lead { color: #fff; } .tv-row.mini i { left: calc(var(--mw) + 2px); }
+.tv-cam { width: var(--mw); height: var(--cam); box-shadow: inset 0 0 0 2px #fff; }
 .tv-low { position: absolute; left: 10px; right: 10px; bottom: 60px; display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: 10px; pointer-events: none; z-index: 2; font-family: var(--font-display); color: #fff; } .has-tv .tv-low { left: 350px; right: 20px; }
 .tv-speed:empty, .tv-champ:empty { display: none; }
 .tv-speed { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: min(900px, 100%); }
