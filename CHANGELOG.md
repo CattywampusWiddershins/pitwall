@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.2.1
+
+- **Pauses are left out of race replays.** If you paused the game during a race, the replay used to stand still for as long as the pause lasted. Now it carries straight on, in the races you already recorded too.
+- More work on the 3D race replay, which is still being tested and isn't switched on yet.
+
 ## 8.2.0
 
 - **Titles that end level on points.** If two drivers or teams finish the last race on the same points, Live race now gives the title to the one with more wins. Before, it said the fight went on to the next round.
