@@ -217,7 +217,7 @@
         try { r = await call('GET', 'api/state'); if (!r || !r.state) throw new Error('no career data'); }
         catch { r = null; online = false; await waitForComputer(); online = true; }
       }
-      if (inApp) { cache = { numbers: cache?.numbers, state: r.state, base: snapshot(r.state), baseRev: r.rev }; saveCache(); }
+      if (inApp) { cache = { numbers: cache?.numbers, drivers: cache?.drivers, driverOptions: cache?.driverOptions, state: r.state, base: snapshot(r.state), baseRev: r.rev }; saveCache(); }
       return { state: r.state, rev: r.rev };
     },
     async save(state, baseRev) {
@@ -259,6 +259,14 @@
       const r = await call('GET', `api/number?team=${encodeURIComponent(team)}&n=${encodeURIComponent(n)}&year=${encodeURIComponent(year)}`);
       if (r?.url && inApp && cache) { (cache.numbers ||= {})[k] = r.url; clearTimeout(numT); numT = setTimeout(saveCache, 1500); }
       return r?.url || null;
+    },
+    /** The drivers' pictures made on the computer; the app keeps the ones it has shown for when it's away. */
+    drivers: {
+      async options() { if (!online && cache?.driverOptions) return cache.driverOptions; if (!online) throw new Error('offline'); const r = await call('GET', 'api/driver-options'); if (r?.ok && inApp && cache) cache.driverOptions = r; return r; },
+      async picture(k) {
+        let b = cache?.drivers?.[k]; if (!b) { if (!online) return null; b = (await call('GET', `api/driver-picture?key=${encodeURIComponent(k)}`))?.b64; if (!b) return null; if (inApp && cache) { const d = (cache.drivers ||= {}); d[k] = b; const all = Object.keys(d); if (all.length > 120) delete d[all[0]]; clearTimeout(numT); numT = setTimeout(saveCache, 1500); } }
+        return Uint8Array.from(atob(b), x => x.charCodeAt(0));
+      },
     },
     async getSettings() {
       if (!online) return cache?.settings || { hasKey: false, model: '' };

@@ -165,10 +165,10 @@ function socAcct(c, s, kind, id) {
     return { kind, id, name: t?.name || id, handle: socHandle(t?.name || id), tick: 'blue', followers: socTeamFollowers(c, s, id), av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${mixHex(t?.color || '#333', '#000000', 0.45)}">${lg ? `<img src="${esc(lg)}" alt="" style="object-fit:contain;padding:18%">` : esc((t?.name || '?')[0])}</span>` }; }
   if (kind === 'me' || (kind === 'driver' && id === PLAYER)) {
     const me = socMe(c); const nm = PLAYER === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : dName(s, PLAYER);
-    return { kind: 'driver', id: PLAYER, me: true, name: nm, handle: me.handle, tick: 'grey', followers: F.at(PLAYER, s, i), av: (z) => socFace(c, s, PLAYER, z) };
+    return { kind: 'driver', id: PLAYER, me: true, name: nm, handle: me.handle, tick: 'grey', followers: F.at(PLAYER, s, i), av: (z, ri) => socFace(c, wearing(s, ri), PLAYER, z) };
   }
   if (kind === 'driver') { const nm = dName(s, id) || anyName(id); const num = s.drivers[id]?.number;
-    return { kind, id, name: nm, handle: socHandle(nm) + (num ?? ''), tick: 'grey', followers: F.at(id, s, i), av: (z) => socFace(c, s, id, z) }; }
+    return { kind, id, name: nm, handle: socHandle(nm) + (num ?? ''), tick: 'grey', followers: F.at(id, s, i), av: (z, ri) => socFace(c, wearing(s, ri), id, z) }; }
   return null;
 }
 function socFace(c, s, id, z) { const u = headOf(c, id, s); const col = teamOf(s, id)?.color || '#444'; return u ? `<img class="sp-av" src="${esc(u)}" alt="" style="width:${z}px;height:${z}px;background:${col}">` : `<span class="sp-av" style="width:${z}px;height:${z}px;background:${col}">${esc(initials(dName(s, id)))}</span>`; }
@@ -546,7 +546,7 @@ function socPostHtml(c, s, p) {
   const open = ui.socOpen?.[p.id]; const reps = socReplies(c, s, p, open ? 12 : 3); const mine = (me.comments[p.id] || []);
   const key = socAcctKey(p.acct);
   return `<article class="sp-post">
-    <div class="sp-post-av" data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${p.acct.av(46)}</div>
+    <div class="sp-post-av" data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${p.acct.av(46, p.i)}</div>
     <div class="sp-post-b">
       <div class="sp-who"><b data-act="${p.acct.kind === 'fan' ? '' : 'sp-nav'}" data-v="prof:${esc(key)}">${esc(p.acct.name)}</b>${socTick(p.acct.tick)}<span>@${esc(p.acct.handle)}</span>${when ? `<span>· ${when}</span>` : ''}${p.mine ? `<button class="sp-x" data-act="sp-del" data-id="${esc(p.mine.id)}" title="Delete your post">✕</button>` : ''}</div>
       ${p.about || p.rival ? `<div class="sp-about-tag">${p.rival ? `⚔️ About your rivalry with ${esc(lastName(dName(s, p.rival)))}` : `${SOC_EMO[p.about.kind] || '📌'} ${esc(p.about.kicker || '')}${p.about.r ? ' · ' + esc(p.about.r.name) : ''}`}</div>` : ''}
@@ -558,8 +558,8 @@ function socPostHtml(c, s, p) {
       ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, x)}</details>` : ''}
       <div class="sp-acts"><button data-act="sp-reply" data-id="${esc(p.id)}">💬 ${socNum(st.replies + mine.length)}</button><span>🔁 ${socNum(st.reposts)}</span><button class="${liked ? 'liked' : ''}" data-act="sp-like" data-id="${esc(p.id)}">♥ ${socNum(st.likes + (liked ? 1 : 0))}</button><span>📊 ${socNum(st.views)}</span></div>
       ${ui.socReply === p.id ? `<div class="sp-replybox">${socFace(c, s, PLAYER, 32)}<input id="sp-reply-in" maxlength="280" placeholder="Post your reply"><button class="sp-btn" data-act="sp-comment" data-id="${esc(p.id)}">Reply</button></div>` : ''}
-      ${mine.length || reps.length ? `<div class="sp-replies no-caps">${mine.map(m => `<div class="sp-rep">${socFace(c, s, PLAYER, 30)}<div><div class="sp-who"><b>${esc(socAcct(c, s, 'me').name)}</b>${socTick('grey')}<span>@${esc(me.handle)}</span><button class="sp-x" data-act="sp-uncomment" data-id="${esc(p.id)}" data-c="${esc(m.id)}">✕</button></div><p class="sp-txt">${esc(m.text)}</p></div></div>`).join('')}
-        ${reps.map(rp => rp.acct ? `<div class="sp-rep">${rp.acct.av(30)}<div><div class="sp-who"><b>${esc(rp.acct.name)}</b>${socTick(rp.acct.tick)}<span>@${esc(rp.acct.handle)}</span></div><p class="sp-txt">${esc(rp.text)}</p></div></div>`
+      ${mine.length || reps.length ? `<div class="sp-replies no-caps">${mine.map(m => `<div class="sp-rep">${socFace(c, wearing(s, p.i), PLAYER, 30)}<div><div class="sp-who"><b>${esc(socAcct(c, s, 'me').name)}</b>${socTick('grey')}<span>@${esc(me.handle)}</span><button class="sp-x" data-act="sp-uncomment" data-id="${esc(p.id)}" data-c="${esc(m.id)}">✕</button></div><p class="sp-txt">${esc(m.text)}</p></div></div>`).join('')}
+        ${reps.map(rp => rp.acct ? `<div class="sp-rep">${rp.acct.av(30, p.i)}<div><div class="sp-who"><b>${esc(rp.acct.name)}</b>${socTick(rp.acct.tick)}<span>@${esc(rp.acct.handle)}</span></div><p class="sp-txt">${esc(rp.text)}</p></div></div>`
           : `<div class="sp-rep"><span class="sp-av" style="width:30px;height:30px;background:${rp.fan.col}">${esc(rp.fan.init)}</span><div><div class="sp-who"><b>${esc(rp.fan.name)}</b><span>@${esc(rp.fan.handle)}</span></div><p class="sp-txt">${esc(rp.text)}</p></div></div>`).join('')}
         ${st.replies > reps.length ? `<button class="sp-link" data-act="sp-open" data-id="${esc(p.id)}">${open ? 'Show fewer replies' : `Show ${socNum(Math.max(0, st.replies - reps.length))} more replies`}</button>` : ''}</div>` : ''}
     </div></article>`;
@@ -615,7 +615,7 @@ async function vidScene(spec) {
   if (spec.type === 'grid') {
     const sd = s.weekends[r.id]?.sessions?.[spec.k]; if (!sd) return null;
     const rows = sd.results.map((x, k) => ({ id: x.d, p: k + 1, lap: x.lap || '', st: x.st, tm: teamAt(s, x.d, spec.ri) || teamOf(s, x.d) }));
-    for (const o of rows) { o.ph = await im(headOf(c, o.id, s)); o.lg = o.tm ? await im(teamLogoUrl(c, o.tm.id) || teamLogoUrl(c, teamRoot(o.tm.id))) : null; }
+    for (const o of rows) { o.ph = await im(await headOfAsync(c, o.id, wearing(s, spec.ri))); o.lg = o.tm ? await im(teamLogoUrl(c, o.tm.id) || teamLogoUrl(c, teamRoot(o.tm.id))) : null; }
     const n = rows.length, nr = Math.ceil(n / 2), top = 280, rh = (VID_H - top - 60) / nr, colW = 440, xL = 70, xR = 570, per = Math.min(0.3, 6 / n), start = 0.9;
     return { dur: VID_DUR.grid, draw(g, t) {
       bg(g); head(g, t, spec.k === 'SQ' ? 'SPRINT GRID' : 'STARTING GRID', `${gpU} · ROUND ${spec.ri + 1}`);
@@ -637,7 +637,7 @@ async function vidScene(spec) {
   if (spec.type === 'dotd') {
     const V = dotdVotes(s, spec.ri) || {}; const win = spec.id || (() => { try { return driverOfTheDay(s, spec.ri)?.id; } catch { return null; } })();
     const rows = Object.entries(V).sort((a, b) => (b[0] === win) - (a[0] === win) || b[1] - a[1]).slice(0, 6).map(([id, v]) => ({ id, v, tm: teamOf(s, id) }));
-    for (const o of rows) o.ph = await im(headOf(c, o.id, s)); const max = rows[0]?.v || 1;
+    for (const o of rows) o.ph = await im(await headOfAsync(c, o.id, wearing(s, spec.ri))); const max = rows[0]?.v || 1;
     return { dur: VID_DUR.dotd, draw(g, t) {
       bg(g); head(g, t, 'DRIVER OF THE DAY', `${gpU} · FANS' VOTE`);
       rows.forEach((o, k) => { const y = 330 + k * 150; const a = ease((t - 0.8 - k * 0.15) / 0.5); if (a <= 0) return; const grow = ease((t - 1.4) / 2.8); const pct = o.v * grow; const col = o.tm?.color || '#5E6A82';
@@ -649,7 +649,7 @@ async function vidScene(spec) {
     } };
   }
   if (spec.type === 'winner' || spec.type === 'champion') {
-    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = bodyFor(c, spec.id, s); const body = await im(b?.url); const num = s.drivers[spec.id]?.number;
+    const tm = teamOf(s, spec.id); const col = tm?.color || '#E10600'; const b = await modelPicReady(c, spec.id, wearing(s, spec.ri)) || bodyFor(c, spec.id, s); const body = await im(b?.url); const num = s.drivers[spec.id]?.number;
     const [fn, ln] = nameParts(dName(s, spec.id)); const champ = spec.type === 'champion';
     const bgc = champ ? '#C9A227' : col; // the champion's video is gold, a winner's in their team's colour
     // a line of text no wider than the frame: smaller until it fits
@@ -679,7 +679,7 @@ async function vidScene(spec) {
   // constructors' champions: gold, the car, the logo, the team and its drivers
   if (spec.type === 'teamchamp') {
     const tm = s.teams.find(t => t.id === spec.id) || teamMeta(c, spec.id); const car = await im(carPhoto(c, spec.id)); const lg = await im(teamLogoUrl(c, spec.id) || teamLogoUrl(c, teamRoot(spec.id)));
-    const drv = (tm?.drivers || []).filter(Boolean).slice(0, 2); const faces = []; for (const d of drv) faces.push(await im(headOf(c, d, s)));
+    const drv = (tm?.drivers || []).filter(Boolean).slice(0, 2); const faces = []; for (const d of drv) faces.push(await im(await headOfAsync(c, d, wearing(s, spec.ri))));
     const fitFont = (g, txt, size, weight, max = VID_W - 100) => { let z = size; g.font = font(z, weight); while (z > 18 && g.measureText(txt).width > max) { z -= 4; g.font = font(z, weight); } };
     return { dur: VID_DUR.teamchamp, draw(g, t) {
       const gr = g.createRadialGradient(VID_W / 2, 620, 80, VID_W / 2, 700, 1100); gr.addColorStop(0, '#F6E3A1'); gr.addColorStop(0.5, '#C9A227'); gr.addColorStop(1, '#5A4710'); g.fillStyle = gr; g.fillRect(0, 0, VID_W, VID_H);
@@ -696,7 +696,7 @@ async function vidScene(spec) {
   // a title showdown going into the last race: the contenders side by side, their points and the gaps
   if (spec.type === 'showdown') {
     const team = spec.kind === 'team'; const m = titleMath(s, team ? 'team' : 'driver', spec.ri); const rows = spec.ids.map(id => m.rows.find(x => x.id === id)).filter(Boolean);
-    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(carPhoto(c, o.id)); o.lg = await im(teamLogoUrl(c, o.id) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im(bodyFor(c, o.id, s)?.url); } }
+    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(carPhoto(c, o.id)); o.lg = await im(teamLogoUrl(c, o.id) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im((await modelPicReady(c, o.id, wearing(s, spec.ri)) || bodyFor(c, o.id, s))?.url); } }
     const n = rows.length; const lead = rows[0]?.pts || 0; const fitFont = (g, txt, size, weight, max) => { let z = size; g.font = font(z, weight); while (z > 14 && g.measureText(txt).width > max) { z -= 2; g.font = font(z, weight); } };
     return { dur: VID_DUR.showdown, draw(g, t) {
       g.fillStyle = '#0d0d14'; g.fillRect(0, 0, VID_W, VID_H); const w = VID_W / n;
@@ -737,7 +737,7 @@ async function vidScene(spec) {
     if (ids.length < 2) ids = after.rows.slice(0, 3).map(x => x.id);
     const series = ids.map(id => ({ id, col: teamOf(s, id)?.color || '#888', v: [0] })); for (let k = 1; k <= upto; k++) { const st = seasonStats(s, k); series.forEach(o => o.v.push(st[o.id]?.pts || 0)); }
     const same = {}; series.forEach(o => { same[o.col] = (same[o.col] || 0) + 1; o.dash = same[o.col] > 1; });
-    for (const o of series) o.ph = await im(headOf(c, o.id, s));
+    for (const o of series) o.ph = await im(await headOfAsync(c, o.id, wearing(s, spec.ri)));
     const maxV = Math.max(1, ...series.flatMap(o => o.v)); const [W, H] = vidSize(spec); const X0 = 130, X1 = 1500, Y0 = 990, Y1 = 320;
     return { dur: VID_DUR.standings, draw(g, t) {
       bg(g, undefined, W, H); head(g, t, 'THE TITLE RACE', `${s.year} · AFTER ROUND ${upto}${r ? ' · ' + gpU : ''}`);

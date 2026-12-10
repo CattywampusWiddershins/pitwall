@@ -374,7 +374,7 @@ function bodyFrame(url) {
  * when there is no picture.
  */
 function portrait(c, id, s, { x = 0.62, span = 0.42, top = 0.05, cls = '', generic = true } = {}) {
-  const own = bodyOf(c, id); const photo = driverPhoto(c, id); const b = own || (photo || !generic ? null : bodyFor(c, id, s));
+  const own = modelPic(c, id, s) || bodyOf(c, id); const photo = driverPhoto(c, id); const b = own || (photo || !generic ? null : bodyFor(c, id, s));
   if (b) {
     const f = bodyFrame(b.url) || { y0: 0.02, bh: 0.96, hx: 0.5 };
     return `<span class="pt ${cls}" data-look="${esc(b.look || 'center')}"><img class="pt-body" src="${esc(b.url)}" alt="" style="--span:${(span * f.bh).toFixed(4)};--y0:${f.y0.toFixed(4)};--hx:${f.hx.toFixed(4)};--x:${x * 100}%;--top:${top * 100}%"></span>`;
@@ -382,9 +382,9 @@ function portrait(c, id, s, { x = 0.62, span = 0.42, top = 0.05, cls = '', gener
   return photo ? `<span class="pt ${cls}"><img class="pt-head" src="${esc(photo)}" alt="" style="--x:${x * 100}%"></span>` : '';
 }
 /** The face to show for a driver: their photo, else a head cut from their full-body picture (or its fallbacks). */
-function headOf(c, id, s = curSeason()) { return driverPhoto(c, id) || bodyHead(bodyFor(c, id, s)?.url); }
+function headOf(c, id, s = curSeason()) { return modelPic(c, id, s)?.head || driverPhoto(c, id) || bodyHead(bodyFor(c, id, s)?.url); }
 /** headOf for the story graphics, waiting for the cut. */
-async function headOfAsync(c, id, s) { const p = driverPhoto(c, id); if (p) return p; const u = bodyFor(c, id, s)?.url; if (!u) return null; bodyHead(u); for (let n = 0; n < 40 && !_heads.get(u); n++) await new Promise(r => setTimeout(r, 25)); return _heads.get(u) || null; }
+async function headOfAsync(c, id, s) { const p = (await modelPicReady(c, id, s))?.head || driverPhoto(c, id); if (p) return p; const u = bodyFor(c, id, s)?.url; if (!u) return null; bodyHead(u); for (let n = 0; n < 40 && !_heads.get(u); n++) await new Promise(r => setTimeout(r, 25)); return _heads.get(u) || null; }
 function setDriverPhoto(c, id, url) {
   if (id === PLAYER_ID) { c.profile.photo = url; return; }
   const cd = c?.customDrivers?.find(x => x.id === id);
@@ -405,7 +405,7 @@ function bodyOf(c, id) { const k = bodyKey(c, id); const all = state.images?.bod
  * default driver (Settings → Pictures). s: the season that says which team they drive for.
  */
 function bodyFor(c, id, s = null) {
-  const own = bodyOf(c, id); if (own) return own;
+  const own = modelPic(c, id, s) || bodyOf(c, id); if (own) return own; // (modelPic: from the game, in the season's suit, 27b-drivers.js)
   const tm = s && teamOf(s, id); const root = tm && (D.TEAM_BIO[tm.id]?.lineage?.[0] || tm.id);
   const tb = root && teamBodyOf(root); if (tb) return { look: 'center', ...tb, fallback: 'team' };
   const df = defaultBodyOf(); return df ? { look: 'center', ...df, fallback: 'default' } : null;

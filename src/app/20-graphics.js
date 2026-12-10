@@ -133,7 +133,7 @@ async function gfxBodyBox(url) {
   _bodyBox.set(url, box); return box;
 }
 /** The driver's full-body picture if it loads: { url, look }. */
-async function gfxBody(c, id, s = curSeason()) { const b = bodyFor(c, id, s); return b && await gfxBodyBox(b.url) ? b : null; }
+async function gfxBody(c, id, s = curSeason()) { const b = await modelPicReady(c, id, s) || bodyFor(c, id, s); return b && await gfxBodyBox(b.url) ? b : null; }
 /**
  * A full-body picture from the top of the head at `top`, scaled so `frac` of the body reaches `bottom` (cut off there),
  * centred on cx, facing the way it was uploaded (never mirrored: the way it faces decides where it stands instead).
@@ -197,7 +197,7 @@ async function gfxStandings(g, k, c, s, { kind, ri }) {
       k.text(tm.name.toUpperCase(), xBar + 270, y + rh / 2 - 2, { size: 40, weight: 800, color: ink, max: wBar - 290 });
     } else {
       await gfxLogo(g, k, c, tm, xBar + 14, y + 18, 120, rh - 40, ink);
-      const ph = await headOfAsync(c, x.id, s); if (ph) await k.img(ph, xBar + 150, y, 100, rh - 4, { cover: true });
+      const ph = await headOfAsync(c, x.id, wearing(s, ri)); if (ph) await k.img(ph, xBar + 150, y, 100, rh - 4, { cover: true });
       k.text(gfxLast(s, x.id), xBar + 270, y + rh / 2 - 2, { size: 44, weight: 800, color: ink, max: wBar - 290 });
     }
     g.fillStyle = GFX_RED; g.fillRect(xPts, y, wPts, rh - 4);
@@ -229,7 +229,7 @@ async function gfxResults(g, k, c, s, { k: key, ri }) {
     const x = res[n]; if (!x) continue; const tm = teamAt(s, x.d, ri) || teamOf(s, x.d); const col = tm?.color || '#5E6A82'; const h = n === 0 ? 560 : 480; const ink = contrastInk(col);
     const gr = g.createLinearGradient(x0, y0, x0, y0 + h); gr.addColorStop(0, mixHex(col, '#FFFFFF', 0.15)); gr.addColorStop(1, mixHex(col, '#000000', 0.25)); g.fillStyle = gr; g.fillRect(x0, y0, w, h);
     g.save(); g.globalAlpha = 0.9; k.text(String(n + 1), x0 + 26, y0 + 70, { size: 150, weight: 900, color: '#FFFFFF' }); g.restore();
-    const ph = await headOfAsync(c, x.d, s); if (ph) await k.img(ph, x0 + 20, y0 + 70, w - 40, h - 150, { cover: true });
+    const ph = await headOfAsync(c, x.d, wearing(s, ri)); if (ph) await k.img(ph, x0 + 20, y0 + 70, w - 40, h - 150, { cover: true });
     g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(x0 + w - 104, y0 + h - 180, 90, 80);
     k.text(quali ? (n === 0 ? 'POLE' : side(x, n + 1)) : side(x, n + 1), x0 + w - 59, y0 + h - 150, { size: quali ? 22 : 40, weight: 800, color: '#15151E', align: 'center', max: 74 });
     if (!quali) k.text('PTS', x0 + w - 59, y0 + h - 118, { size: 16, weight: 600, color: '#15151E', align: 'center' });
@@ -293,7 +293,7 @@ async function gfxRatings(g, k, c, s, { ri, rows, season = false, span = '', all
   const n = all ? rows.length : Math.min(10, rows.length);
   const y0 = 250, rh = n > 10 ? 84 : 104, z = rh / 104;
   // the top driver standing beside the list, when there's a full-body picture of them
-  const fig = !all && await gfxBody(c, rows[0].id);
+  const fig = !all && await gfxBody(c, rows[0].id, wearing(s, ri));
   if (fig) { gfxGlow(g, 215, 560, 380, (teamAt(s, rows[0].id, ri) || teamOf(s, rows[0].id))?.color || GFX_RED); await gfxFigure(g, fig, { cx: 215, top: 250, bottom: GFX_H, frac: 0.6 }); }
   const L = fig ? { x: 400, rank: 445, logo: 478, logoW: 92, ph: 582, phW: 80, name: 790, nameMax: 240, pill: 925, pillW: 110 }
     : { x: 30, rank: 90, logo: 150, logoW: 120, ph: 300, phW: 96, name: 640, nameMax: 400, pill: GFX_W - 200, pillW: 140 };
@@ -305,7 +305,7 @@ async function gfxRatings(g, k, c, s, { ri, rows, season = false, span = '', all
     const rank = rows.findIndex(o => o.rating.toFixed(1) === x.rating.toFixed(1)) + 1;
     k.text(`${rank}${tie ? '=' : ''}`, L.rank, y + rh / 2 - 6, { size: Math.round(48 * z), weight: 800, color: ink, align: 'center' });
     await gfxLogo(g, k, c, tm, L.logo, y + 16, L.logoW, rh - 44, ink);
-    const ph = await headOfAsync(c, x.id, s); if (ph) await k.img(ph, L.ph, y, L.phW, rh - 12, { cover: true });
+    const ph = await headOfAsync(c, x.id, wearing(s, ri)); if (ph) await k.img(ph, L.ph, y, L.phW, rh - 12, { cover: true });
     k.text(gfxLast(s, x.id), L.name, y + rh / 2 - 6, { size: Math.round(42 * z), weight: 800, color: ink, align: 'center', max: L.nameMax });
     g.fillStyle = '#22D04A'; g.beginPath(); g.roundRect(L.pill, y + 14, L.pillW, rh - 40, 10); g.fill();
     k.text(gfxR(x.rating), L.pill + L.pillW / 2, y + rh / 2 - 6, { size: Math.round(50 * z), weight: 800, color: '#0B1A0B', align: 'center' });
@@ -340,8 +340,8 @@ async function gfxPerm(g, k, c, s, { kind, ri, who, stage = '' }) {
   // the driver, or a team's two drivers (the second a step behind), standing beside the table
   // the team's better-placed driver stands in front, the teammate a step behind and to the side, a shade darker
   const stT = team ? seasonStats(s, ri) : null;
-  const pair = team ? await Promise.all((tm?.drivers || []).filter(Boolean).slice(0, 2).sort((x, y) => (stT[y]?.pts || 0) - (stT[x]?.pts || 0)).map(id => gfxBody(c, id, s))) : [];
-  const fig = team ? pair.some(Boolean) : await gfxBody(c, who);
+  const pair = team ? await Promise.all((tm?.drivers || []).filter(Boolean).slice(0, 2).sort((x, y) => (stT[y]?.pts || 0) - (stT[x]?.pts || 0)).map(id => gfxBody(c, id, wearing(s, ri)))) : [];
+  const fig = team ? pair.some(Boolean) : await gfxBody(c, who, wearing(s, ri));
   if (fig) {
     gfxGlow(g, 200, 560, 380, col);
     if (team) { const [a, b] = pair; if (b) { g.save(); g.filter = 'brightness(0.78)'; await gfxFigure(g, b, { cx: a ? 265 : 200, top: 290, bottom: GFX_H, frac: 0.62 }); g.restore(); } if (a) await gfxFigure(g, a, { cx: b ? 150 : 200, top: 250, bottom: GFX_H, frac: 0.6 }); }
@@ -564,7 +564,7 @@ async function gfxTitle(g, k, c, s, { kind, ri, stage = '', mode = 'pre', ids = 
   // back to back, and with one looking straight ahead the other stands on the side they look to (both centred); two
   // looking the same way (or both straight ahead) overlap to one side, the leader in front and larger; with three the
   // leader is in front and the others take the side they look to; more stand in a row.
-  const looks = await Promise.all(figs.map(async f => (await gfxBody(c, f.id))?.look || 'center'));
+  const looks = await Promise.all(figs.map(async f => (await gfxBody(c, f.id, wearing(s, ri)))?.look || 'center'));
   let lay, tcx = W / 2, side = null;
   if (n === 1) { side = looks[0] === 'left' ? 'left' : 'right'; lay = [{ cx: side === 'left' ? 710 : 370, top: 130, frac: 0.62 }]; }
   else if (n === 2) {
@@ -620,11 +620,11 @@ async function gfxTitle(g, k, c, s, { kind, ri, stage = '', mode = 'pre', ids = 
   const order = lay.map((p, i) => ({ ...p, f: figs[i] })).sort((a, b) => (a.front ? 1 : 0) - (b.front ? 1 : 0) || b.top - a.top);
   for (const p of order) gfxGlow(g, p.cx, p.top + 330, n === 1 ? 460 : 380, won ? mixHex(p.f.tm?.color || '#D4AF37', '#F3D98B', 0.6) : p.f.tm?.color || '#5E6A82', won ? 0.6 : 0.55);
   for (const p of order) {
-    const body = await gfxBody(c, p.f.id);
+    const body = await gfxBody(c, p.f.id, wearing(s, ri));
     if (body) await gfxFigure(g, body, { cx: p.cx, top: p.top, bottom: H, frac: p.frac });
     else { // no full-body picture: their photo in a ring of the team's colour
       const rad = n === 1 ? 190 : 150, cy = p.top + 260; g.save(); g.beginPath(); g.arc(p.cx, cy, rad + 8, 0, 7); g.fillStyle = p.f.tm?.color || '#5E6A82'; g.fill(); g.beginPath(); g.arc(p.cx, cy, rad, 0, 7); g.clip();
-      g.fillStyle = '#1F1F27'; g.fillRect(p.cx - rad, cy - rad, rad * 2, rad * 2); const ph = await headOfAsync(c, p.f.id, s); if (ph) await k.img(ph, p.cx - rad, cy - rad, rad * 2, rad * 2, { cover: true }); g.restore();
+      g.fillStyle = '#1F1F27'; g.fillRect(p.cx - rad, cy - rad, rad * 2, rad * 2); const ph = await headOfAsync(c, p.f.id, wearing(s, ri)); if (ph) await k.img(ph, p.cx - rad, cy - rad, rad * 2, rad * 2, { cover: true }); g.restore();
     }
   }
   // the lower part darkens for the words
@@ -676,7 +676,7 @@ async function gfxAward(c, s, kind, ri) {
   k.text(kind === 'dots' ? 'DRIVER OF THE SEASON' : 'DRIVER OF THE DAY', GFX_W / 2, 140, { size: 76, weight: 800, align: 'center', max: GFX_W - 80 });
   k.text(kind === 'dots' ? `${s.year} FORMULA 1 SEASON${pick.final ? '' : `  ·  AFTER ${roundsDone(s)} OF ${rounds.length} ROUNDS`}` : `${gpTitle(r).toUpperCase()}  ·  ROUND ${ri + 1} OF ${rounds.length}`, GFX_W / 2, 200, { size: 28, weight: 600, color: '#D0D6E2', align: 'center', max: GFX_W - 80 });
   // with a full-body picture, the driver stands at the left and the card takes the rest
-  const fig = await gfxBody(c, id);
+  const fig = await gfxBody(c, id, wearing(s, kind === 'dots' ? null : ri));
   if (fig) { gfxGlow(g, 225, 560, 400, col, 0.5); await gfxFigure(g, fig, { cx: 225, top: 235, bottom: GFX_H, frac: 0.6 }); }
   const X = fig ? 440 : 60, CW = fig ? GFX_W - 40 - 440 : GFX_W - 120;
   if (fig) { g.fillStyle = 'rgba(21,21,30,0.86)'; g.beginPath(); g.roundRect(X - 24, 250, GFX_W - X + 4, GFX_H - 280, 18); g.fill(); } // the card beside them
@@ -757,7 +757,7 @@ async function gfxPole(g, k, c, s, { ri, k: key = 'Q' }) {
   g.fillStyle = bg; g.fillRect(0, 0, GFX_W, GFX_H);
   gfxDiag(g, 0, 0, GFX_W, GFX_H, { gap: 150, width: 60, alpha: 0.07 });
   g.fillStyle = '#FFFFFF'; g.fillRect(64, 0, 30, GFX_H); g.fillRect(118, 0, 30, GFX_H); // the two bars
-  if (!await gfxStand(g, c, s, id, { cx: 520, top: 150, bottom: GFX_H, frac: 0.6 })) return false;
+  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: 520, top: 150, bottom: GFX_H, frac: 0.6 })) return false;
   const ink = gfxLum(col) > 150 ? '#15151E' : '#FFFFFF';
   k.text(`ROUND ${ri + 1}`, GFX_W - 56, 70, { size: 34, weight: 800, color: ink, align: 'right' });
   k.text(r.venue.toUpperCase(), GFX_W - 56, 110, { size: 28, weight: 600, color: ink, align: 'right', max: 460 });
@@ -781,7 +781,7 @@ async function gfxWinner(g, k, c, s, { ri, k: key = 'R' }) {
   g.restore();
   g.fillStyle = '#FFFFFF'; g.fillRect(0, 44, 780, 16); g.fillRect(0, 74, 780, 16); // two lines
   await k.logo(GFX_W - 250, 36, 200, 62, '#FFFFFF', 'right');
-  if (!await gfxStand(g, c, s, id, { cx: GFX_W / 2, top: 150, bottom: GFX_H, frac: 0.62 })) return false;
+  if (!await gfxStand(g, c, wearing(s, ri), id, { cx: GFX_W / 2, top: 150, bottom: GFX_H, frac: 0.62 })) return false;
   const fade = g.createLinearGradient(0, 760, 0, GFX_H); fade.addColorStop(0, 'rgba(8,8,20,0)'); fade.addColorStop(0.6, 'rgba(8,8,20,0.88)'); fade.addColorStop(1, 'rgba(8,8,20,0.96)'); g.fillStyle = fade; g.fillRect(0, 760, GFX_W, GFX_H - 760);
   const ws = driverRecord(c, id, careerCtxTo(c, s, ri)).tot.wins; // before this race
   gfxSpaced(g, k, trName(c, s, id).toUpperCase(), GFX_W / 2, 1000, { size: 40, weight: 700, spacing: 0.75 });
@@ -811,7 +811,7 @@ function previewPicks(c, s, ri) {
 /** Race preview: the picked drivers in front of the host's flag, the Grand Prix's name in glowing gold. */
 async function gfxPreview(g, k, c, s, { ri }) {
   const r = activeRounds(s)[ri]; const ids = previewPicks(c, s, ri);
-  const bodies = (await Promise.all(ids.map(id => gfxBody(c, id, s)))); const keep = ids.map((id, j) => ({ id, b: bodies[j] })).filter(x => x.b);
+  const bodies = (await Promise.all(ids.map(id => gfxBody(c, id, wearing(s, ri))))); const keep = ids.map((id, j) => ({ id, b: bodies[j] })).filter(x => x.b);
   if (keep.length < 3) return false;
   const sky = g.createLinearGradient(0, 0, 0, GFX_H); sky.addColorStop(0, '#E9C27A'); sky.addColorStop(0.45, '#C9925A'); sky.addColorStop(1, '#2A1C16'); g.fillStyle = sky; g.fillRect(0, 0, GFX_W, GFX_H);
   const code = A.country[D.TRACKS[trackOf(r)]?.country]; const svg = code && A.flags[code];
@@ -886,7 +886,7 @@ async function gfxBreaking(g, k, c, s, { tr: trId }) {
   const py = 180, ph = GFX_H - 180 - 230;
   const bg = g.createLinearGradient(0, py, 0, py + ph); bg.addColorStop(0, '#6F7A72'); bg.addColorStop(1, '#2E3530'); g.fillStyle = bg; g.fillRect(0, py, GFX_W, ph);
   g.save(); g.beginPath(); g.rect(0, py, GFX_W, ph); g.clip(); gfxGlow(g, GFX_W / 2, py + ph * 0.55, 520, mixHex(col, '#FFFFFF', 0.3), 0.35);
-  const ok = await gfxStand(g, c, s, m0.driver, { cx: GFX_W / 2, top: py + 40, bottom: py + ph, frac: 0.42 }); g.restore();
+  const ok = await gfxStand(g, c, wearing(s, null, tr), m0.driver, { cx: GFX_W / 2, top: py + 40, bottom: py + ph, frac: 0.42 }); g.restore();
   if (!ok) return false;
   // the wedges cutting into the photo, textured like the frame
   for (const pts of [[[GFX_W * 0.45, py + ph], [GFX_W, py + ph - 260], [GFX_W, py + ph]], [[GFX_W * 0.7, py], [GFX_W, py], [GFX_W, py + 130]]]) {
@@ -1077,8 +1077,8 @@ async function gfxRecord(g, k, c, s, { ri, ids, big, what, prev, kind = 'record'
   const ms = kind === 'milestone';
   const bg = g.createLinearGradient(0, 0, GFX_W, GFX_H); bg.addColorStop(0, ms ? '#5A2A00' : '#241A05'); bg.addColorStop(0.7, ms ? '#1A0D02' : '#0F0C05'); g.fillStyle = bg; g.fillRect(0, 0, GFX_W, GFX_H);
   gfxGlow(g, GFX_W * 0.72, 700, 520, col, 0.35);
-  if (ids.length > 1) { await gfxStand(g, c, s, ids[1], { cx: GFX_W - 170, top: 420, bottom: GFX_H, frac: 0.55 }); await gfxStand(g, c, s, ids[0], { cx: GFX_W - 400, top: 380, bottom: GFX_H, frac: 0.55 }); }
-  else await gfxStand(g, c, s, ids[0], { cx: GFX_W - 270, top: 360, bottom: GFX_H, frac: 0.58 });
+  if (ids.length > 1) { await gfxStand(g, c, wearing(s, ri), ids[1], { cx: GFX_W - 170, top: 420, bottom: GFX_H, frac: 0.55 }); await gfxStand(g, c, wearing(s, ri), ids[0], { cx: GFX_W - 400, top: 380, bottom: GFX_H, frac: 0.55 }); }
+  else await gfxStand(g, c, wearing(s, ri), ids[0], { cx: GFX_W - 270, top: 360, bottom: GFX_H, frac: 0.58 });
   const accent = ms ? '#FFB066' : '#E9C46A';
   await k.logo(50, 36, 200, 60, accent, 'left');
   k.text(ms ? 'MILESTONE' : share ? 'RECORD SHARED' : 'RECORD BROKEN', 56, 140, { size: 38, weight: 800, color: accent });
@@ -1098,7 +1098,7 @@ async function gfxQuote(g, k, c, s, { ri, kicker, headline, quotes, solo = false
   if (solo || qs.length === 1) {
     const q = qs[0]; const tm = teamAt(s, q.id, ri) || teamOf(s, q.id); const col = gfxTeamCol(tm);
     gfxGlow(g, GFX_W - 280, 820, 460, col, 0.45);
-    await gfxStand(g, c, s, q.id, { cx: GFX_W - 260, top: 330, bottom: GFX_H, frac: 0.58 });
+    await gfxStand(g, c, wearing(s, ri), q.id, { cx: GFX_W - 260, top: 330, bottom: GFX_H, frac: 0.58 });
     k.text('“', 50, 420, { size: 240, weight: 900, color: col, fam: 'Georgia, serif' });
     k.wrap(`${q.text}`.toUpperCase(), 56, 560, { size: 66, weight: 900, max: GFX_W * 0.56, lines: 9, lh: 1.08, fam: k.disp, fit: true, minSize: 34 });
     k.text(`${trName(c, s, q.id).toUpperCase()}  ·  ${(tm?.name || '').toUpperCase()}`, 56, GFX_H - 80, { size: 30, weight: 700, color: '#D0D6E2', max: GFX_W * 0.6 });
@@ -1108,7 +1108,7 @@ async function gfxQuote(g, k, c, s, { ri, kicker, headline, quotes, solo = false
   for (let j = 0; j < n; j++) {
     const q = qs[j]; const tm = teamAt(s, q.id, ri) || teamOf(s, q.id); const col = gfxTeamCol(tm); const x0 = j * GFX_W / n, w = GFX_W / n;
     const gr = g.createLinearGradient(0, 420, 0, GFX_H); gr.addColorStop(0, hexA(col, 0)); gr.addColorStop(1, hexA(col, 0.4)); g.fillStyle = gr; g.fillRect(x0, 420, w, GFX_H - 420);
-    g.save(); g.beginPath(); g.rect(x0, 0, w, GFX_H); g.clip(); await gfxStand(g, c, s, q.id, { cx: x0 + w / 2, top: 400, bottom: GFX_H, frac: 0.55 }); g.restore();
+    g.save(); g.beginPath(); g.rect(x0, 0, w, GFX_H); g.clip(); await gfxStand(g, c, wearing(s, ri), q.id, { cx: x0 + w / 2, top: 400, bottom: GFX_H, frac: 0.55 }); g.restore();
     const pad = n > 2 ? 16 : 30, bh = n > 2 ? 360 : 280, by = GFX_H - bh - 50; g.fillStyle = 'rgba(0,0,0,0.66)'; g.fillRect(x0 + pad, by, w - pad * 2, bh); g.fillStyle = col; g.fillRect(x0 + pad, by, 10, bh);
     k.text(lastName(trName(c, s, q.id)).toUpperCase(), x0 + pad + 26, by + 44, { size: n > 2 ? 32 : 38, weight: 900, max: w - pad * 2 - 40 });
     k.wrap(`“${q.text}”`, x0 + pad + 26, by + 96, { size: n > 2 ? 23 : 27, weight: 600, max: w - pad * 2 - 44, lines: n > 2 ? 9 : 6, lh: 1.3, fit: true, minSize: 16 });

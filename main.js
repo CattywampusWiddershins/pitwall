@@ -375,6 +375,7 @@ ipcMain.handle('engineer:record', devOnly((_e, x) => { try { replays.radio(x); }
   SWOFTY's Helmet Exchange. See helmet-editor.js.
 */
 const helmetEd = require('./helmet-editor')({ dataDir });
+const driverModels = require('./driver-models')({ dataDir, findGame: () => helmetEd.findGame() });
 // the editor, for everyone (BETA): helmets, the Sticker maker and My Team car liveries
 const devGate = (fn) => (...a) => devMode() ? fn(...a) : null;
 const edOpen = (fn) => fn;
@@ -392,6 +393,11 @@ ipcMain.handle('editor:save-png', edOpen(async (_e, bytes, name) => { const { ca
 ipcMain.handle('editor:list', edOpen(() => helmetEd.list()));
 // each team's car numbers as the game draws them (for everyone: read from F1 25 on this PC, cut out once)
 ipcMain.handle('game:car-number', (_e, team, n, year) => helmetEd.carNumber(String(team || ''), n, year));
+// the drivers' models: what the game has, one put together, and the finished pictures
+ipcMain.handle('drivers:options', () => driverModels.options());
+ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
+ipcMain.handle('drivers:picture', (_e, key) => driverModels.picture(key));
+ipcMain.handle('drivers:keep', (_e, key, bytes) => driverModels.keep(key, bytes));
 ipcMain.handle('editor:save', edOpen((_e, d) => helmetEd.save(d)));
 ipcMain.handle('editor:open', edOpen((_e, id) => helmetEd.open(id)));
 ipcMain.handle('editor:remove', edOpen((_e, id) => helmetEd.remove(id)));
@@ -462,6 +468,7 @@ function setupCompanion() {
     onStatus: (st) => toWindow('companion:status', st),
     getLive: () => liveRace,
     carNumber: (team, n, year) => helmetEd.carNumber(team, n, year),
+    drivers: driverModels,
   });
   companion.autostart();
 }

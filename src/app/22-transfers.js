@@ -186,12 +186,13 @@ function poolPanel(c, s) {
  */
 function gridCards(c, s, teams, drivers, { act = 'tr-new', year = s.year } = {}) {
   const name = (d) => d === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : drivers[d]?.name || anyName(d);
+  const ps = teams === s.teams ? s : wearingTeams(s, teams, year); // (next year's grid: in the teams they'll drive for)
   const card = (t) => {
     const col = t.color || '#5E6A82'; const ink = contrastInk(col);
     const seat = (d) => {
       if (!d) return `<div class="gc-d gc-empty"><span>Empty seat</span></div>`;
       // their own full body, else their photo, else the team's (or the default) driver
-      const photo = !bodyOf(c, d) && driverPhoto(c, d); const pic = !photo && bodyFor(c, d, s)?.url; const head = photo || (!pic && headOf(c, d, s));
+      const photo = !modelPic(c, d, ps) && !bodyOf(c, d) && driverPhoto(c, d); const pic = !photo && bodyFor(c, d, ps)?.url; const head = photo || (!pic && headOf(c, d, ps));
       // on this season's grid, a move signed for next season shows instead of the contract: joining another team, or leaving
       const nm = year === s.year ? nextMoveOf(c, s, d) : null;
       const goes = nm && nm.kind === 'move' && !['retire', 'pending', 'free'].includes(nm.to) && nm.to !== t.id ? (s.teams.find(x => x.id === nm.to) || teamMeta(c, nm.to)) : null;
@@ -236,7 +237,7 @@ function renderTransfers() {
       ${history.length ? `<div class="panel-b tight">${history.map(({ se, tr }) => `<div class="tr-hist">
         <div class="row" style="justify-content:space-between"><span class="label">${se.year} · ${tr.at ? `after round ${tr.at}` : 'pre-season'} · ${tr.effective === 'next' ? `from ${se.year + 1}` : 'immediate'}</span>
           ${tr === last && se === s ? '<button class="btn sm ghost danger" data-act="tr-undo">Undo</button>' : ''}</div>
-        <ul class="ms-list">${tr.steps.map(st => `<li>${avatar(c, se, st.driver, 24)}<span>${esc(trLine(c, se, st))}</span></li>`).join('')}</ul></div>`).join('')}</div>`
+        <ul class="ms-list">${tr.steps.map(st => `<li>${avatar(c, wearing(se, null, tr), st.driver, 24)}<span>${esc(trLine(c, se, st))}</span></li>`).join('')}</ul></div>`).join('')}</div>`
       : '<div class="empty">No transfers yet. When a driver moves in your save, log it here and the grid, standings and stories follow.</div>'}
     </div>
   </div>`;

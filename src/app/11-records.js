@@ -333,7 +333,7 @@ function renderRecords() {
   // a holder's colours: a team's own, a driver's latest team in this career, else neutral
   const colOf = (id, team) => { if (team) return (s.teams.find(t => t.id === id) || teamMeta(c, id)).color; for (let i = c.seasons.length - 1; i >= 0; i--) { const t = teamOf(c.seasons[i], id); if (t) return t.color; } return '#5E6A82'; };
   const pic = (h) => { if (h.team) { const u = teamLogoUrl(c, h.id) || teamLogoUrl(c, teamRoot(h.id)); return u ? `<img class="lg" src="${esc(u)}" alt="">` : `<i>${esc((D.TEAM_BIO[h.id]?.short || h.name.slice(0, 3)).toUpperCase())}</i>`; }
-    const u = driverPhoto(c, h.id); return u ? `<img class="ph" src="${esc(u)}" alt="">` : `<i>${esc(h.name.split(/\s+/).map(x => x[0]).join('').slice(0, 3).toUpperCase())}</i>`; };
+    const u = modelPic(c, h.id, s)?.head || driverPhoto(c, h.id); return u ? `<img class="ph" src="${esc(u)}" alt="">` : `<i>${esc(h.name.split(/\s+/).map(x => x[0]).join('').slice(0, 3).toUpperCase())}</i>`; };
   const label = (R) => R.label[0].toUpperCase() + R.label.slice(1);
   const broken = tl.events.filter(e => e.type === 'record' && !e.hist);
   const tab = REC_GROUPS.some(([g]) => g === ui.recTab) ? ui.recTab : 'total';

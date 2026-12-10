@@ -152,7 +152,7 @@ function renderEditor() {
 function edMount() {
   const slot = document.getElementById('ed-slot'); if (!slot) return;
   if (!ED.root) edBuild();
-  slot.replaceWith(ED.root);
+  slot.replaceWith(ED.root); if (ED.tab === 'driver') dmTabMount(ED.root);
   if (!ED.ready && !ED.loading) edLoad();
   edResize();
 }
@@ -160,10 +160,10 @@ function edBuild() {
   const el = document.createElement('div'); el.className = 'he'; el.id = 'ed-root'; el.dataset.tab = 'helmet';
   el.innerHTML = `
     <div class="he-head">
-      <div><h1>Editor <span class="tag beta">BETA</span> <span class="tag he-dev">DEV</span></h1><div class="muted">Design your own gear for F1 25: helmets, and stickers to use on them.</div></div>
+      <div><h1>Editor <span class="tag beta">BETA</span> <span class="tag he-dev">DEV</span></h1><div class="muted">Design your own gear for F1 25: helmets, stickers and car liveries, and the drivers’ pictures.</div></div>
       <div class="he-row"><div class="he-designs"><button class="btn ghost" data-ed="designs">My designs ▾</button><div class="he-menu" id="ed-menu"></div></div><button class="btn" data-ed="new" id="ed-newbtn">New helmet</button></div>
     </div>
-    <div class="he-tabs"><button class="he-tab on" data-tab="helmet">Helmet</button><button class="he-tab" data-tab="car">Car livery</button><button class="he-tab" data-tab="sticker">Sticker maker</button></div>
+    <div class="he-tabs"><button class="he-tab on" data-tab="helmet">Helmet</button><button class="he-tab" data-tab="car">Car livery</button><button class="he-tab" data-tab="sticker">Sticker maker</button>${dmApi() ? '<button class="he-tab" data-tab="driver">Drivers</button>' : ''}</div>
     <div class="he-ed">
       <section class="panel he-panel">
         <div class="he-ph"><span class="label">Add</span></div>
@@ -304,6 +304,7 @@ function edThree(r) {
   edResize();
 }
 function edResize() {
+  if (ED.tab === 'driver') { dmPaint(); return; }
   if (edCar3dOn()) { const T = ED.three, v = ED.root.querySelector('#ed-view'); if (T && v.clientWidth) { T.R.setSize(v.clientWidth, v.clientHeight, false); ED.car3.cam.aspect = v.clientWidth / v.clientHeight; ED.car3.cam.updateProjectionMatrix(); } edDraw(); return; }
   if (edIsStk()) { edDrawSticker(); return; }
   const T = ED.three; if (!T) return; const v = ED.root.querySelector('#ed-view'); const w = v.clientWidth, h = v.clientHeight; if (!w || !h) return;
@@ -312,6 +313,7 @@ function edResize() {
 let edRaf = 0;
 function edDraw() { if (edRaf) return; edRaf = requestAnimationFrame(() => { edRaf = 0; edFrame(); }); }
 function edFrame() {
+  if (ED.tab === 'driver') return;
   if (edCar3dOn()) { edFrameCar(); return; }
   if (edIsStk()) { edDrawSticker(); return; }
   const T = ED.three; if (!T) return;
@@ -881,7 +883,7 @@ function edInput(e) {
   }
 }
 function edKey(e) {
-  if (!ED.root?.isConnected || ui.view !== 'editor') return; const a = document.activeElement; if (a && a.matches('input[type=text], input:not([type]), textarea, .he-text, .he-name, .he-search')) return;
+  if (!ED.root?.isConnected || ui.view !== 'editor' || ED.tab === 'driver') return; const a = document.activeElement; if (a && a.matches('input[type=text], input:not([type]), textarea, .he-text, .he-name, .he-search')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? edRedo() : edUndo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); edRedo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); ED.root.querySelector('[data-ed="dup"]')?.click(); }
@@ -1150,6 +1152,10 @@ const edMaxW = (L) => L.mode === 'flat' || (L.mode === 'stamp' && edIsCar()) ? 3
 function edSwitchTab(tab) {
   if (tab === ED.tab) return;
   if (ED.dirty) edSave(true);
+  const marks = () => { ED.root.dataset.tab = tab; ED.root.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); };
+  // the Drivers tab (27b-drivers.js) has a page of its own; the design being worked on waits under it
+  if (tab === 'driver') { ED.under = ED.tab; ED.tab = tab; marks(); dmTabMount(ED.root); return; }
+  if (ED.tab === 'driver') { ED.tab = ED.under; if (ED.tab === tab) { marks(); edResize(); return; } }
   ED.tabs[ED.tab] = { design: ED.design, undo: ED.undo, redo: ED.redo, sel: ED.sel, selGroup: ED.selGroup, multi: ED.multi, dirty: false, savedAt: ED.savedAt };
   ED.tab = tab; const S = ED.tabs[tab];
   Object.assign(ED, S || { design: tab === 'sticker' ? edNewSticker() : tab === 'car' ? edNewCar() : edNew(), undo: [], redo: [], sel: null, selGroup: null, multi: new Set(), dirty: false, savedAt: null });

@@ -697,3 +697,5 @@ module.exports = function createHelmetEditor({ dataDir }) {
   function remove(id) { if (!okId(id)) return false; try { fs.rmSync(path.join(designsDir(), id + '.json'), { force: true }); return true; } catch { return false; } }
   return { load, carLoad, carModel, teamCar, teamCars, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
 };
+// (the archive reading, for driver-models.js)
+module.exports.lib = { readErp, fragOf, lz4Block, bc3Decode, half2float };

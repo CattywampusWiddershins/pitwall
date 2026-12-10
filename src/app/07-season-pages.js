@@ -348,7 +348,7 @@ async function drawWeekendCard(c, s, r) {
   const text = (t, x, y, { size = 20, weight = 400, color = '#E7ECF5', align = 'left', font = F } = {}) => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
   const fit = (t, size, maxW, weight = 600) => { let sz = size; g.font = `${weight} ${sz}px ${F}`; while (sz > 12 && g.measureText(t).width > maxW) { sz -= 2; g.font = `${weight} ${sz}px ${F}`; } return sz; };
   const circlePic = async (id, x, y, rad, ring) => {
-    const img = await loadImg(driverPhoto(c, id));
+    const img = await loadImg((await modelPicReady(c, id, wearing(s, activeRounds(s).indexOf(r))))?.head || driverPhoto(c, id));
     const tc = teamColor(s, id);
     g.save(); g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.closePath();
     if (img) { g.clip(); const k = Math.max(rad * 2 / img.width, rad * 2 / img.height); g.drawImage(img, x - img.width * k / 2, y - rad, img.width * k, img.height * k); }

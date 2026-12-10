@@ -54,6 +54,13 @@ contextBridge.exposeInMainWorld('api', {
   setAppIcon: (png) => ipcRenderer.invoke('app:icon', png ?? null),
   // a team's car number as the game draws it (a PNG data URL), or null
   carNumber: (team, n, year) => ipcRenderer.invoke('game:car-number', team, n, year),
+  // the drivers' pictures from the game (27b-drivers.js)
+  drivers: {
+    options: () => ipcRenderer.invoke('drivers:options'),
+    model: (spec) => ipcRenderer.invoke('drivers:model', spec),
+    picture: (key) => ipcRenderer.invoke('drivers:picture', key),
+    keep: (key, bytes) => ipcRenderer.invoke('drivers:keep', key, bytes),
+  },
   // the editor
   editor: {
     load: () => ipcRenderer.invoke('editor:load'),
