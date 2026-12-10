@@ -783,8 +783,8 @@ function standingsAfter(s, i) {
 // stories about a race that was recorded get a link to it (contact and battles: from the lap it happened)
 const REPLAY_KINDS = new Set(['race', 'sprint', 'incident', 'battle', 'pen', 'dotd']);
 function storyReplay(s, x) {
-  if (!x.r || !REPLAY_KINDS.has(x.kind)) return '';
-  if (replayList == null) { if (!storyReplay.asked) { storyReplay.asked = true; replayApi().list().then(l => { replayList = l || []; render(); }).catch(() => { replayList = []; }); } return ''; }
+  if (!x.r || !REPLAY_KINDS.has(x.kind) && !x.clip) return '';
+  if (replayList == null) { if (!storyReplay.asked) { storyReplay.asked = true; replayApi().list().then(l => { replayList = l || []; render(); }).catch(() => { replayList = []; }); } return ''; } if (!REPLAY_KINDS.has(x.kind)) return ''; // (a new rivalry: only its video)
   const k = x.replay?.k || (x.kind === 'sprint' ? 'SPR' : 'R'); const g = s.weekends[x.r.id]?.sessions?.[k]?.game;
   const key = g?.key && replayList.some(y => y.key === g.key) ? g.key : g?.laps && Object.values(g.laps).some(L => L?.length > 1) && !isHist(s) ? `lap:${s.index}:${x.r.id}:${k}` : null;
   if (!key) return '';
@@ -934,6 +934,7 @@ function storyHtml(c, s, x, lead = false) {
     <div class="row" style="justify-content:space-between">${x.fanVoice ? fvMark(true) : `<span class="outlet">${esc(x.outlet)}</span>`}<span class="row" style="gap:8px"><span class="tag ${kcls}">${esc(x.kicker)}</span><span class="muted" style="font-size:12px">${when}</span></span></div>
     <div class="row" style="gap:14px;flex-wrap:nowrap;align-items:flex-start">${x.subject ? avatar(c, ps, x.subject, lead ? 64 : 48) : ''}<div style="min-width:0;display:grid;gap:6px"><div class="headline">${esc(x.headline)}</div>${x.standfirst ? `<p class="standfirst">${esc(x.standfirst)}</p>` : ''}</div></div>
     ${x.body?.length ? `<div class="body">${x.body.map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
+    ${x.inPost ? '' : clipHtml(s, x)}
     ${x.chartHtml || ''}
     ${x.more ? `<details class="perms-more"><summary>${esc(x.more.title)}</summary><div class="perms-box">${x.more.lines.map(p => `<p>${esc(p)}</p>`).join('')}</div></details>` : ''}
     ${x.review ? `<details class="review-more"><summary>Read it race by race: all ${x.review.n} rounds</summary>${reviewHtml(c, s, x.review)}</details><div><button class="btn sm ghost" data-act="open-review" data-idx="${s.index}">Open the season review</button></div>` : ''}

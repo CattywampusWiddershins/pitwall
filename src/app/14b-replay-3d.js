@@ -20,7 +20,7 @@ const R3_VIEWS = {
   onboard: ['Onboard', { yaw: 0, pitch: 0.06, dist: 0 }], above: ['Above', { yaw: 0, pitch: 1.5, dist: 110 }], track: ['Whole track', { yaw: 0, pitch: 1.05, dist: 0 }],
 };
 const r3Can = () => DEV_MODE && !!window.api?.replay3d;
-const r3On = () => r3Can() && !!ui.r3;
+const r3On = () => r3Can() && (!!ui.r3 || !!R3.clip);
 /** The 2D / 3D switch (nothing outside dev mode). */
 const r3Switch = () => r3Can() ? `<div class="seg">${[['', '2D'], ['1', '3D']].map(([v, l]) => `<button data-act="r3-mode" data-v="${v}" class="${!!ui.r3 === !!v ? 'on' : ''}">${l}</button>`).join('')}</div>` : '';
 /** The box the view moves into. mode: 'race' (the replay open) or 'laps' (the fastest laps compared). */
@@ -35,8 +35,8 @@ function r3View() {
       <div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><button class="r3-b" data-r3="scale" title="Make each graphic larger or smaller (the replay stops meanwhile)">Scale graphics</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
     ${r3TvHtml()}
-    <div class="r3-gap"></div>
-    <div class="r3-bar r3-foot"><button class="r3-b r3-play" data-r3="play">Play</button><input type="range" data-r3="seek" min="0" max="1000" value="0"><span class="r3-clock num"></span><select data-r3="speed" title="Speed"></select></div>
+    <div class="r3-gap"></div><div class="clip-cap"></div><div class="clip-cut"></div>
+    <div class="r3-bar r3-foot"><button class="r3-b for-clip" data-r3="back" title="The moment before">‹</button><button class="r3-b r3-play" data-r3="play">Play</button><button class="r3-b for-clip" data-r3="on" title="The next moment">›</button><input type="range" data-r3="seek" min="0" max="1000" value="0"><span class="r3-clock num"></span><select data-r3="speed" title="Speed"></select><button class="r3-b for-clip" data-r3="full" title="Full screen">⛶</button><button class="r3-b for-clip" data-r3="shut" title="Close the video">✕</button></div>
     <div class="r3-msg"></div>`;
   el.addEventListener('click', (e) => { const b = e.target.closest('button[data-r3]'); if (b) r3Click(b.dataset.r3, b.dataset.v); });
   el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
@@ -65,14 +65,18 @@ function r3Click(k, v) {
   if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else R3.el.requestFullscreen?.().catch(() => { }); }
   if (k === 'scale') r3Scaling(!R3.scaling);
   if (k === 'reset') r3ScaleReset();
+  if (k === 'back' || k === 'on') R3.src?.skip?.(k === 'back' ? -1 : 1);
+  if (k === 'shut') { if (document.fullscreenElement) document.exitFullscreen(); clipEnd(); return; }
   if (k === 'play') { if (R3.scaling) r3Scaling(false, false); R3.src?.play(); }
   if (k === 'prev' || k === 'next') { const L = R3.src?.order() || []; if (!L.length) return; const i = L.indexOf(R3.focus); r3Focus(L[(i + (k === 'prev' ? -1 : 1) + L.length) % L.length]); }
+  if (R3.clip && R3.el.contains(document.activeElement)) document.activeElement.blur(); // (a video's controls go again once the mouse has left)
   R3.dirty = true; r3Ui();
 }
 function r3Focus(i) { const h = !R3.src?.laps && RP?.flt; if (h && h.mode !== 'all' && !replayShown(RP.L.field || []).has(i)) replayToggle(i); R3.focus = i; R3.headSet = false; if (R3.cam.view === 'track') R3.cam = { view: 'chase', ...R3_VIEWS.chase[1] }; R3.dirty = true; r3Ui(); }
 /** A click on a car: the view goes to it. A right click hides it (the tower brings it back). */
-function r3Hide(i) { if (R3.src?.laps || !RP) return; replayToggle(i); R3.dirty = true; r3Tv(true); }
+function r3Hide(i) { if (R3.src?.laps || R3.clip || !RP) return; replayToggle(i); R3.dirty = true; r3Tv(true); }
 function r3Pick(e, hide = false) {
+  if (R3.clip) { if (!hide) r3Click('play'); return; } // (a click on a video: play or pause)
   const b = R3.R.domElement.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, bd = 40; const v = new THREE.Vector3();
   for (const c of R3.drawn) { if (!c.on) continue; v.copy(c.g.position); v.y += 0.6; v.project(R3.camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - x, (1 - v.y) / 2 * b.height - y); if (d < bd) { bd = d; best = c; } }
   if (best && hide) r3Hide(best.i); else if (best && best.i !== R3.focus) r3Focus(best.i);
@@ -491,9 +495,9 @@ function r3LapAt(l, t) {
 function r3Mount() {
   const box = document.querySelector('.r3'); if (!box || !r3On()) { R3.el?.remove(); return; }
   const el = r3View(); if (el.parentNode !== box) box.appendChild(el); if (!r3Start()) { r3Msg(R3.err); return; } r3Size();
-  const c = career(); const race = box.dataset.r3mode === 'race'; if (race ? !RP : !R3.want) return; const r = race ? RP.r : R3.want.r, src = race ? r3Race(c) : r3Laps(c, R3.want);
+  const c = career(); const clip = box.dataset.r3mode === 'clip', race = clip || box.dataset.r3mode === 'race'; el.classList.toggle('is-clip', clip); if (clip && (!R3.clip?.parts?.length || RP !== R3.clip.rp)) { el.classList.add('held'); r3Msg(R3.clip?.bad || 'Reading the race…'); return; } if (race ? !RP : !R3.want) return; const r = race ? RP.r : R3.want.r, src = clip ? clipSource(c) : race ? r3Race(c) : r3Laps(c, R3.want);
   const same = R3.src?.key === src.key; R3.src = src; if (!same) { r3Scaling(false, false); r3TvReset(); }
-  if (!same) { R3.focus = src.laps ? 1 : RP.data.meta.player; R3.lines = !!src.laps; R3.headSet = false; }
+  if (!same) { R3.focus = clip ? R3.clip.parts[R3.clip.part].i : src.laps ? 1 : RP.data.meta.player; R3.lines = !!src.laps; R3.headSet = false; }
   if (!src.cars.some(q => q.i === R3.focus)) R3.focus = src.cars[0]?.i; r3Ui(); R3.dirty = true; r3Load(trackOf(r)); if (!R3.raf) { R3.at = performance.now(); R3.raf = requestAnimationFrame(r3Tick); }
 }
 async function r3Load(tid) {
@@ -509,10 +513,11 @@ function r3Drop() { r3ClearCars(); R3.carsFor = null; const W = R3.world; R3.wor
 const el3Low = (S) => !S.laps && (r3TvOn().speed || r3TvOn().champ);
 function r3Tick(now) {
   if (!R3.el?.isConnected || !r3On()) { R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
-  R3.raf = requestAnimationFrame(r3Tick); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.drawn.length) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) return; R3.now = T; R3.dirty = false;
+  R3.raf = requestAnimationFrame(r3Tick); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.drawn.length) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
-  put(q('.r3-clock'), `${clk(T)} / ${clk(S.dur)}`); put(q('[data-r3="play"]'), S.playing() ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || S.playing()) k.value = T / S.dur * 1000;
+  const C1 = S.at?.() ?? T; clipCaption(q('.clip-cap')); if (S.clip) R3.el.classList.toggle('held', !S.playing()); // (a video has a clock of its own)
+  put(q('.r3-clock'), `${clk(C1)} / ${clk(S.dur)}`); put(q('[data-r3="play"]'), S.playing() ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || S.playing()) k.value = C1 / S.dur * 1000;
   r3Tv(); if (R3.scaling) { r3Frames(); R3.dirty = true; }
   const sp = q('[data-r3="speed"]'); if (document.activeElement !== sp && sp.value !== String(S.speed())) r3Ui();
   const g = S.gap?.(); q('.r3-gap').classList.toggle('up', r3TvOn().speed); q('.r3-gap').style.bottom = S.laps && TV.gapAt ? TV.gapAt + 'px' : ''; put(q('.r3-gap'), el3Low(S) ? '' : g ? `${S.cars[g.ahead].abbr} ahead by ${g.t.toFixed(2)} s` : S.note || '');

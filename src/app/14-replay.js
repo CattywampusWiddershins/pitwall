@@ -131,15 +131,19 @@ function dropFlashbacks(samples) {
   return out;
 }
 const replayIdx = (T) => { const S = RP.data.samples; let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m].t <= T) lo = m; else hi = m - 1; } return lo; };
-async function openReplay(item) {
-  const D = item.x.rebuilt ? rebuildReplay(item.s, item.r, item.k) : await replayApi().load(item.x.key); if (!D?.samples?.length) { toast('That recording couldn’t be read'); return; }
+/** A recording ready to play, from its start: the state Race Replay (or a story's video) runs on. null: it couldn't be read. */
+async function replayState(item) {
+  const D = item.x.rebuilt ? rebuildReplay(item.s, item.r, item.k) : await replayApi().load(item.x.key); if (!D?.samples?.length) return null;
   if (!item.x.rebuilt) { D.samples = dropFlashbacks(D.samples); smoothGapBlips(D.samples); }
   const c = career(); const map = D.meta.ids ? Object.fromEntries(D.meta.ids.map((d, i) => [i, d])) : liveMap(c, item.s, { parts: D.meta.parts, player: D.meta.player }); const idOf = (i) => map[i];
   // each car's position at the start of every lap (lap 0: the first sample), for the chart
   const posLaps = {}; const seen = {};
   D.samples.forEach((S, k) => S.f.forEach(([i, pos, lap]) => { if (!pos) return; const P = (posLaps[i] ||= []); if (k === 0) P[0] = pos; if (lap > (seen[i] || 1)) { for (let l = (seen[i] || 1); l < lap; l++) P[l] = pos; seen[i] = lap; } }));
-  RP = { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
-  render();
+  return { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
+}
+async function openReplay(item) {
+  const rp = await replayState(item); if (!rp) { toast('That recording couldn’t be read'); return; }
+  clipEnd(); RP = rp; render();
 }
 function renderReplay() {
   const c = career();

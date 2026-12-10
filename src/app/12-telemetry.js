@@ -150,7 +150,7 @@ function incidentStories(c, s, i, r, key, sd, h) {
       : inc.out ? `${h.last(inc.a)} and ${h.last(inc.b)} collide in ${gp}` : choose(rnd, [`${h.last(inc.a)} and ${h.last(inc.b)} touch in ${gp}`, `A brush between ${h.last(inc.a)} and ${h.last(inc.b)}${sprint ? ' in the sprint' : ''}`]);
     standfirst = incidentLine(inc, h.last).replace(/\.$/, where(lead) + '.') + ` ${listJoin(after(lead))}.`;
   }
-  return [{ id: `${s.index}-${r.id}${key}inc0`, seq: i * 10 + (sprint ? 2 : 4) + 0.5, kind: 'incident', i, r, replay: { k: key, lap: inc.lap, ds: [inc.a, inc.b] }, noFault: !!inc.noFault, subject: inc.b, outlet: choose(rnd, D.OUTLETS), kicker: why === 'heavy' && inc.pen ? 'Stewards' : 'Contact',
+  return [{ id: `${s.index}-${r.id}${key}inc0`, seq: i * 10 + (sprint ? 2 : 4) + 0.5, kind: 'incident', i, r, replay: { k: key, lap: inc.lap, ds: [inc.a, inc.b], hits: tier.filter(x => x.k === key).map(x => ({ a: x.inc.a, b: x.inc.b, lap: x.inc.lap, t: x.inc.t ?? null })) }, noFault: !!inc.noFault, subject: inc.b, outlet: choose(rnd, D.OUTLETS), kicker: why === 'heavy' && inc.pen ? 'Stewards' : 'Contact',
     headline, standfirst, body: tier.length > 1 ? [listJoin(after(lead)) + '.'] : [], quotes: incidentQuotes(c, inc, h.last, rnd) }];
 }
 /*

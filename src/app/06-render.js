@@ -150,6 +150,7 @@ if (typeof MutationObserver !== 'undefined') new MutationObserver((muts) => {
 }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 function render() {
   renderGen++;
+  if (typeof clipEnd === 'function' && R3.clip && R3.clip.view !== ui.view) clipEnd(); // (a story's video, left behind)
   // a real driver's career: the real moves the season has reached
   { const c = career(); if (realDriverOf(c) && applyRealMoves(c, latestSeason())) { renderGen++; store.save(); } }
   { const c = career(); if (c && settleRumours(c)) { renderGen++; store.save(); } }

@@ -556,8 +556,9 @@ function socPostHtml(c, s, p) {
       ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
       ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
       ${(p.videos || []).map(socVideoHtml).join('')}
+      ${x ? clipHtml(s, x) : ''}
       ${G.length ? `<div class="sp-gfx">${G.map(gfxSlot).join('')}</div>` : ''}
-      ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, x)}</details>` : ''}
+      ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, { ...x, inPost: true })}</details>` : ''}
       <div class="sp-acts"><button data-act="sp-reply" data-id="${esc(p.id)}">💬 ${socNum(st.replies + mine.length)}</button><span>🔁 ${socNum(st.reposts)}</span><button class="${liked ? 'liked' : ''}" data-act="sp-like" data-id="${esc(p.id)}">♥ ${socNum(st.likes + (liked ? 1 : 0))}</button><span>📊 ${socNum(st.views)}</span></div>
       ${ui.socReply === p.id ? `<div class="sp-replybox">${socFace(c, s, PLAYER, 32)}<input id="sp-reply-in" maxlength="280" placeholder="Post your reply"><button class="sp-btn" data-act="sp-comment" data-id="${esc(p.id)}">Reply</button></div>` : ''}
       ${mine.length || reps.length ? `<div class="sp-replies no-caps">${mine.map(m => `<div class="sp-rep">${socFace(c, wearing(s, p.i), PLAYER, 30)}<div><div class="sp-who"><b>${esc(socAcct(c, s, 'me').name)}</b>${socTick('grey')}<span>@${esc(me.handle)}</span><button class="sp-x" data-act="sp-uncomment" data-id="${esc(p.id)}" data-c="${esc(m.id)}">✕</button></div><p class="sp-txt">${esc(m.text)}</p></div></div>`).join('')}

@@ -773,7 +773,7 @@ function duelStoriesEach(c, s) {
     const base = { id: `duel-${s.index}-${e.i}-${e.key}-${e.type}-${e.a}-${e.b}`, seq: e.i * 10 + (e.key === 'SPR' ? 2.6 : 4.6), kind: 'rivalry', i: e.i, r, outlet: choose(rnd, D.OUTLETS), subject: e.b === PLAYER ? e.a : e.b };
     if (e.type === 'duelStart') {
       const last2 = e.battles.slice(-2);
-      out.push({ ...base, grp: `${e.i}-${e.key}`, pair: [e.a, e.b], kicker: e.again ? 'Wheel to wheel · Round two' : 'Wheel to wheel',
+      out.push({ ...base, grp: `${e.i}-${e.key}`, pair: [e.a, e.b], clip: { k: e.key, pairs: [[e.a, e.b]] }, kicker: e.again ? 'Wheel to wheel · Round two' : 'Wheel to wheel',
         headline: e.again ? choose(rnd, [`${A} and ${B} are at it again`, `${A} v ${B}: the on-track war is back on`, `They can’t stay apart: ${A} and ${B} renew hostilities`])
           : touched ? choose(rnd, [`${A} v ${B}: a rivalry born in contact`, `${A} and ${B}: elbows out, again`, `Bumping and barging: ${A} and ${B} make it personal`])
           : choose(rnd, [`${A} and ${B} can’t stay away from each other`, `${A} and ${B}, the battle that keeps on giving`, `${A} v ${B} is the fight to watch`]),
@@ -800,7 +800,7 @@ function mergeDuelStarts(c, s, list) {
     if (g.length < 2) continue;
     const rnd = seeded(`duelg-${s.index}-${g[0].grp}`); const pairs = g.map(x => `${L(x.pair[0])} and ${L(x.pair[1])}`);
     const where = g[0].r?.name || '';
-    out.push({ ...g[0], id: `duelg-${s.index}-${g[0].grp}`, kicker: 'Wheel to wheel', subject: g[0].subject,
+    out.push({ ...g[0], id: `duelg-${s.index}-${g[0].grp}`, clip: { k: g[0].clip.k, pairs: g.map(x => x.pair) }, kicker: 'Wheel to wheel', subject: g[0].subject,
       headline: choose(rnd, [`Rivalries heat up in ${where}`, `${pairs.length === 2 ? 'Two' : numWord(pairs.length)[0].toUpperCase() + numWord(pairs.length).slice(1)} fights that won’t go away`, `${where}: the battles that keep coming back`]),
       standfirst: `${listJoin(pairs)} were at it again in ${where}: for each pair, the third race running with a real battle. We can’t wait for the next round of each.`,
       body: g.map(x => x.body?.[0]).filter(Boolean), quotes: g.flatMap(x => x.quotes || []).slice(0, 2) });

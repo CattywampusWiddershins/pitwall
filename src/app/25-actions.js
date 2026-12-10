@@ -736,6 +736,7 @@ Object.assign(actions, {
     if (!xs.length || !confirm(`Delete ${plural(xs.length, 'recording')} that belong to no career here (deleted careers, or sessions never logged)? It can’t be undone.`)) return;
     for (const x of xs) await replayApi().remove(x.key); replayList = null; render();
   },
+  'clip-open'(el) { clipOpen(el); },
   async 'rp-story'(el) {
     if (replayList == null) replayList = await replayApi().list().catch(() => []) || [];
     const item = replaysHere(career()).find(x => x.x.key === el.dataset.k); if (!item) { toast('That recording is gone'); return; }

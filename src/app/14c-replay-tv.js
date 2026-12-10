@@ -9,7 +9,7 @@
 */
 const R3_TOWER = [['int', 'Interval'], ['gap', 'Gap to leader'], ['last', 'Last lap'], ['best', 'Fastest lap'], ['age', 'Tyre age'], ['stops', 'Pit stops']];
 const TV = { mode: 0, at: 0, rows: new Map(), was: {}, T: 0, mini: null, moves: null, hud: null, champAt: null };
-const r3TvOn = () => ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true, times: true };
+const r3TvOn = () => R3.clip ? { tower: R3.el.clientHeight >= 560, speed: false, champ: false, mini: false, times: false } : ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true, times: true };
 const r3TvHtml = () => `<div class="r3-grp r3-tvb">${[['tower', 'Tower', 'The timing tower'], ['speed', 'Speeds', 'The speeds of the driver in view and the one closest to them'], ['times', 'Lap times', 'Both laps’ clocks, with each sector against the other’s as it ends'], ['champ', 'Standings', 'The championship as it stands'], ['mini', 'Miniboxes', 'Other drivers’ big moments, onboard, in the tower']].map(([k, l, t]) => `<button class="r3-b" data-r3="tv" data-v="${k}" title="${t}">${l}</button>`).join('')}</div>
   <div class="tv"><div class="tv-head"></div><div class="tv-mode"><button data-tv="-1" title="Before">‹</button><span></span><button data-tv="1" title="Next">›</button></div><div class="tv-rows"></div></div>
   <div class="tv-low"><div class="tv-champ"></div><div class="tv-speed"></div></div><div class="tv-times"></div><div class="r3-frames"></div><div class="r3-scp"></div>`;
@@ -58,7 +58,7 @@ function r3Tower(S, tw) {
   order.forEach((x, k) => {
     const id = RP.idOf(x.i), car = S.cars.find(q => q.i === x.i), o = out(x), w1 = TV.was[x.i], mv = w1 && !o && RP.T - w1.t < 5 ? w1.d : 0, cp = COMPOUNDS[x.c], mini = M?.i === x.i; had.add(x.i);
     let row = TV.rows.get(x.i); if (!row) { row = document.createElement('div'); row.className = 'tv-row'; row.dataset.i = x.i; row.title = 'Click: go to this car. Right click: hide it or show it'; box.appendChild(row); TV.rows.set(x.i, row); }
-    const html = `<div class="tv-line"><span class="tv-p ${!k && !o ? 'lead' : ''} ${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${o ? '' : mv > 0 ? '▲' : mv < 0 ? '▼' : k + 1}</span><span class="tv-logo">${car?.tm ? teamLogo(c, car.tm, Math.round(Math.max(Math.min(18, rh - 3), Math.min(21, rh * 0.6)))) : ''}</span><b class="tv-n">${esc(mini && id ? r3Up(id) : car?.abbr || '?')}</b><span class="tv-v ${x.pit && !o ? 'pit' : ''}">${value(x, k)}</span><span class="tv-t" style="color:${o || !cp ? 'transparent' : R3_TYRE[x.c] || cp[2]}">${cp?.[0] || '–'}</span></div>${mini ? '<div class="tv-cam"></div>' : ''}${x.i === fl && !o ? '<i class="tv-fl" title="The fastest lap"><svg viewBox="0 0 16 16"><circle cx="8" cy="9.2" r="4.9"/><path d="M8 9.2V6.4M6.6 1.8h2.8M8 1.8v2.3"/></svg></i>' : note.has(x.i) ? '<i class="tv-no" title="Contact, or a penalty">!</i>' : ''}`;
+    const html = `<div class="tv-line"><span class="tv-p ${!k && !o ? 'lead' : ''} ${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${o ? '' : mv > 0 ? '▲' : mv < 0 ? '▼' : k + 1}</span><span class="tv-logo">${car?.tm ? teamLogo(c, car.tm, Math.round(Math.max(Math.min(18, rh - 3), Math.min(21, rh * 0.6)))) : ''}</span><b class="tv-n">${esc(mini && id ? r3Up(id) : car?.abbr || '?')}</b><span class="tv-v ${x.pit && !o ? 'pit' : ''}">${value(x, k)}</span><span class="tv-t" style="color:${o || !cp ? 'transparent' : R3_TYRE[x.c] || cp[2]}">${cp?.[0] || '–'}</span></div>${mini ? '<div class="tv-cam"></div>' : ''}${x.i === fl && !o ? '<i class="tv-fl" title="The fastest lap"><svg viewBox="0 0 16 16"><circle cx="8" cy="9.2" r="4.9"/><path d="M8 9.2V6.4M6.6 1.8h2.8M8 1.8v2.3"/></svg></i>' : note.has(x.i) ? '<i class="tv-no" title="Damaged in contact, or a penalty">!</i>' : ''}`;
     if (row._h !== html) { row._h = html; row.innerHTML = html; } row.className = `tv-row${o ? ' out' : ''}${x.i === focus ? ' on' : ''}${mini ? ' mini' : ''}${shown && !shown.has(x.i) ? ' off' : ''}`; row.style.setProperty('--c', car?.col || '#888'); row.style.setProperty('--ink', contrastInk(car?.col || '#888888')); const to = `translateY(${y}px)`; if (row.style.transform !== to) { row.style.transform = to; TV.sliding = performance.now() + 500; R3.dirty = true; } // (a minibox's picture goes along with its row)
      y += rh + (mini ? camH : 0);
   });
@@ -86,7 +86,7 @@ function r3Fast(smp, k, i, u) {
 function r3Doing(i) {
   const S = R3.src, W = R3.world, t = S.time(); const own = S.drive?.(i, t); if (own && own.gear != null) return own;
   const none = { gear: null, rpm: null, ers: null, flow: null, aero: null, drs: null, ot: null }; if (own?.spd != null) return { ...none, ...own, gear: null };
-  const H = 1.25; let M = TV.motion; if (!M || M.t !== t || M.key !== S.key) { const at = (x) => S.poses(W, Math.max(0, Math.min(S.dur, x))); M = TV.motion = { t, key: S.key, L: [-2, -1, 0, 1, 2].map(q => at(t + q * H / 2)) }; }
+  const H = 1.25; let M = TV.motion; if (!M || M.t !== t || M.key !== S.key) { const at = (x) => S.poses(W, Math.max(0, Math.min(S.end ?? S.dur, x))); M = TV.motion = { t, key: S.key, L: [-2, -1, 0, 1, 2].map(q => at(t + q * H / 2)) }; }
   const P = M.L.map(x => x.get(i)).filter(Boolean); if (P.length < 2) return null; let d = 0; for (let q = 1; q < P.length; q++) d += Math.hypot(P[q].x - P[q - 1].x, P[q].z - P[q - 1].z);
   return { ...none, spd: Math.min(370, d / (H / 2 * (P.length - 1)) * 3.6), thr: null, brk: null };
 }
@@ -174,7 +174,7 @@ function r3ScaleMax(k) {
 }
 /** Where the low graphics begin, clear of a tower or minibox that's been made larger (0: where they usually do). */
 function r3Low() { const kt = r3Scale('tower'), km = r3TvOn().mini ? r3Scale('mini') : 0; if (kt <= 1 && km <= 1) return 0; return Math.round(Math.max(R3.el.querySelector('.tv').offsetWidth, km ? (TV.miniW || 400) * km : 0) * kt + 30); }
-function r3Scale(k) { const A = r3ScaleSets(), m = r3ScaleSet(), v = A[m]?.[k] ?? A[m === 'full' ? 'win' : 'full']?.[k] ?? 1; return Math.max(0.5, Math.min(v, r3ScaleMax(k))); }
+function r3Scale(k) { if (R3.clip && !document.fullscreenElement) return 1; const A = r3ScaleSets(), m = r3ScaleSet(), v = A[m]?.[k] ?? A[m === 'full' ? 'win' : 'full']?.[k] ?? 1; return Math.max(0.5, Math.min(v, r3ScaleMax(k))); }
 function r3SetScale(k, v) { const A = r3ScaleSets(), m = r3ScaleSet(); (A[m] ||= {})[k] = Math.round(Math.max(0.5, Math.min(v, r3ScaleMax(k))) * 100) / 100; try { localStorage.setItem('pitwall.r3scale', JSON.stringify(A)); } catch { /* not kept */ } R3.dirty = true; r3Tv(true); r3ScalePanel(); }
 function r3ScaleReset() { for (const [k] of R3_SCALES) (r3ScaleSets()[r3ScaleSet()] ||= {})[k] = 1; r3SetScale('tower', 1); }
 function r3ScaleCss() { const st = R3.el.style; for (const [k] of R3_SCALES) if (k !== 'mini') { const v = String(r3Scale(k)); if (st.getPropertyValue(`--k-${k}`) !== v) st.setProperty(`--k-${k}`, v); } st.setProperty('--low', r3Low() + 'px'); }
@@ -268,9 +268,9 @@ function r3Moves() {
     for (const S of smp) { const x = S.f.find(y => y[0] === a), z = S.f.find(y => y[0] === b); const h = x && z && x[1] && z[1] && x[7] === 2 && z[7] === 2 && !x[6] && !z[6] && !S.sc && x[2] > 1 && Math.abs(x[1] - z[1]) === 1 ? (x[1] > z[1] ? x : z) : null; if (h && h[5] > 0 && h[5] < 1000) run.push({ t: S.t, g: h[5], i: h[0], pos: h[1] - 1 }); else close(); } close();
   }
   // contact and penalties, from the race's own record: at the session's clock, or where the two were closest on that lap
-  const game = s.weekends[RP.r.id]?.sessions?.[RP.k]?.game || {}; const when = (k) => smp.find(S => S.k != null && S.k >= k)?.t ?? null;
-  const near = (a, b, lap) => { let best = null, bd = 1e9; for (const S of smp) { const x = S.f.find(y => y[0] === a), z = S.f.find(y => y[0] === b); if (!x || !z || x[2] !== lap || z[2] !== lap) continue; const d = Math.abs(x[3] - z[3]); if (d < bd) { bd = d; best = S.t; } } return best; };
-  for (const q of game.incidents || []) { const a = iOf[q.a], b = iOf[q.b]; if (a == null || b == null) continue; const t = (q.t != null ? when(q.t) : null) ?? near(a, b, q.lap); if (t == null) continue; const hurt = !!q.out || !!q.major && !!q.dmg?.length || !!q.pen && q.pen !== 'a warning', foe = foes(a, b); out.push({ t, i: posAt(a, t - 1) > posAt(b, t - 1) ? a : b, ids: [a, b], pos: Math.min(posAt(a, t - 1), posAt(b, t - 1)), big: foe || hurt, skip: !foe && !hurt, why: foe ? 'rivals touch' : 'contact', note: [a, b] }); }
+  const game = s.weekends[RP.r.id]?.sessions?.[RP.k]?.game || {}; const when = (k) => clipAt(smp, k), near = (a, b, lap) => clipNear(smp, a, b, lap);
+  for (const q of game.incidents || []) { const a = iOf[q.a], b = iOf[q.b]; if (a == null || b == null) continue; const t = (q.t != null ? when(q.t) : null) ?? near(a, b, q.lap); if (t == null) continue; const judged = !!q.pen && q.pen !== 'a warning', hurt = !!q.out || !!q.major && !!q.dmg?.length || judged, foe = foes(a, b); out.push({ t, i: posAt(a, t - 1) > posAt(b, t - 1) ? a : b, ids: [a, b], pos: Math.min(posAt(a, t - 1), posAt(b, t - 1)), big: foe || hurt, skip: !foe && !hurt, why: foe ? 'rivals touch' : 'contact', note: [...new Set([...(q.dmg || []), q.out, judged && q.a].filter(Boolean).map(d => iOf[d]))] }); // (marked in the tower: only a car it cost something. The game counts every light touch, dozens a race)
+    }
   for (const q of game.penalties || []) { const i = iOf[q.d]; if (i == null || !PENALTY_NAMES[q.type] || q.t == null) continue; const t = when(q.t); if (t != null) out.push({ t, i, ids: [i], pos: posAt(i, t), big: true, why: 'penalty', note: [i] }); }
   return (TV.moves = out.sort((a, b) => a.t - b.t));
 }
