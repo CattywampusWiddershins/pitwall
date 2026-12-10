@@ -445,7 +445,8 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     if (C && h && h[0] > 0 && (h[1] & 1) && !C.bad && !C.inv && wholeLap(C, n) && (!B || h[0] < B.ms)) B = { lap: C.lap, ms: h[0], bins: C.bins.slice(0, n) };
     if (!B) return null;
     const r = (v) => Math.round(v); const bins = Array.from(B.bins, x => x || null);
-    return { lap: B.lap, ms: B.ms, bin: TRACE_BIN, spd: bins.map(x => x ? r(x[1] / x[0]) : null), thr: bins.map(x => x ? r(x[2] / x[0] * 100) : null), brk: bins.map(x => x ? r(x[3] / x[0] * 100) : null),
+    const H = s.laps?.[i]?.[B.lap - 1], sec = H?.[0] === B.ms && H[2] > 0 && H[3] > 0 && H[4] > 0 ? H.slice(2, 5) : null; // (its sector times, for the lap comparison)
+    return { lap: B.lap, ms: B.ms, ...(sec ? { sec } : {}), bin: TRACE_BIN, spd: bins.map(x => x ? r(x[1] / x[0]) : null), thr: bins.map(x => x ? r(x[2] / x[0] * 100) : null), brk: bins.map(x => x ? r(x[3] / x[0] * 100) : null),
       x: bins.map(x => x ? r(x[4] / x[0]) : null), z: bins.map(x => x ? r(x[5] / x[0]) : null) };
   }
   function resume(s, info) {

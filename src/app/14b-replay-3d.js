@@ -33,14 +33,14 @@ function r3View() {
   el.innerHTML = `<canvas></canvas><div class="r3-tags"></div>
     <div class="r3-bar r3-top"><div class="r3-grp"><button class="r3-b" data-r3="prev" title="The car ahead">‹</button><select data-r3="who" title="The car in view"></select><button class="r3-b" data-r3="next" title="The car behind">›</button></div>
       <div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
-      <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
+      <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><button class="r3-b" data-r3="scale" title="Make each graphic larger or smaller (the replay stops meanwhile)">Scale graphics</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
     ${r3TvHtml()}
     <div class="r3-gap"></div>
     <div class="r3-bar r3-foot"><button class="r3-b r3-play" data-r3="play">Play</button><input type="range" data-r3="seek" min="0" max="1000" value="0"><span class="r3-clock num"></span><select data-r3="speed" title="Speed"></select></div>
     <div class="r3-msg"></div>`;
   el.addEventListener('click', (e) => { const b = e.target.closest('button[data-r3]'); if (b) r3Click(b.dataset.r3, b.dataset.v); });
   el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
-  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); });
+  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
   const cv = el.querySelector('canvas'); let from = null;
   cv.addEventListener('pointerdown', (e) => { if (e.button) return; from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', (e) => {
@@ -61,9 +61,11 @@ function r3Click(k, v) {
   if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; }
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
-  if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); }
+  if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
   if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else R3.el.requestFullscreen?.().catch(() => { }); }
-  if (k === 'play') R3.src?.play();
+  if (k === 'scale') r3Scaling(!R3.scaling);
+  if (k === 'reset') r3ScaleReset();
+  if (k === 'play') { if (R3.scaling) r3Scaling(false, false); R3.src?.play(); }
   if (k === 'prev' || k === 'next') { const L = R3.src?.order() || []; if (!L.length) return; const i = L.indexOf(R3.focus); r3Focus(L[(i + (k === 'prev' ? -1 : 1) + L.length) % L.length]); }
   R3.dirty = true; r3Ui();
 }
@@ -77,7 +79,7 @@ function r3Pick(e, hide = false) {
 }
 function r3Ui() {
   const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x);
-  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('[data-r3="lines"]').classList.toggle('on', R3.lines);
+  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
   const sel = q('[data-r3="who"]'); if (sel.dataset.k !== S.key) { sel.dataset.k = S.key; sel.innerHTML = S.cars.map(c => `<option value="${c.i}">${esc(c.name)}</option>`).join(''); } sel.value = String(R3.focus);
   const sp = q('[data-r3="speed"]'), now = S.speed(); const list = [...new Set([0.25, 0.5, 1, 2, 5, 10, 20, now])].sort((a, b) => a - b); if (S.laps) list.splice(list.findIndex(v => v > Math.max(2, now)), 99); const html = list.map(v => `<option value="${v}">${v}x</option>`).join(''); if (sp.innerHTML !== html) sp.innerHTML = html; sp.value = String(now);
 }
@@ -348,7 +350,7 @@ function r3Draw(dt) {
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
 function r3Tags(S, f, onb, zoom) {
-  const cam = R3.camera, w = R3.el.clientWidth, h = R3.el.clientHeight, v = new THREE.Vector3(); const tags = [], near = r3Named(S, f);
+  const cam = R3.camera, kn = r3Scale('names'), w = R3.el.clientWidth / kn, h = R3.el.clientHeight / kn, v = new THREE.Vector3(); const tags = [], near = r3Named(S, f);
   for (const c of R3.drawn) {
     let on = R3.names && c.on && !(onb && c === f) && (!near || near.get(c.i) > 0.02);
     if (on) { v.copy(c.g.position); const d = v.distanceTo(cam.position); v.y += zoom > 300 ? 0 : 1.35; v.project(cam); on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (zoom > 100 || d < 420); if (on) tags.push({ c, d, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }); }
@@ -468,8 +470,9 @@ function r3Laps(c, { s, r, a, b, colA, colB }) {
     let o = x.map((v, k) => Math.max(-14, Math.min(14, r3Near(W, v, z[k], r3Dist(W, (k + 0.5) * bin)).o))); for (let g = 0; g < 2; g++) { const q = o; o = q.map((v, k) => (q[(k - 1 + n) % n] + 2 * v + q[(k + 1) % n]) / 4); }
     const S = []; for (let k = 0; k <= n; k++) { let v = r3Dist(W, Math.min(k * bin, W.length - 0.01)); if (k) { while (v < S[k - 1] - W.len / 2) v += W.len; v = Math.max(v, S[k - 1]); } S.push(v); } return { cum: [0, ...flTimes(t)], S, o, n, end: t.ms / 1000 };
   })();
-  return { key, laps: true, trail: 0.05, dur, cars: [{ i: 0, ...r3Who(c, s, a), col: colA }, { i: 1, ...r3Who(c, s, b), col: colB }], time: () => Math.min(dur, st.T), speed: () => st.speed, setSpeed: (v) => { st.speed = v; }, seek: (t) => { st.T = t; R3.dirty = true; }, playing: () => st.playing, play() { st.playing = !st.playing; if (st.playing && st.T >= dur) st.T = 0; }, order: () => [0, 1],
-    tick(dt) { if (!st.playing) return; st.T += dt * st.speed; if (st.T > dur + 1.5) { st.T = 0; R3.headSet = false; } R3.dirty = true; },
+  return { key, laps: true, trail: 0.05, dur, cars: [{ i: 0, ...r3Who(c, s, a), col: colA }, { i: 1, ...r3Who(c, s, b), col: colB }], time: () => Math.min(dur, st.T), raw: () => st.T, times: () => st.times ||= r3LapTimes(s, r, [a, b]), speed: () => st.speed, setSpeed: (v) => { st.speed = v; }, seek: (t) => { st.T = t; R3.dirty = true; }, playing: () => st.playing, play() { st.playing = !st.playing; if (st.playing && st.T >= dur) st.T = 0; }, order: () => [0, 1],
+    tick(dt) { if (!st.playing) return; st.T += dt * st.speed; if (st.T > dur + 5 * st.speed) { // (five seconds at the end: the last sector, then the lap time)
+      st.T = 0; R3.headSet = false; } R3.dirty = true; },
     /** The gap where the car behind is now: how long ago the other one was there. */
     gap() { const A = Lt[0], B = Lt[1]; if (!A || !B) return null; const t = Math.min(st.T, A.end, B.end), p = [A, B].map(l => r3LapAt(l, t).s); const back = p[0] < p[1] ? 0 : 1, l = [A, B][1 - back], q = p[back]; let k = 0; while (k < l.n - 1 && l.S[k + 1] < q) k++; const was = l.cum[k] + (l.cum[k + 1] - l.cum[k]) * Math.max(0, Math.min(1, (q - l.S[k]) / (l.S[k + 1] - l.S[k] || 1))); return { ahead: 1 - back, t: Math.max(0, t - was) }; },
     tyre: () => 16, drive(i, t) { const l = Lt[i], T1 = X[i ? b : a]; if (!l) return null; let k = 0; while (k < l.n - 1 && l.cum[k + 1] <= t) k++; const u = Math.min(1, (t - l.cum[k]) / (l.cum[k + 1] - l.cum[k] || 1)), j = Math.min(l.n - 1, k + 1); const at = (A) => A?.[k] == null ? null : A[k] + ((A[j] ?? A[k]) - A[k]) * u; return { spd: at(T1.spd), thr: at(T1.thr), brk: at(T1.brk) }; },
@@ -489,7 +492,7 @@ function r3Mount() {
   const box = document.querySelector('.r3'); if (!box || !r3On()) { R3.el?.remove(); return; }
   const el = r3View(); if (el.parentNode !== box) box.appendChild(el); if (!r3Start()) { r3Msg(R3.err); return; } r3Size();
   const c = career(); const race = box.dataset.r3mode === 'race'; if (race ? !RP : !R3.want) return; const r = race ? RP.r : R3.want.r, src = race ? r3Race(c) : r3Laps(c, R3.want);
-  const same = R3.src?.key === src.key; R3.src = src; if (!same) r3TvReset();
+  const same = R3.src?.key === src.key; R3.src = src; if (!same) { r3Scaling(false, false); r3TvReset(); }
   if (!same) { R3.focus = src.laps ? 1 : RP.data.meta.player; R3.lines = !!src.laps; R3.headSet = false; }
   if (!src.cars.some(q => q.i === R3.focus)) R3.focus = src.cars[0]?.i; r3Ui(); R3.dirty = true; r3Load(trackOf(r)); if (!R3.raf) { R3.at = performance.now(); R3.raf = requestAnimationFrame(r3Tick); }
 }
@@ -510,7 +513,7 @@ function r3Tick(now) {
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
   put(q('.r3-clock'), `${clk(T)} / ${clk(S.dur)}`); put(q('[data-r3="play"]'), S.playing() ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || S.playing()) k.value = T / S.dur * 1000;
-  r3Tv();
+  r3Tv(); if (R3.scaling) { r3Frames(); R3.dirty = true; }
   const sp = q('[data-r3="speed"]'); if (document.activeElement !== sp && sp.value !== String(S.speed())) r3Ui();
-  const g = S.gap?.(); q('.r3-gap').classList.toggle('up', r3TvOn().speed); put(q('.r3-gap'), el3Low(S) ? '' : g ? `${S.cars[g.ahead].abbr} ahead by ${g.t.toFixed(2)} s` : S.note || '');
+  const g = S.gap?.(); q('.r3-gap').classList.toggle('up', r3TvOn().speed); q('.r3-gap').style.bottom = S.laps && TV.gapAt ? TV.gapAt + 'px' : ''; put(q('.r3-gap'), el3Low(S) ? '' : g ? `${S.cars[g.ahead].abbr} ahead by ${g.t.toFixed(2)} s` : S.note || '');
 }

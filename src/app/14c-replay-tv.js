@@ -9,10 +9,10 @@
 */
 const R3_TOWER = [['int', 'Interval'], ['gap', 'Gap to leader'], ['last', 'Last lap'], ['best', 'Fastest lap'], ['age', 'Tyre age'], ['stops', 'Pit stops']];
 const TV = { mode: 0, at: 0, rows: new Map(), was: {}, T: 0, mini: null, moves: null, hud: null, champAt: null };
-const r3TvOn = () => ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true };
-const r3TvHtml = () => `<div class="r3-grp r3-tvb">${[['tower', 'Tower', 'The timing tower'], ['speed', 'Speeds', 'The speeds of the driver in view and the one closest to them'], ['champ', 'Standings', 'The championship as it stands'], ['mini', 'Miniboxes', 'Other drivers’ big moments, onboard, in the tower']].map(([k, l, t]) => `<button class="r3-b" data-r3="tv" data-v="${k}" title="${t}">${l}</button>`).join('')}</div>
+const r3TvOn = () => ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true, times: true };
+const r3TvHtml = () => `<div class="r3-grp r3-tvb">${[['tower', 'Tower', 'The timing tower'], ['speed', 'Speeds', 'The speeds of the driver in view and the one closest to them'], ['times', 'Lap times', 'Both laps’ clocks, with each sector against the other’s as it ends'], ['champ', 'Standings', 'The championship as it stands'], ['mini', 'Miniboxes', 'Other drivers’ big moments, onboard, in the tower']].map(([k, l, t]) => `<button class="r3-b" data-r3="tv" data-v="${k}" title="${t}">${l}</button>`).join('')}</div>
   <div class="tv"><div class="tv-head"></div><div class="tv-mode"><button data-tv="-1" title="Before">‹</button><span></span><button data-tv="1" title="Next">›</button></div><div class="tv-rows"></div></div>
-  <div class="tv-low"><div class="tv-champ"></div><div class="tv-speed"></div></div>`;
+  <div class="tv-low"><div class="tv-champ"></div><div class="tv-speed"></div></div><div class="tv-times"></div><div class="r3-frames"></div><div class="r3-scp"></div>`;
 /** Another race: the tower starts again. */
 function r3TvReset() { TV.rows.forEach(e => e.remove()); TV.rows.clear(); TV.was = {}; TV.mini = null; TV.moves = null; TV.champAt = null; TV.motion = null; TV.at = 0; TV.best = {}; }
 const r3Up = (id) => lastName(dName(RP.s, id)).toUpperCase();
@@ -20,12 +20,14 @@ const r3Up = (id) => lastName(dName(RP.s, id)).toUpperCase();
 /* ---- the tower ---- */
 /** Everything over the picture, brought up to date (ten times a second at most; now: straight away). */
 function r3Tv(now = false) {
-  const el = R3.el, S = R3.src; if (!el || !S) return; const t = performance.now(); if (!now && t - TV.at < 100) return; TV.at = t; const on = r3TvOn(), race = !S.laps && !!RP, q = (x) => el.querySelector(x);
-  el.querySelectorAll('[data-r3="tv"]').forEach(b => { b.classList.toggle('on', !!on[b.dataset.v]); b.hidden = !race && b.dataset.v !== 'speed'; });
+  const el = R3.el, S = R3.src; if (!el || !S) return; const t = performance.now(); if (!now && t - TV.at < 100) return; TV.at = t; const on = r3TvOn(); on.times ??= true; r3ScaleCss(); const race = !S.laps && !!RP, q = (x) => el.querySelector(x);
+  el.querySelectorAll('[data-r3="tv"]').forEach(b => { b.classList.toggle('on', !!on[b.dataset.v]); b.hidden = race ? b.dataset.v === 'times' : b.dataset.v !== 'speed' && b.dataset.v !== 'times'; });
   const tw = q('.tv'); tw.style.display = race && on.tower && R3.world ? '' : 'none'; el.classList.toggle('has-tv', tw.style.display === '');
   if (!tw.dataset.up) { tw.dataset.up = 1; tw.addEventListener('click', (e) => { const b = e.target.closest('[data-tv]'); if (b) { TV.mode = (TV.mode + +b.dataset.tv + R3_TOWER.length) % R3_TOWER.length; r3Tv(true); return; } const r = e.target.closest('.tv-row'); if (r) r3Focus(+r.dataset.i); }); tw.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = e.target.closest('.tv-row'); if (r) r3Hide(+r.dataset.i); }); }
   if (race && on.tower) try { r3Tower(S, tw); } catch (e) { console.warn('tower', e); }
-  r3Speeds(S, q('.tv-speed'), on.speed && !!R3.world); r3Champ(q('.tv-champ'), race && on.champ && !!R3.world);
+  r3Speeds(S, q('.tv-speed'), on.speed && !!R3.world); r3Champ(q('.tv-champ'), race && on.champ && !!R3.world); r3Times(S, q('.tv-times'), !!S.laps && on.times && !!R3.world);
+  // two laps: the speeds between the two clocks, or above them where there's no room
+  const ks = r3Scale('speed'), kc = r3Scale('times'), up = S.laps && on.times && on.speed && el.clientWidth - 600 * kc - 40 < 770 * ks; const low = 60 + (up ? q('.tv-times').offsetHeight + 8 : 0); q('.tv-low').style.bottom = S.laps ? low + 'px' : ''; TV.gapAt = S.laps ? on.speed ? low + 58 * ks + 8 : 58 : 0;
 }
 /** The flag out now: ['sc' | 'vsc' | 'red' | 'yellow', its words]. A yellow is the game's own where it was recorded, else the twenty seconds after a car stops. */
 function r3Flag(smp) {
@@ -51,7 +53,7 @@ function r3Tower(S, tw) {
     if (mode === 'last') return x.last ? fmtLap(x.last) : '–'; if (mode === 'best') { const b = r3Best(x); return b ? fmtLap(b) : '–'; }
     return mode === 'age' ? x.age == null ? '–' : `${x.age} ${x.age === 1 ? 'lap' : 'laps'}` : String(x.stops || 0);
   };
-  const H = R3.el.clientHeight; tw.style.width = `${Math.round(Math.max(R3.el.clientWidth < 1000 ? 178 : 208, Math.min(270, H * 0.29)))}px`; const box = tw.querySelector('.tv-rows'), room = H - 64 - 60 - hd.offsetHeight - 26, w = tw.clientWidth, mw = Math.round(Math.max(w * 1.5, Math.min(H * 0.36, R3.el.clientWidth * 0.16))), camH = M ? Math.round(Math.max(84, Math.min(mw * 0.5625, room - 15 * order.length))) : 0; tw.style.setProperty('--mw', mw + 'px'); const rh = Math.max(13, Math.floor((room - camH) / order.length)); tw.style.setProperty('--rh', rh + 'px'); tw.style.setProperty('--cam', camH + 'px');
+  const kt = r3Scale('tower'), H = R3.el.clientHeight; tw.style.width = `${Math.round(Math.max(R3.el.clientWidth < 1000 ? 178 : 208, Math.min(270, H * 0.29)))}px`; const box = tw.querySelector('.tv-rows'), room = (H - 124) / kt - hd.offsetHeight - 26, w = tw.clientWidth, km = r3Scale('mini'), camMax = Math.max(84, room - (km > 1 ? 13 : 15) * order.length), mw0 = Math.max(w * 1.5, Math.min(H * 0.36, R3.el.clientWidth * 0.16)), camH = M ? Math.round(Math.max(km < 1 ? 50 : 84, Math.min(mw0 * km * 0.5625, camMax))) : 0, mw = Math.round(M ? Math.min(mw0 * km, Math.max(w, camH / 0.42)) : mw0 * km); TV.miniMax = Math.max(1, camMax / 0.5 / mw0); TV.miniW = mw0;  tw.style.setProperty('--mw', mw + 'px'); const rh = Math.max(13, Math.floor((room - camH) / order.length)); tw.style.setProperty('--rh', rh + 'px'); tw.style.setProperty('--cam', camH + 'px');
   let y = 0; const had = new Set();
   order.forEach((x, k) => {
     const id = RP.idOf(x.i), car = S.cars.find(q => q.i === x.i), o = out(x), w1 = TV.was[x.i], mv = w1 && !o && RP.T - w1.t < 5 ? w1.d : 0, cp = COMPOUNDS[x.c], mini = M?.i === x.i; had.add(x.i);
@@ -114,7 +116,7 @@ function r3Rival(S, i) {
 }
 function r3Speeds(S, el, on) {
   const me = on ? R3.f?.i ?? null : null, o = me == null ? null : r3Rival(S, me); if (o == null) { if (el.innerHTML) el.innerHTML = ''; el._k = ''; return; }
-  const pos = (i) => S.laps ? i + 1 : (RP.L.field || []).find(x => x.i === i)?.pos || 0; const L = [me, o].sort((a, b) => pos(a) - pos(b)); const key = L.map(i => `${i}:${pos(i)}`).join('|');
+  const pos = (i) => S.laps ? i + 1 : (RP.L.field || []).find(x => x.i === i)?.pos || 0; const L = [me, o].sort((a, b) => pos(a) - pos(b)); const key = S.key + L.map(i => `${i}:${pos(i)}`).join('|');
   if (el._k !== key) {
     el._k = key; const c = career(); const side = (i, r) => { const q = S.cars.find(x => x.i === i), [f, l] = q.id ? [dName(S.laps ? R3.want.s : RP.s, q.id).split(' ').slice(0, -1).join(' '), lastName(dName(S.laps ? R3.want.s : RP.s, q.id))] : ['', q.name]; return `<div class="ts-side ${r ? 'r' : ''}" style="--c:${r3Bright(q.col)}"><b class="ts-p">${pos(i) || ''}</b><span class="ts-n"><small>${esc(f)}</small><b>${esc(l.toUpperCase())}</b><small>${esc((q.tm?.name || '').toUpperCase())}</small></span><span class="ts-logo">${q.tm ? teamLogo(c, q.tm, 30) : ''}</span><span class="ts-v" data-v="${i}"><b></b><small></small></span></div>`; };
     el.innerHTML = side(L[0], false) + side(L[1], true);
@@ -123,6 +125,85 @@ function r3Speeds(S, el, on) {
 }
 /** A team's colour, light enough to read on black. */
 const r3Bright = (c) => { const q = new THREE.Color(c), h = { h: 0, s: 0, l: 0 }; q.getHSL(h); return h.l < 0.5 ? '#' + q.setHSL(h.h, h.s, 0.55).getHexString() : c; };
+
+/* ---- two laps' clocks ---- */
+/**
+ * What the clocks need of both laps: [{ ms, sec, est, cum, col, pos, tyre }]. The sector times are the game's own. A lap
+ * whose sectors weren't kept (an earlier part of qualifying) has them worked out from where the sectors end on the other
+ * laps of the weekend (est: within a few hundredths). col: purple the quickest of anyone's this weekend, green quicker
+ * than the other's, yellow slower.
+ */
+function r3LapTimes(s, r, ids) {
+  const w = s.weekends[r.id], T = w.traces; const own = (d) => { const t = T[d]; if (t.sec?.length === 3) return t.sec; const L = w.sessions?.[t.key]?.game?.laps?.[d] || []; return [L[t.lap - 1], ...L].find(l => l && l[0] === t.ms && l[2] > 0 && l[3] > 0 && l[4] > 0)?.slice(2, 5) || null; };
+  const len = Math.max(0, ...Object.values(T).map(t => t?.spd?.length || 0)), all = Object.keys(T).filter(d => flWhole(T[d], len)).sort((a, b) => T[a].ms - T[b].ms); const cum = (d) => [0, ...flTimes(T[d])];
+  let cut = null; const cuts = () => { if (cut) return cut; const at = [[], []]; for (const d of all) { const x = own(d); if (!x) continue; const C = cum(d); [x[0], x[0] + x[1]].forEach((ms, j) => { let k = 0; while (k < C.length - 2 && C[k + 1] < ms / 1000) k++; at[j].push(k + (ms / 1000 - C[k]) / (C[k + 1] - C[k] || 1)); }); } return cut = at.map(v => v.length ? v.sort((a, b) => a - b)[v.length >> 1] : null); };
+  const out = ids.map(d => {
+    let sec = own(d), est = false; if (!sec && cuts()[0] != null) { const C = cum(d), tm = (x) => { const k = Math.min(C.length - 2, Math.floor(x)); return (C[k] + (C[k + 1] - C[k]) * (x - k)) * 1000; }; const a = tm(cut[0]), b = tm(cut[1]); sec = [a, b - a, T[d].ms - b]; est = true; }
+    const sd = w.sessions?.[T[d].key], st = own(d) && sd?.game?.stints ? stintsOf(sd, d).find(x => T[d].lap <= x.to) : null; return { d, ms: T[d].ms, sec, est, pos: all.indexOf(d) + 1, tyre: st?.c ?? null };
+  });
+  const best = [0, 1, 2].map(j => Math.min(...out.map(x => x.sec?.[j] ?? Infinity), ...Object.values(w.sessions || {}).flatMap(q => Object.values(q?.game?.laps || {}).flat().filter(l => l?.[2 + j] > 0 && (l[5] == null || l[5] & SECTOR_OK[j])).map(l => l[2 + j]))));
+  out.forEach((x, i) => { const o = out[1 - i]; x.col = x.sec && o.sec ? x.sec.map((v, j) => v <= best[j] ? 'p' : v <= o.sec[j] ? 'g' : 'y') : null; }); return out;
+}
+const r3Run = (ms, n = 1) => { const p = 10 ** n, v = Math.floor(ms / 1000 * p + 1e-6) / p, m = Math.floor(v / 60); return m ? `${m}:${(v - m * 60).toFixed(n).padStart(n + 3, '0')}` : v.toFixed(n); };
+/** Each lap's clock. As a sector ends it shows that sector and how it compares with the other driver's, for two seconds, and runs on. */
+function r3Times(S, el, on) {
+  if (!on) { if (el.innerHTML) el.innerHTML = ''; el._k = ''; return; } const X = S.times(), t = S.raw() * 1000, hold = 2000 * S.speed(), s = R3.want.s;
+  if (el._k !== S.key) {
+    el._k = S.key; const c = career(); const last = (d) => esc(lastName(dName(s, d)).toUpperCase());
+    el.innerHTML = X.map((x, i) => `<div class="tt" style="--c:${r3Bright(S.cars[i].col)}"><div class="tt-h"><b>${x.pos || ''}</b><span>${S.cars[i].tm ? teamLogo(c, S.cars[i].tm, 24) : ''}</span><b class="tt-n">${last(x.d)}</b><b style="color:${R3_TYRE[x.tyre] || 'transparent'}">${COMPOUNDS[x.tyre]?.[0] || ''}</b></div><div class="tt-b"><b class="tt-t"></b><div class="tt-r"><b></b><small></small></div></div>${x.sec ? '<div class="tt-s"><span>S1</span><span>S2</span><span>S3</span></div>' : ''}</div>`).join('');
+  }
+  const put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+  X.forEach((x, i) => {
+    const o = X[1 - i], e = el.children[i], ends = x.sec ? [x.sec[0], x.sec[0] + x.sec[1], x.ms] : [Infinity, Infinity, x.ms], n = ends.filter(v => t >= v).length; const j = n - 1, held = x.col && n > 0 && t < ends[j] + hold, done = n === 3; const name = lastName(dName(s, o.d)).toUpperCase();
+    const gap = (d, est) => `${est ? '≈' : ''}${d < 0 ? '−' : '+'}${(Math.abs(d) / 1000).toFixed(est ? 2 : 3)}`; const est = x.est || o.est;
+    put(e.querySelector('.tt-t'), held ? (x.est ? '≈' : '') + r3Run(x.sec[j], x.est ? 2 : 3) : done ? r3Run(x.ms, 3) : r3Run(t)); const R = e.querySelector('.tt-r'); put(R.firstChild, held ? gap(x.sec[j] - o.sec[j], est) : done ? gap(x.ms - o.ms) : r3Run(o.ms, 3)); put(R.lastChild, held ? `SECTOR ${n}` : name);
+    R.className = `tt-r ${held ? x.sec[j] <= o.sec[j] ? 'g' : 'y' : done ? x.ms <= o.ms ? 'g' : 'y' : ''}`; e.classList.toggle('held', !!held);
+    if (x.sec) [...e.querySelector('.tt-s').children].forEach((b, k) => { b.className = `${k < n ? x.col?.[k] || '' : ''}${held && k === j ? ' now' : ''}`; });
+  });
+}
+
+/* ---- scaling the graphics ---- */
+/** Each graphic's size, as the user set it (1: as designed), kept on this PC: one set for full screen, one for the window. A set not made yet follows the other one. */
+const R3_SCALES = [['tower', 'Tower'], ['mini', 'Minibox'], ['champ', 'Standings'], ['speed', 'Speeds'], ['times', 'Lap times'], ['names', 'Names']];
+const r3ScaleSets = () => { if (!R3.scales) { try { R3.scales = JSON.parse(localStorage.getItem('pitwall.r3scale')) || {}; } catch { R3.scales = {}; } } return R3.scales; };
+const r3ScaleSet = () => document.fullscreenElement ? 'full' : 'win';
+/** The most a graphic can grow in the view as it is now. */
+function r3ScaleMax(k) {
+  const W = R3.el.clientWidth, H = R3.el.clientHeight, low = k === 'champ' || k === 'speed' ? W - (R3.el.classList.contains('has-tv') ? r3Low() || 350 : 10) - 20 : 0; // (the tower: with room for every row and a minibox)
+  return Math.max(1, Math.min(3, k === 'tower' ? Math.min((H - 124) / (r3TvOn().mini ? 500 : 415), W * 0.4 / 270) : k === 'mini' ? Math.min(TV.miniMax || 3, W * 0.45 / ((TV.miniW || 400) * r3Scale('tower'))) : k === 'champ' ? Math.min(low / 665, H * 0.5 / 132) : k === 'speed' ? Math.min(low / 770, H * 0.3 / 58) : k === 'times' ? Math.min((W / 2 - 20) / 300, H * 0.5 / 112) : 3));
+}
+/** Where the low graphics begin, clear of a tower or minibox that's been made larger (0: where they usually do). */
+function r3Low() { const kt = r3Scale('tower'), km = r3TvOn().mini ? r3Scale('mini') : 0; if (kt <= 1 && km <= 1) return 0; return Math.round(Math.max(R3.el.querySelector('.tv').offsetWidth, km ? (TV.miniW || 400) * km : 0) * kt + 30); }
+function r3Scale(k) { const A = r3ScaleSets(), m = r3ScaleSet(), v = A[m]?.[k] ?? A[m === 'full' ? 'win' : 'full']?.[k] ?? 1; return Math.max(0.5, Math.min(v, r3ScaleMax(k))); }
+function r3SetScale(k, v) { const A = r3ScaleSets(), m = r3ScaleSet(); (A[m] ||= {})[k] = Math.round(Math.max(0.5, Math.min(v, r3ScaleMax(k))) * 100) / 100; try { localStorage.setItem('pitwall.r3scale', JSON.stringify(A)); } catch { /* not kept */ } R3.dirty = true; r3Tv(true); r3ScalePanel(); }
+function r3ScaleReset() { for (const [k] of R3_SCALES) (r3ScaleSets()[r3ScaleSet()] ||= {})[k] = 1; r3SetScale('tower', 1); }
+function r3ScaleCss() { const st = R3.el.style; for (const [k] of R3_SCALES) if (k !== 'mini') { const v = String(r3Scale(k)); if (st.getPropertyValue(`--k-${k}`) !== v) st.setProperty(`--k-${k}`, v); } st.setProperty('--low', r3Low() + 'px'); }
+/** Scaling on or off. The replay stands still meanwhile, and goes on after if it was playing. */
+function r3Scaling(on, go = true) {
+  if (!!R3.scaling === on) return; R3.scaling = on; const S = R3.src; if (on) { R3.scWas = !!S?.playing(); if (R3.scWas) S.play(); } else if (go && R3.scWas && S && !S.playing()) S.play();
+  if (!on) R3.el.querySelector('.r3-frames').innerHTML = ''; R3.el.classList.toggle('scaling', on); R3.dirty = true; r3ScalePanel(); r3Tv(true); r3Ui();
+}
+/** What's on the screen to scale: each with a slider (and a corner to drag: r3Frames). */
+function r3ScaleOn() { const o = r3TvOn(), laps = R3.src?.laps; return R3_SCALES.filter(([k]) => k === 'names' ? R3.names : k === 'times' ? laps && o.times : k === 'mini' ? !laps && o.mini && o.tower : k === 'speed' ? o.speed : !laps && o[k]); }
+function r3ScalePanel() {
+  const p = R3.el.querySelector('.r3-scp'); if (!R3.scaling) { p.innerHTML = ''; p._k = ''; return; } const L = r3ScaleOn(), key = L.map(x => x[0]).join();
+  if (p._k !== key) { p._k = key; p.innerHTML = `<b>Scale graphics</b><small>Drag a corner or a slider. ${document.fullscreenElement ? 'Full screen' : 'The window'} keeps its own sizes.</small>${L.map(([k, n]) => `<label><span>${n}</span><input type="range" min="50" data-sc="${k}"><em></em></label>`).join('')}<div><button class="r3-b" data-r3="reset">Reset</button><button class="r3-b on" data-r3="scale">Done</button></div>`; }
+  for (const [k] of L) { const e = p.querySelector(`[data-sc="${k}"]`), v = Math.round(r3Scale(k) * 100); e.max = Math.max(51, Math.floor(r3ScaleMax(k) * 100)); if (+e.value !== v) e.value = v; e.nextElementSibling.textContent = v + '%'; }
+}
+/** A frame round each graphic, with the corner to drag: away from where the graphic is held, it grows. */
+function r3Frames() {
+  const el = R3.el, box = el.querySelector('.r3-frames'), a = el.getBoundingClientRect(), on = new Set(r3ScaleOn().map(x => x[0])), F = []; const add = (id, k, e, hx, hy, ax) => { const b = on.has(k) && e?.getBoundingClientRect(); if (b?.width > 5 && b.height > 5) F.push({ id, k, x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height, hx, hy, ax }); };
+  const q = (x) => el.querySelector(x); add('tower', 'tower', q('.tv'), 1, 1, 0); add('mini', 'mini', q('.tv-cam'), 1, 1, 0); add('champ', 'champ', q('.tv-champ'), 1, 0, 0.5); add('speed', 'speed', q('.tv-speed'), 1, 0, 0.5); add('t0', 'times', q('.tv-times')?.children[0], 1, 0, 0); add('t1', 'times', q('.tv-times')?.children[1], 0, 0, 1);
+  for (const f of F) {
+    let e = box.querySelector(`[data-f="${f.id}"]`); if (!e) {
+      e = document.createElement('div'); e.dataset.f = f.id; e.innerHTML = '<i></i>'; box.appendChild(e); const h = e.firstChild; let d0 = null; const far = (v, g) => Math.max(20, Math.hypot(v.clientX - g.x, e._f.k === 'tower' ? 0 : v.clientY - g.y)); // (the tower's always the full height: only its width counts)
+      h.addEventListener('pointerdown', (v) => { const o = e._f, r = el.getBoundingClientRect(); const at = { x: r.left + o.x + o.w * o.ax, y: r.top + o.y + (o.hy ? 0 : o.h) }; d0 = { at, d: far(v, at), k: r3Scale(o.k) }; h.setPointerCapture(v.pointerId); v.preventDefault(); });
+      h.addEventListener('pointermove', (v) => { if (d0) r3SetScale(e._f.k, d0.k * far(v, d0.at) / d0.d); }); h.addEventListener('pointerup', () => { d0 = null; }); h.addEventListener('pointercancel', () => { d0 = null; });
+    }
+    e._f = f; e.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`; e.className = `${f.hx ? 'r' : 'l'} ${f.hy ? 'b' : 't'}`;
+  }
+  for (const e of [...box.children]) if (!F.some(f => f.id === e.dataset.f)) e.remove();
+}
 
 /* ---- the championship as it stands ---- */
 /** Four drivers around the one in view, with the points they're gaining now (the live race's own standings). */
@@ -204,7 +285,8 @@ function r3MiniPlan(me) {
   TV.plan = { M, me, list: list.sort((a, b) => a.t - b.t) }; return TV.plan.list;
 }
 /** The minibox on now, or null (faster than five times the speed they'd only flash by). */
-function r3MiniNow() { const o = r3TvOn(); if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
+function r3MiniNow() { const o = r3TvOn(); if (R3.scaling && o.mini && o.tower && RP && !R3.src?.laps) { const L = R3.src.order().filter(i => i !== R3.focus); const i = L[Math.min(L.length - 1, 9)]; return i == null ? null : R3.scMini?.i === i ? R3.scMini : (R3.scMini = { i, t: RP.T }); } // (one to see while they're being scaled)
+  if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
 /** The minibox's picture: that car's onboard, drawn in the hole its row leaves. A car that has stopped keeps its last view. */
 function r3Mini(W, S, t) {
   const e = S.laps ? null : r3MiniNow(), box = e && R3.el.querySelector('.tv-cam'); if (!box) { TV.mini = null; return; } const a = R3.el.getBoundingClientRect(), b = box.getBoundingClientRect(), R = R3.R; if (b.width < 20 || b.height < 20) return;
