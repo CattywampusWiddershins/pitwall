@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.0.0
+
+- Groundwork for a 3D race replay, which is still being tested and isn't switched on yet. Nothing changes for now.
+
 ## 7.10.0
 
 - **Trophies.** In the poses from the podium ceremony, the driver now has the trophy in their hands, read from your own copy of F1 25 like the drivers themselves.
