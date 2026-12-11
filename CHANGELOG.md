@@ -7,7 +7,7 @@ What changed in each version of Pitwall, newest first. Each version is tagged in
 - **Watch your races back in 3D.** Race Replay now has a 3D view: press 3D at the top of a race, or of the fastest laps, and it plays on the real track with the real cars. The tracks and cars are read from your own copy of F1 25, so the game has to be installed on the same PC. Races recorded from now on show every car exactly where it was. In the ones you already have, the cars follow the racing line.
   - Follow a car, sit onboard, look from above or see the whole track, with any driver in view.
   - **Broadcast cameras.** The Broadcast view is cut like a TV race: cameras beside the track that turn to follow the car, a helicopter, and now and then an overtake from onboard.
-  - The timing tower, the standings, the speeds and the driver's dashboard can be switched on and off, and moved or resized with Scale graphics.
+  - The timing tower, the standings, the speeds and the driver's dashboard can be switched on and off, and resized with Scale graphics.
   - The fastest laps can be compared side by side, with the gap and the sector times.
 - **Videos of the moment in Stories.** Stories about contact show it from onboard, and stories about a battle or a new rivalry show every pass as it would look on TV. This needs a recording of the race and F1 25 on the same PC.
 - **Comments in Stories fit the post.** Fans now reply to what the post is about and to the drivers in it.
