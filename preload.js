@@ -57,7 +57,8 @@ contextBridge.exposeInMainWorld('api', {
   // the 3D replay (read from F1 25 on this PC)
   replay3d: {
     ready: () => ipcRenderer.invoke('r3d:ready'), // is F1 25 on this PC?
-    track: (id, name) => ipcRenderer.invoke('r3d:track', id, name),
+    track: (id, name, full) => ipcRenderer.invoke('r3d:track', id, name, full),
+    engine: (name) => ipcRenderer.invoke('r3d:engine', name), // an engine's recordings (dev mode)
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
     number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),
     helmet: (who, team, year) => ipcRenderer.invoke('r3d:helmet', who, team, year),

@@ -33,14 +33,14 @@ function r3View() {
   el.innerHTML = `<canvas></canvas><div class="r3-tags"></div>
     <div class="r3-bar r3-top"><div class="r3-grp"><button class="r3-b" data-r3="prev" title="The car ahead">‹</button><select data-r3="who" title="The car in view"></select><button class="r3-b" data-r3="next" title="The car behind">›</button></div>
       <div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
-      <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><button class="r3-b" data-r3="scale" title="Make each graphic larger or smaller (the replay stops meanwhile)">Scale graphics</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
+      <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><span class="r3-grp r3-dev" hidden><button class="r3-b" data-r3="scenery" title="Everything round the circuit, and the sky (dev mode; the track is read again)">Scenery</button><button class="r3-b" data-r3="sound" title="The engines, up to 2x speed (dev mode)">Sound</button><input type="range" data-r3="vol" min="0" max="100" title="Volume" hidden></span><button class="r3-b" data-r3="scale" title="Make each graphic larger or smaller (the replay stops meanwhile)">Scale graphics</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
     ${r3TvHtml()}
     <div class="r3-gap"></div><div class="clip-cap"></div><div class="clip-cut"></div>
     <div class="r3-bar r3-foot"><button class="r3-b for-clip" data-r3="back" title="The moment before">‹</button><button class="r3-b r3-play" data-r3="play">Play</button><button class="r3-b for-clip" data-r3="on" title="The next moment">›</button><input type="range" data-r3="seek" min="0" max="1000" value="0"><span class="r3-clock num"></span><select data-r3="speed" title="Speed"></select><button class="r3-b for-clip" data-r3="full" title="Full screen">⛶</button><button class="r3-b for-clip" data-r3="shut" title="Close the video">✕</button></div>
     <div class="r3-msg"></div>`;
   el.addEventListener('click', (e) => { const b = e.target.closest('button[data-r3]'); if (b) r3Click(b.dataset.r3, b.dataset.v); });
   el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
-  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
+  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); if (e.target.dataset.r3 === 'vol') { localStorage.setItem('pw.r3vol', String(+e.target.value / 100)); R3.dirty = true; } if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
   const cv = el.querySelector('canvas'); let from = null;
   cv.addEventListener('pointerdown', (e) => { if (e.button) return; if (R3.cam.view === 'cast') { from = { x: e.clientX, y: e.clientY, still: true }; return; } from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', (e) => {
@@ -69,6 +69,8 @@ function r3Size() {
 }
 function r3Click(k, v) {
   if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; R3.cast = null; }
+  if (k === 'scenery') { localStorage.setItem('pw.r3scenery', scnOn() ? '0' : '1'); R3.cast = null; r3Load(R3.world?.tid || trackOf(RP?.r)); }
+  if (k === 'sound') { localStorage.setItem('pw.r3sound', sndOn() ? '0' : '1'); R3.dirty = true; }
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
@@ -93,7 +95,7 @@ function r3Pick(e, hide = false) {
 }
 function r3Ui() {
   const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x); el.classList.toggle('is-cast', R3.cam.view === 'cast');
-  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
+  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('.r3-dev').hidden = !DEV_MODE; q('[data-r3="scenery"]').classList.toggle('on', scnOn()); q('[data-r3="sound"]').classList.toggle('on', sndOn()); const vol = q('[data-r3="vol"]'); vol.hidden = !sndOn(); vol.value = Math.round(sndVol() * 100); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
   const sel = q('[data-r3="who"]'); if (sel.dataset.k !== S.key) { sel.dataset.k = S.key; sel.innerHTML = S.cars.map(c => `<option value="${c.i}">${esc(c.name)}</option>`).join(''); } sel.value = String(R3.focus);
   const sp = q('[data-r3="speed"]'), now = S.speed(); const list = [...new Set([0.25, 0.5, 1, 2, 5, 10, 20, now])].sort((a, b) => a - b); if (S.laps) list.splice(list.findIndex(v => v > Math.max(2, now)), 99); const html = list.map(v => `<option value="${v}">${v}x</option>`).join(''); if (sp.innerHTML !== html) sp.innerHTML = html; sp.value = String(now);
 }
@@ -146,9 +148,9 @@ function r3Kind(n, fx = '') {
   return /track|tarmac|road|pit|asphalt|runoff|concrete|conc_|cnc|paving|pavement|resurf/.test(n) ? 'road' : 'other';
 }
 /** The track in the scene: the ground cut at the barriers, the barriers, and the lines the cars follow. */
-function r3World(r) {
+function r3World(r, tid) {
   const L = r3Read(r); const S = new THREE.Scene(); S.background = new THREE.Color(R3_BG); S.fog = new THREE.Fog(R3_BG, 500, 1800); const bin = [];
-  S.add(new THREE.HemisphereLight(0xdbe6f7, 0x2c2e33, 0.3)); const sun = new THREE.DirectionalLight(0xfff4e4, 2.1), rim = new THREE.DirectionalLight(0xa9c4ff, 0.55); rim.position.set(...R3_SUN).multiplyScalar(-1).setY(R3_SUN[1] * 0.6); S.add(rim); // (one strong light with shadows, and a cool one from the other side)
+  const hemi = new THREE.HemisphereLight(0xdbe6f7, 0x2c2e33, 0.3); S.add(hemi); const scn = scnStart(r, L, bin, tid); const sun = new THREE.DirectionalLight(0xfff4e4, 2.1), rim = new THREE.DirectionalLight(0xa9c4ff, 0.55); rim.position.set(...R3_SUN).multiplyScalar(-1).setY(R3_SUN[1] * 0.6); S.add(rim); // (one strong light with shadows, and a cool one from the other side)
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { near: 1, far: 320 }); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 1.6; S.add(sun, sun.target);
   const M = r.mask, mask = new THREE.DataTexture(L.u(M.d), M.w, M.h, THREE.LuminanceFormat); mask.unpackAlignment = 1; mask.minFilter = mask.magFilter = THREE.LinearFilter; mask.needsUpdate = true; bin.push(mask);
   const rub = r3Rubber(M, r.lap, L.f(r.lap.pts)); bin.push(rub);
@@ -176,8 +178,9 @@ function r3World(r) {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${kind === 'road' ? 'roughnessFactor -= 0.2 * rb + 0.1 * (worn - 1.0);' : ''}`)
         .replace('#include <map_fragment>', `#include <map_fragment>\nfloat mk = texture2D(uMask, (vW - uRect.xy) * uRect.zw).r; if (mk < 0.06) discard; float rb = texture2D(uRub, (vW - uRect.xy) * uRect.zw).r, fine = 1.0 - smoothstep(0.02, 0.12, fwidth(vW.x) + fwidth(vW.y)); float worn = 0.86 + 0.2 * n2(vW * 0.11) + 0.1 * n2(vW * 0.7) + 0.45 * fine * (h2(floor(vW * 90.0)) - 0.5) * n2(vW * 38.0); vec3 c = diffuseColor.rgb; float g = dot(c, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = max(vec3(0.0), ${LOOK[kind]});`)
         .replace('#include <fog_fragment>', `gl_FragColor.rgb = mix(vec3(${bg}), gl_FragColor.rgb, smoothstep(0.06, 0.5, mk));\n#include <fog_fragment>`);
+      if (scn) scnGround(q, kind, m, tex, scn.night);
     };
-    k.customProgramCacheKey = () => `r3g${ws.toFixed(4)}${kind}`; return (mats[id] = k);
+    k.customProgramCacheKey = () => `r3g${ws.toFixed(4)}${kind}${scn ? `s${scn.night}${scnKey(m)}` : ''}`; return (mats[id] = k);
   };
   const geo = (p) => { if (p._g) return p._g; const g = p._g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(L.f(p.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(L.f(p.nor), 3)); g.setAttribute('uv', new THREE.BufferAttribute(L.f(p.uv), 2)); g.setIndex(new THREE.BufferAttribute(L.i(p.idx), 1)); g.computeBoundingSphere(); bin.push(g); return g; };
   for (const t of r.ground) { const k = ground(t.mat); if (!k) continue; const x = new THREE.Mesh(geo(t), k); x.receiveShadow = true; S.add(x); }
@@ -189,7 +192,7 @@ function r3World(r) {
     k.customProgramCacheKey = () => 'r3w' + (see && map ? 's' : ''); return (mats[key] = k);
   };
   const groups = []; // the barriers by squares of 150 m, so only what's near and in view is drawn
-  for (const I of r.inst) {
+  for (const I of scn ? [] : r.inst) { // (the scenery has them too, as the game paints them)
     const T = L.f(I.T), cell = {}; for (let i = 0; i < I.n; i++) (cell[Math.round(T[i * 16 + 12] / 150) + ',' + Math.round(T[i * 16 + 14] / 150)] ||= []).push(i);
     const G = I.parts.map(p => [geo(p), wall(p.mat)]); if (!G.length) continue;
     for (const ix of Object.values(cell)) {
@@ -199,7 +202,8 @@ function r3World(r) {
     }
   }
   const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h) });
-  const W = { S, sun, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
+  if (scn) scnBuild(scn, S, r, L, tex, ground, geo, bin);
+  const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
   for (const p of W.pits) { p.at = new Float32Array(p.n); let prev = null; for (let i = 0; i < p.n; i++) { let s = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2).s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; } }
   W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
@@ -364,7 +368,7 @@ const r3Ang = (a) => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.P
 function r3Ground(W, p, ahead, right) { const y = r3At(W, p.line, p.s + ahead, p.o + right).y; return p.w ? y * (1 - p.w) + r3At(W, p.line2, p.s2 + ahead, p.o2 + right).y * p.w : y; }
 /** One picture: every car put where it is, and the camera on the one in view. Says whether it should go on moving. */
 function r3Draw(dt) {
-  const W = R3.world, S = R3.src, cam = R3.camera, C = R3.cam; const t = S.time(); const P = S.poses(W, t), soon = S.poses(W, t + 0.15), shown = S.shown?.(); const up = new THREE.Vector3(), fw = new THREE.Vector3(), rt = new THREE.Vector3(), m = new THREE.Matrix4(); let flap = false;
+  const W = R3.world, S = R3.src, cam = R3.camera, C = R3.cam; scnLight(W); const t = S.time(); const P = S.poses(W, t), soon = S.poses(W, t + 0.15), shown = S.shown?.(); const up = new THREE.Vector3(), fw = new THREE.Vector3(), rt = new THREE.Vector3(), m = new THREE.Matrix4(); let flap = false;
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
     fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2, p.z);
@@ -373,7 +377,7 @@ function r3Draw(dt) {
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
   const T = f ? f.g.position.clone() : W.box.getCenter(new THREE.Vector3()); let moving = false;
   if (f) { const h = Math.atan2(f.p.dx, f.p.dz); if (!R3.headSet) { R3.head = h; R3.headSet = true; } else { const e = r3Ang(h - R3.head); R3.head += e * (Math.abs(e) > 2 ? 1 : 1 - Math.exp(-dt * 5)); moving = Math.abs(e) > 0.002; } }
-  const cast = C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : C.view === 'onboard' ? f : null, onb = !!seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
+  const cast = C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : C.view === 'onboard' ? f : null, onb = !!seat; R3.seat = seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
   if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch);
   else {
     const dist = C.dist || r3Fit(); const a = (!f || C.view === 'above' ? 0 : R3.head) + Math.PI + C.yaw; if (f) T.y += 0.5; cam.up.set(0, 1, 0);
@@ -383,8 +387,8 @@ function r3Draw(dt) {
   }
   const zoom = onb ? 5 : cast ? cast.far : C.dist || 1500; cam.near = cast && !onb ? Math.max(0.3, Math.min(8, zoom * 0.15)) : Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
   const sh = onb ? 60 : cast ? 80 : Math.max(45, Math.min(140, zoom * 2.5)); r3Light(W, onb ? seat.g.position.clone().add(new THREE.Vector3(seat.p.dx * 45, 0, seat.p.dz * 45)) : T, sh); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
-  const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach;
-  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb, t); R3.R.render(W.S, cam); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
+  const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach; if (W.scn) scnDraw(W, cam, fr, zoom, sh);
+  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb, t); R3.R.render(W.S, cam); sndDraw(dt); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
   return moving || flap;
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
@@ -536,10 +540,10 @@ function r3Mount() {
   if (!src.cars.some(q => q.i === R3.focus)) R3.focus = src.cars[0]?.i; r3Ui(); R3.dirty = true; r3Load(trackOf(r)); if (!R3.raf) { R3.at = performance.now(); R3.raf = requestAnimationFrame(r3Tick); }
 }
 async function r3Load(tid) {
-  if (R3.world?.tid !== tid) {
-    if (R3.loading === tid) return; R3.loading = tid; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' ')); } catch (e) { r = { ok: false, error: e.message }; }
-    if (R3.loading !== tid) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
-    R3.game = true; try { R3.world = r3World(r); R3.world.tid = tid; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
+  const full = scnOn(); if (R3.world?.tid !== tid || R3.world.full !== full) {
+    const key = tid + (full ? '+' : ''); if (R3.loading === key) return; R3.loading = key; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' '), full); } catch (e) { r = { ok: false, error: e.message }; }
+    if (R3.loading !== key) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
+    R3.game = true; try { R3.world = r3World(r, tid); R3.world.tid = tid; R3.world.full = full; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
   }
   const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; r3Msg('Reading the cars…'); await r3Cars(S, W); } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
 }
@@ -547,8 +551,8 @@ async function r3Load(tid) {
 function r3Drop() { r3ClearCars(); R3.carsFor = null; const W = R3.world; R3.world = null; if (!W) return; for (const x of W.bin) x.dispose?.(); W.sun.shadow.map?.dispose(); }
 const el3Low = (S) => !S.laps && (r3TvOn().speed || r3TvOn().champ);
 function r3Tick(now) {
-  if (!R3.el?.isConnected || !r3On()) { R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
-  R3.raf = requestAnimationFrame(r3Tick); if (R3.src?.playing() && R3.drawn.length && !document.hidden) r3Keep(now - R3.at); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.drawn.length) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
+  if (!R3.el?.isConnected || !r3On()) { sndHush(); R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
+  R3.raf = requestAnimationFrame(r3Tick); if (R3.src?.playing() && R3.drawn.length && !document.hidden) r3Keep(now - R3.at); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.drawn.length) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { sndHush(); if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
   const C1 = S.at?.() ?? T; clipCaption(q('.clip-cap')); if (S.clip) R3.el.classList.toggle('held', !S.playing()); // (a video has a clock of its own)

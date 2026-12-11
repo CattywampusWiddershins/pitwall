@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.3.1
+
+- **Race Replay in a single weekend.** The menu of a single weekend now has Race Replay, so you can watch its race back, in 3D too.
+- Parts of the track in the 3D replay, like the road in Austin and the edges of the grass in Miami and at Silverstone, no longer have the wrong picture on them from a distance.
+- Scenery around the track and engine sound for the 3D replay are being tested. They aren't switched on yet.
+
 ## 8.3.0
 
 - **Watch your races back in 3D.** Race Replay now has a 3D view: press 3D at the top of a race, or of the fastest laps, and it plays on the real track with the real cars. The tracks and cars are read from your own copy of F1 25, so the game has to be installed on the same PC. Races recorded from now on show every car exactly where it was. In the ones you already have, the cars follow the racing line.

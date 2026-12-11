@@ -56,7 +56,7 @@ function layer(d) {
   return val(u(8));
 }
 
-function build(game, id, name) {
+function build(game, id, name, wide) {
   const G = opener(game, id, name); if (!G) throw new Error('F1 25 has no such track here'); const { get, all, fr } = G;
   const bins = []; let off = 0; const pack = (B) => { if (!Buffer.isBuffer(B)) B = Buffer.from(B.buffer, B.byteOffset, B.byteLength); const a = off; bins.push(B); off += B.length; const p = (4 - off % 4) % 4; if (p) { bins.push(Buffer.alloc(p)); off += p; } return [a, B.length]; };
   const J = { mats: {}, tex: {}, inst: [], ground: [], road: [], pit: [] };
@@ -147,7 +147,7 @@ function build(game, id, name) {
     const w0 = d.readUInt32LE(12), h0 = d.readUInt32LE(16), size = (w, q) => Math.max(1, Math.ceil(w / 4)) * Math.max(1, Math.ceil(q / 4)) * (fmt === 'bc1' || fmt === 'bc4' ? 8 : 16); const lv = []; let top = [w0, h0];
     // the bigger sizes are in a file of their own next to the archive; the smaller ones follow them from here
     if (h.r.frags[2] && Math.max(w0, h0) < most) try { const meta = fr(h, 2), m0 = 1 + meta[0], n = meta[m0 + 1], mm = fs.readFileSync(path.join(game, meta.toString('latin1', 1, m0))); for (let k = 0; k < n; k++) { const w = w0 << (n - k), q = h0 << (n - k); if (Math.max(w, q) > most) continue; const e = m0 + 6 + 26 * k, of = Number(meta.readBigUInt64LE(e + 1)), pk = Number(meta.readBigUInt64LE(e + 9)), sz = Number(meta.readBigUInt64LE(e + 17)); if (sz !== size(w, q)) { lv.length = 0; break; } const raw = mm.subarray(of, of + pk); if (!lv.length) top = [w, q]; lv.push(pk === sz ? raw : lz4Block(raw, 0, sz)[0]); } } catch { lv.length = 0; }
-    if (!lv.length) top = [w0, h0]; const small = fr(h, 1); let so = 0; for (let w = w0, q = h0; ; w = Math.max(1, w >> 1), q = Math.max(1, q >> 1)) { const s = size(w, q); if (so + s > small.length) break; if (Math.max(w, q) <= most || !lv.length) { if (!lv.length) top = [w, q]; lv.push(small.subarray(so, so + s)); } so += s; if (w === 1 && q === 1) break; }
+    if (!lv.length) top = [w0, h0]; const small = fr(h, 1); let so = 0; for (let w = w0, q = h0; ; w = Math.max(1, w >> 1), q = Math.max(1, q >> 1)) { const s = size(w, q); if (so + s > small.length) break; if (Math.max(w, q) <= most || !lv.length) { if (lv.length && Math.max(...top) > most * 2) lv.length = 0; if (!lv.length) top = [w, q]; lv.push(small.subarray(so, so + s)); } so += s; if (w === 1 && q === 1) break; }
     J.tex[tid] = { fmt, w: top[0], h: top[1], lv: lv.map(b => pack(Buffer.from(b))) };
   }
   function vals(d) {
@@ -161,6 +161,7 @@ function build(game, id, name) {
     if (/rumble|kerb|kurb|curb|sausage/.test(mid.split('/').pop())) map = tx.find(x => /rumble|kerb|kurb|curb|sausage/.test(x) && !/_(n|s|m|e|inf)\.tif$/.test(x)) || map;
     if (/4way/.test(fx)) { const g = tx.filter(x => !/_(n|s|m|inf|e|bm|ns|h)\.tif$/.test(x)), gr = /gravel|sand/.test(mid) ? /gr?avel/ : /grass/; map = g.find(x => gr.test(x) && /_dh?\.tif$/.test(x)) || g.find(x => /_dh\.tif$/.test(x)) || g[0]; }
     const v = vals(d), keep = {}; for (const k in v) if (/tint|colour|color|wsm|scale|tile|tiling/i.test(k)) keep[k] = v[k]; J.mats[mid] = { fx, map: map || null, v: keep }; if (map) tex(map, most);
+    if (wide && /4way/.test(fx)) { const bm = tx.find(x => /_bm\.tif$/.test(x)), four = (t.match(/eaid:\/\/[^\0]+\.tif/g) || []).filter(x => /_dh?\.tif$/.test(x)).slice(0, 4); if (bm && four.length === 4) { tex(bm, 2048); four.forEach(x => tex(x, 1024)); J.mats[mid].four = { bm, maps: four, sc: [1, 2, 3, 4].map(i => v['me_layer' + i + '_wsm'] ? (v['me_layer' + i + '_wsm_scale'] || 0.03) * (v['me_layer' + i + '_uscale'] || 1) : 0.1), tint: [1, 2, 3, 4].map(i => v['me_layer' + i + '_tint'] || [1, 1, 1]), v: [v.me_blend_wsm, v.me_blend_wsm_scale] }; } }
   }
 
   const binds = {}; const bind = (b) => binds[b] ||= (() => { const h = get(b, 'GfxMatBindRes'); if (!h) return {}; const d = fr(h, 0), t = d.toString('latin1'), i0 = t.indexOf('eaid://'); return { mats: t.slice(i0).split('\0').filter(Boolean), names: t.slice(0, i0).split('\0').filter(x => /^[\w .-]+$/.test(x)).slice(-d.readUInt32LE(0)) }; })();
@@ -244,13 +245,60 @@ function build(game, id, name) {
     for (let k = 0; k < seen.length; k++) { if (seen[k]) continue; const p = lap[(k + 16) * EVERY % n]; for (const [sg, hgt] of [[outer, 5], [-outer, 5], [outer, 11], [-outer, 11]]) { const d = edge(p, sg) + 3; put([p[0] + p[3] * sg * d, p[1] + hgt, p[2] + p[5] * sg * d], true); if (seen[k]) break; } }
     return out;
   }
+  /** Everything past the barriers, for the scenery (dev mode, when asked for): the rest of the ground, every object, and the cloud in the sky. */
+  function scenery() {
+    const E0 = J.env = { land: [], inst: [] };
+    // the ground past the barriers: every triangle the replay leaves out
+    for (const h of all('TerrainRes')) {
+      const d = fr(h, 0), u = (o) => d.readUInt32LE(o), [nN, nM, nB] = [0, 4, 8].map(u), bo = 16 + nN * 64, mo = bo + nB * 16, so = mo + nB * 4, txt = d.toString('latin1'), i0 = txt.indexOf('eaid://'), ids = txt.slice(i0).split('\0').filter(Boolean), mats = Array.from({ length: nM }, (_, k) => { const o = i0 + u(i0 - (nM - k) * 4); return txt.slice(o, txt.indexOf('\0', o)); }); if (!mats.length) continue;
+      const ih = get(ids[0], 'GfxBufferRes'); if (!ih) continue; const ib = fr(ih, 1), i4 = fr(ih, 0).readUInt32LE(4) === 4, V = ids.filter(x => /&vb=/.test(x)).map(x => { const q = get(x, 'GfxBufferRes'); return q && { st: fr(q, 0).readUInt32LE(4), d: fr(q, 1) }; }); const by = {}; for (let i = 0; i < nB; i++) (by[u(mo + i * 4)] ||= []).push([0, 4, 8].map(k => u(bo + i * 16 + k)));
+      for (const [mi, bs] of Object.entries(by)) {
+        const sl = Array.from({ length: 8 }, (_, k) => d.readInt32LE(so + mi * 32 + k * 4)), P = V[sl[0]], N = V[sl[1]], U = V[sl[4]]; if (!P || P.st !== 12) continue; const id1 = mats[mi]; if (!id1 || /physics_|sock_|so_skid|splineoffset|skids|detritus/.test(id1)) continue; const wet = /water|vista|distant|mountain|_sat_|satellite/.test(id1);
+        const map = new Map(), idx = [], pos = [], nor = [], uv = []; const vert = (v) => { let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); for (const k of [0, 2, 4]) nor.push(N ? half2float(N.d.readUInt16LE(v * N.st + k)) : k === 2 ? 1 : 0); if (U && U.st >= 8) uv.push(U.d.readFloatLE(v * U.st), U.d.readFloatLE(v * U.st + 4)); else uv.push(0, 0); } return j; };
+        for (const b of bs) for (let i = 0; i + 2 < b[1]; i += 3) { const t = [0, 1, 2].map(k => (i4 ? ib.readUInt32LE((b[0] + i + k) * 4) : ib.readUInt16LE((b[0] + i + k) * 2)) + b[2]), X = t.map(v => P.d.readFloatLE(v * 12)), Z = t.map(v => P.d.readFloatLE(v * 12 + 8)); if (wet || !any(Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z))) idx.push(vert(t[0]), vert(t[1]), vert(t[2])); }
+        if (idx.length) { mat(id1, 1024); E0.land.push({ mat: id1, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(new Uint32Array(idx)) }); }
+      }
+    }
+    // the game's high cloud, over a sky that's worked out
+    try { const b = fs.readFileSync(path.join(game, 'environment_package/core_assets/sky/textures/highcloud_a_da.tif.2025.mipmaps')); const [a] = lz4Block(b, 0, 8388608), px = new Uint8Array(4096 * 2048 * 2); for (let B = 0; B < 524288; B++) for (let c = 0; c < 2; c++) { const o = B * 16 + c * 8, p0 = a[o], p1 = a[o + 1], P = [p0, p1]; for (let i = 1; i < (p0 > p1 ? 7 : 5); i++) P.push(p0 > p1 ? ((7 - i) * p0 + i * p1) / 7 : ((5 - i) * p0 + i * p1) / 5); if (p0 <= p1) P.push(0, 255); let lo = a[o + 2] | a[o + 3] << 8 | a[o + 4] << 16, hi = a[o + 5] | a[o + 6] << 8 | a[o + 7] << 16; const x = (B % 1024) * 4, y = (B >> 10) * 4; for (let i = 0; i < 16; i++) { const k = i < 8 ? (lo >> (i * 3)) & 7 : (hi >> ((i - 8) * 3)) & 7; px[((y + (i >> 2)) * 4096 + x + (i & 3)) * 2 + c] = P[k]; } } J.cloud = { w: 4096, h: 2048, px: pack(px) }; } catch { J.cloud = null; }
+    // everything standing on it, at each of the game's levels of detail
+    const G1 = {}; const from = (x, z) => { let d = 1e9; for (let i = 0; i < lap.length; i += 8) d = Math.min(d, (lap[i][0] - x) ** 2 + (lap[i][2] - z) ** 2); return Math.sqrt(d); };
+    for (const L of all('WOInstances')) {
+      const ln = L.r.id.split('/').pop(); if (/cutscene|podium|firework|vfx|-sky|-sm\.layer|lightprobe|animations|drs\.layer|xmode|chequered|intro|career/.test(ln)) continue; let R; try { R = layer(fr(L, 0)); } catch { continue; }
+      for (const I of R?.instances || []) { if (!/RenderModel/.test(I.template)) continue; const md = I.overrides?.Model?.model; if (typeof md !== 'string') continue; const f = md.split('?')[0].split('/').slice(-2).join('/'); if (LAID.test(f) || /shadow_?only|_proxy|occlu/.test(f)) continue; const T = I.overrides.WorldObject?.transform || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; const g = G1[md + '|' + (I.overrides.Model['mat binding'] || '')] ||= { T: [], d: 1e9 }; g.T.push(T); g.d = Math.min(g.d, from(T[12], T[14])); }
+    }
+    for (const [k, G2] of Object.entries(G1)) {
+      const [md, mb] = k.split('|'), tree = /speedtree|\/spt?_/.test(md), B = bind(mb || md.replace(/\.idf.*/, '.emb?context=default')); let s = null;
+      const lods = [0, 1, 2, 3].map(q => {
+        if (q === 0 && (tree && get(`${md.split('?')[0]}?lod=1&mesh`, 'GfxMeshRes') || !tree && G2.d > 45 && get(`${md.split('?')[0]}?lod=1&mesh`, 'GfxMeshRes'))) return null; // (the finest only for what stands right by the track)
+        const h = lod(md, [q]), g = h && (mesh(h, false)?.length ? mesh(h, false) : tree ? flat(h) : null); if (!g) return null;
+        const by = {}; for (const p of g) { const m = matOf(B, p.nm); if (m && p.idx.length && !/_shadow\.material|shadowonly|shadow_\d+\.material/.test(m)) (by[m] ||= []).push(p); }
+        const parts = Object.entries(by).map(([m, P]) => { mat(m, q > 1 && !tree ? 512 : 1024); const k2 = P.map(p => p.nm).join(); s ||= ball(g); return { mat: m, ...((g.out ||= {})[k2] ||= join(P)) }; }); return parts.length ? parts : null; // (what's painted alike is drawn in one go)
+      });
+      if (s) J.env.inst.push({ tree, T: pack(new Float32Array(G2.T.flat())), n: G2.T.length, s, lods });
+    }
+  }
+  /** Parts of a shape as one, packed. */
+  function join(P) { const c = P.reduce((a, p) => a + p.pos.length, 0), pos = new Float32Array(c), nor = new Float32Array(c), uv = new Float32Array(c / 3 * 2), idx = new Uint32Array(P.reduce((a, p) => a + p.idx.length, 0)); let o = 0, i = 0; for (const p of P) { pos.set(p.pos, o); nor.set(p.nor, o); uv.set(p.uv, o / 3 * 2); for (const x of p.idx) idx[i++] = x + o / 3; o += p.pos.length; } return { pos: pack(pos), nor: pack(nor), uv: pack(uv), idx: pack(idx) }; }
+  /** A model's middle and how far it reaches from there. */
+  function ball(g) { const a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; for (const p of g) for (let i = 0; i < p.pos.length; i++) { const v = p.pos[i], k = i % 3; if (v < a[k]) a[k] = v; if (v > b[k]) b[k] = v; } return [...a.map((v, k) => (v + b[k]) / 2), Math.hypot(...a.map((v, k) => b[k] - v)) / 2]; }
+  /** A far-off tree: the game has a picture of it from eight sides, on a shape cut to its outline (across, up, and its place in the picture, two bytes each). Two of them crossed here. */
+  function flat(q) {
+    const m = fr(q.h, 0), t = m.toString('latin1'), list = t.match(/eaid:\/\/[^\0]+/g) || [], ih = get(list.find(x => /&ib=0$/.test(x)), 'GfxBufferRes'), nb = t.indexOf('&ib=0\0') + 6; if (!ih) return null; const ib = fr(ih, 1), i4 = fr(ih, 0).readUInt32LE(4) === 4;
+    for (let k = 0; k < m.readUInt32LE(0); k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s = nb + u(12), nm = t.slice(s, t.indexOf('\0', s)); if (!/billboard/.test(nm)) continue; const vh = get(list[u(14)], 'GfxBufferRes'); if (!vh || fr(vh, 0).readUInt32LE(4) !== 8) return null; const d = fr(vh, 1), pos = [], nor = [], uv = [], n = u(4), idx = new Uint32Array(n * 2);
+      for (let c = 0; c < 2; c++) for (let i = 0; i < n; i++) { const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5), [x, y, a, b] = [0, 2, 4, 6].map(o => half2float(d.readUInt16LE(v * 8 + o))); pos.push(c ? 0 : x, y, c ? x : 0); nor.push(c ? 1 : 0, 0.3, c ? 0 : 1); uv.push((a + (c ? 2 : 0)) / 8, b); idx[c * n + i] = c * n + i; }
+      return [{ nm, pos, nor, uv, idx }];
+    }
+    return null;
+  }
   J.lap = line(lap); J.lap.len = lap.reduce((a, p, i) => a + Math.hypot(p[0] - lap[(i + 1) % lap.length][0], p[2] - lap[(i + 1) % lap.length][2]), 0); J.pits = pits.map(line); J.across = ACROSS; J.gap = GAP;
   // the game's distance round the lap is measured along a line of its own, from the start: where every 5 m of it is on the line above
   { const ts = all('TrackSpace').map(h => fr(h, 0).toString('latin1').replace(/[^\x20-\x7e]+/g, '·')).find(t => /maintrack/.test(t)); const K = ts ? [...ts.slice(ts.indexOf('maintrack')).split('TrackSpaceSpline')[0].matchAll(/position·([-\d.e]+), ([-\d.e]+), ([-\d.e]+)/g)].map(m => [+m[1], +m[2], +m[3]]) : []; const out = []; let at = 0, len = 0;
     if (K.length > 20) { const n = lap.length; let cur = -1; const st = []; let s = 0; lap.forEach((p, i) => { if (i) s += Math.hypot(p[0] - lap[i - 1][0], p[2] - lap[i - 1][2]); st.push(s); });
       for (let k = 0; k < K.length; k++) { const a = K[k], b = K[(k + 1) % K.length], l = Math.hypot(a[0] - b[0], a[2] - b[2]); while (at < len + l) { const u = (at - len) / l, x = a[0] + (b[0] - a[0]) * u, z = a[2] + (b[2] - a[2]) * u; let bd = 1e9, bi = 0; for (let j = cur < 0 ? 0 : -12; j < (cur < 0 ? n : 40); j++) { const i = cur < 0 ? j : (cur + j + n) % n, d = Math.hypot(lap[i][0] - x, lap[i][2] - z); if (d < bd) { bd = d; bi = i; } } cur = bi; const p = lap[bi]; out.push(st[bi] + (x - p[0]) * p[5] - (z - p[2]) * p[3]); at += 5; } len += l; }
       J.dist = pack(new Float32Array(out)); J.length = len; } else J.length = J.lap.len; }
-  J.cams = cameras();
+  J.cams = cameras(); if (wide) scenery();
   const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; }
   J.stats = { ...stats, drawn, cell, size: [W, H], mb: Math.round(off / 1e6) }; J.bin = bin; return J;
 }
@@ -338,6 +386,17 @@ function helmet(game, dir, who, team, year) {
   J.bin = done(); return J;
 }
 
+/*
+  An engine's sound (dev mode, for the 3D replay): audio/2025/bundles/<maker>_<year>.bdl has four recordings of it going
+  through its revs at 48,000 samples a second, each followed by the revs at 1,024 moments along it: one with more depth and
+  one with more bite, each on the throttle (revs rising) and off it (falling).
+*/
+function engine(game, name) {
+  if (!/^\w+$/.test(name)) throw new Error('No such engine'); const b = fs.readFileSync(path.join(game, 'audio', '2025', 'bundles', name + '.bdl')), { pack, done } = packer(), J = { set: [] }; let i = -1;
+  while ((i = b.indexOf('egoe', i + 1)) >= 0 && J.set.length < 4) { if (i + 21840 > b.length) break; const n = b.readUInt32LE(i + 21832), s = i + 21836, t = s + n * 2; if (!n || t + 4100 > b.length || b.readUInt32LE(t) !== 1024) continue; J.set.push({ pcm: pack(Buffer.from(b.subarray(s, t))), rpm: pack(Buffer.from(b.subarray(t + 4, t + 4100))) }); }
+  if (J.set.length !== 4) throw new Error('This engine’s sound couldn’t be read'); J.bin = done(); return J;
+}
+
 module.exports = function createTrackModels({ dataDir, findGame }) {
   let worker = null, n = 0; const wait = new Map(); let kept = null; // the last track read, for going back to it
   function ask(m) {
@@ -352,10 +411,11 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
   const safe = (fn) => async (...a) => { const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found on this PC.' }; try { return await fn(game, ...a); } catch (e) { return { ok: false, error: String(e.message || e) }; } };
   const okTeam = (t) => t && /^\w+$/.test(t) ? t : null;
   return {
-    track: safe(async (game, id, name) => {
-      const f = trackFile(game, String(id), name); if (!f) return { ok: false, none: true, error: 'F1 25 has no 3D track for this circuit.' }; const key = `${f.want}:${f.stamp}`; if (kept?.key === key) return kept.r;
-      const r = { ok: true, ...await ask({ kind: 'track', game, id: String(id), name: String(name || '') }) }; kept = { key, r }; return r;
+    track: safe(async (game, id, name, full) => {
+      const f = trackFile(game, String(id), name); if (!f) return { ok: false, none: true, error: 'F1 25 has no 3D track for this circuit.' }; const key = `${f.want}:${f.stamp}${full ? ':full' : ''}`; if (kept?.key === key) return kept.r;
+      const r = { ok: true, ...await ask({ kind: 'track', game, id: String(id), name: String(name || ''), full: !!full }) }; kept = { key, r }; return r;
     }),
+    engine: safe(async (game, name) => ({ ok: true, ...await ask({ kind: 'engine', game, name }) })),
     car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
     number: safe(async (_game, team, n, year) => ({ ok: true, ...await ask({ kind: 'number', dir: dataDir(), team: okTeam(team), num: +n, year: +year >= 2026 ? 2026 : 2025 }) })),
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
@@ -363,4 +423,4 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
 };
 module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : build(m.game, m.id, m.name); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

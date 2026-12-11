@@ -395,7 +395,8 @@ ipcMain.handle('editor:list', edOpen(() => helmetEd.list()));
 ipcMain.handle('game:car-number', (_e, team, n, year) => helmetEd.carNumber(String(team || ''), n, year));
 // the 3D replay (for everyone since 8.3): a track and the cars, read from F1 25 on this PC
 ipcMain.handle('r3d:ready', () => { try { return !!helmetEd.findGame(); } catch { return false; } });
-ipcMain.handle('r3d:track', (_e, id, name) => trackModels.track(id, name));
+ipcMain.handle('r3d:track', (_e, id, name, full) => trackModels.track(id, name, full && devMode())); // (full: with the scenery, dev mode only)
+ipcMain.handle('r3d:engine', (_e, name) => devMode() ? trackModels.engine(String(name)) : { ok: false, error: 'Dev mode only' });
 ipcMain.handle('r3d:car', (_e, team, year) => trackModels.car(team, year));
 ipcMain.handle('r3d:number', (_e, team, n, year) => trackModels.number(team, n, year));
 ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, team, year));
