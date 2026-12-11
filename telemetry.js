@@ -116,14 +116,19 @@ function allTelemetry2(b, L) { const w = stride(b, L, 10); const out = []; for (
 */
 const QUICK_MS = 200;
 const QUICK = [(q) => q.spd, (q) => q.gear + 1, (q) => q.rpm / 100, (q) => q.thr * 100, (q) => q.brk * 100, (q) => q.str * 100 + 100, (q) => q.aero, (q) => q.ot, (q) => q.mode + 1];
+const LAP_MORE = ['gear + 1', 'revs in hundreds', 'battery % + 1', 'wings', 'Overtake', 'ERS mode + 1']; // a fastest lap's, a character for each slice at its end (a space: nothing recorded there)
 const quickChar = (v) => { const c = Math.max(0, Math.min(999, Math.round(v) || 0)) + 35; return String.fromCharCode(c < 92 ? c : c + 1); }; // (from "#" on, leaving out the backslash)
 function packQuick(L, n) { return { k: L.map(x => x.k), v: QUICK.map(f => { let s = ''; for (let i = 0; i < n; i++) for (const x of L) s += x.c[i] ? quickChar(f(x.c[i])) : '#'; return s; }) }; }
 /** Notes that moment (only in a race: nothing else is recorded). A clock that went back is a flashback: what came after it never happened. */
 function logQuick(s) {
   if (!(s.info?.sessionType >= 15 && s.info.sessionType <= 17)) return; const k = Math.round((s.clock || 0) * 1000), Q = s.quick ||= []; const last = s.quickAt ?? -1e9; if (k < last) Q.length = 0; else if (k - last < QUICK_MS - 10) return; s.quickAt = k;
-  Q.push({ k, c: s.telAll.map((q, i) => { const w = s.tel2?.[i]; return { ...q, aero: w ? aeroOf(s.info, w, s.field?.[i]?.dist || 0) : s.format >= 2026 && !s.tel2 ? 3 : q.drs ? 1 : 0, ot: w ? w.ot : 3, mode: s.tyres?.[i]?.mode ?? -1 }; }) }); if (Q.length > 25) Q.shift();
+  Q.push({ k, c: s.telAll.map((q, i) => ({ ...q, ...wingsOf(s, i, s.field?.[i]?.dist || 0), mode: s.tyres?.[i]?.mode ?? -1 })) }); if (Q.length > 25) Q.shift();
 }
 /** How far a car's wings are open: 0 not, 1 full straight mode (front and rear), 2 partial (the front only): on a track set to partial, or on a stretch that's partial only. */
+/** The 2026 Season Pack's cars (their teams are 220 and up) in the 2025 format, which says nothing about their wings or Overtake. */
+const oldFormat = (s) => s.format < 2026 && !!s.parts?.some(p => p.team >= 220 && p.team <= 240);
+/** A car's wings and Overtake now, as QUICK has them (3: not known). */
+function wingsOf(s, i, dist) { const w = s.tel2?.[i]; return { aero: w ? aeroOf(s.info, w, dist) : s.format >= 2026 && !s.tel2 || oldFormat(s) ? 3 : s.telAll[i]?.drs ? 1 : 0, ot: w ? w.ot : 3 }; }
 function aeroOf(info, q, dist) {
   if (!q?.straight) return 0; const A = info?.aero; if (!A) return 1; if (A.partial) return 2; const u = info.trackLength ? dist / info.trackLength : null, M = 0.01, on = (L) => u != null && L.some(([a, b]) => a <= b ? u >= a - M && u <= b + M : u >= a - M || u <= b + M); return on(A.part) && !on(A.full) ? 2 : 1;
 }
@@ -427,6 +432,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       L1.k = k;
       const o = L1.bins[k] ||= [0, 0, 0, 0, 0, 0]; const m = s.motAll?.[i];
       o[0]++; o[1] += t.spd; o[2] += t.thr; o[3] += t.brk; if (m) { o[4] += m.x; o[5] += m.z; }
+      const e = s.tyres?.[i], w = wingsOf(s, i, c.dist); o[6] = [t.gear + 1, t.rpm / 100, isFinite(e?.ers) ? e.ers / 4e4 + 1 : 0, w.aero, w.ot, (e?.mode ?? -1) + 1]; // (as they are where the slice ends)
     });
   }
   /** The quickest lap traces so far of the session being driven (the one heard from last), for the cars asked for: the
@@ -447,7 +453,8 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     const r = (v) => Math.round(v); const bins = Array.from(B.bins, x => x || null);
     const H = s.laps?.[i]?.[B.lap - 1], sec = H?.[0] === B.ms && H[2] > 0 && H[3] > 0 && H[4] > 0 ? H.slice(2, 5) : null; // (its sector times, for the lap comparison)
     return { lap: B.lap, ms: B.ms, ...(sec ? { sec } : {}), bin: TRACE_BIN, spd: bins.map(x => x ? r(x[1] / x[0]) : null), thr: bins.map(x => x ? r(x[2] / x[0] * 100) : null), brk: bins.map(x => x ? r(x[3] / x[0] * 100) : null),
-      x: bins.map(x => x ? r(x[4] / x[0]) : null), z: bins.map(x => x ? r(x[5] / x[0]) : null) };
+      x: bins.map(x => x ? r(x[4] / x[0]) : null), z: bins.map(x => x ? r(x[5] / x[0]) : null),
+      ...(bins.some(x => x?.[6]) ? { q: LAP_MORE.map((_, f) => bins.map(x => x?.[6] ? quickChar(x[6][f]) : ' ').join('')) } : {}) };
   }
   function resume(s, info) {
     let p = [...sessions.values()].find(x => x !== s && !x.sent && sameSession(x.info, info));
@@ -522,7 +529,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       // keep every car seen this session: a later packet may leave some out
       const byIdx = new Map((s.parts || []).map(p => [p.idx, p]));
       for (const p of parseParticipants(b, L)) byIdx.set(p.idx, p);
-      s.parts = [...byIdx.values()].sort((a, b) => a.idx - b.idx);
+      s.parts = [...byIdx.values()].sort((a, b) => a.idx - b.idx); st.old = oldFormat(s); // (old: 2026 cars sent in the 2025 format)
     }
     if (ersSession(s.info) && (h.type === PACKET.MOTION || h.type === PACKET.TELEMETRY || h.type === PACKET.STATUS || h.type === PACKET.LAP)) {
       // a few whole packets, 20 s apart, while you're on track and flat out (not in the garage), for the diagnostics

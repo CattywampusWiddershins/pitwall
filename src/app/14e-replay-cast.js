@@ -5,15 +5,15 @@
   The race as it's shown on television. Cameras stand beside the track where the game's own replay cameras do (replay-3d.js
   finds them, and which stretches of the lap each can see). They never move, only turn and zoom to keep the car in view;
   when it's out of sight, another that can see it takes over, any of several. Now and then it's the helicopter, and about
-  one overtake in five is seen from the car making it. The mouse does nothing here: the pictures are the director's.
+  one overtake in five is seen from the car in view: looking ahead when it makes the pass, behind when it's being passed. The mouse does nothing here: the pictures are the director's.
 */
-const CAST = { heli: 0.13, onboard: 0.2, before: 6, after: 3.5, long: 11, fast: 5 }; // how often the helicopter and an onboard overtake; s before and after that pass; the longest shot (s); above this speed only the helicopter (the cameras would flash by)
+const CAST = { heli: 0.13, onboard: 0.2, before: 6, after: 3.5, gone: 0.8, long: 11, fast: 5 }; // how often the helicopter and an onboard overtake; s before and after that pass (gone: after being passed); the longest shot (s); above this speed only the helicopter (the cameras would flash by)
 /** Is this stretch of the lap in a camera's sight? { left (how much further the car can go and still be seen, m), net (how much of it through a fence) }, or null. */
 function castSees(W, c, s) { for (const [a, b, net] of c.see) for (const q of [s, s + W.len]) if (q >= a && q < b) return { left: b - q, net }; return null; }
-/** The overtake being shown from the car making it, or null: a few seconds round it, for one in five of those the driver in view is part of (always the same ones). */
+/** Whether an overtake is being shown from the car in view: 'front' (it's making the pass), 'back' (it's being passed) or null. A few seconds round it, for one in five of those it's part of (always the same ones). */
 function castPass(S, f, t) {
   if (S.laps || !RP?.data || RP.data.meta.lapByLap) return null; const L = RP.castPasses ||= replayMoments().filter(e => e.kind === 'pass' && seeded(`cast${RP.data.meta.key}${Math.round(e.t)}${e.pair}`)() < CAST.onboard);
-  const e = L.find(x => x.ids.includes(f.i) && t >= x.t - CAST.before && t < x.t + CAST.after); return e ? R3.drawn.find(c => c.i === e.ids[0] && c.on) || null : null;
+  const e = L.find(x => x.ids.includes(f.i) && t >= x.t - CAST.before && t < x.t + (x.ids[0] === f.i ? CAST.after : CAST.gone)); return e ? e.ids[0] === f.i ? 'front' : 'back' : null;
 }
 /**
  * The helicopter's way round: the lap with its corners rounded off, so it flies straight over a chicane, and a little to
@@ -36,11 +36,11 @@ function castPick(W, s, v, K, heli = false) {
 }
 /**
  * The broadcast camera for this picture of car f. Puts the view's camera where it should be and says what's in it:
- * { c (whose onboard it is, or null), far (how far away the car is) }.
+ * { c (whose onboard it is, or null), back (looking behind), far (how far away the car is) }.
  */
 function castDraw(W, S, f, t, dt) {
   const cam = R3.camera, K = R3.cast ||= {}, p = f.p, speed = S.speed(), gone = K.t == null ? 0 : t - K.t, jump = K.t == null || gone < -0.01 || gone > Math.max(1, speed * 0.4); K.t = t;
-  const ob = castPass(S, f, t); if (ob) { K.shot = { kind: 'onboard', i: ob.i }; K.f = f.i; cam.zoom = 1; cam.fov = 72; r3Onboard(cam, ob, 0, 0.06); return { c: ob, far: 5 }; }
+  const ob = castPass(S, f, t); if (ob) { const back = ob === 'back'; K.shot = { kind: 'onboard', back }; K.f = f.i; cam.zoom = 1; cam.fov = 72; r3Onboard(cam, f, 0, R3_VIEWS[back ? 'rear' : 'onboard'][1].pitch, back); return { c: f, back, far: 5 }; }
   const pit = !!p.w || p.line !== W.lap, s = pit ? r3Near(W, p.x, p.z).s : ((p.s % W.len) + W.len) % W.len; if (!jump && gone > 0 && K.s != null) { let d = s - K.s; d -= Math.round(d / W.len) * W.len; const v = Math.max(0, Math.min(110, d / gone)); K.v = K.v == null ? v : K.v + (v - K.v) * Math.min(1, gone * 4); } else if (jump) K.v = null; K.s = s; const v = K.v ?? 55;
   const only = pit || speed > CAST.fast; let X = K.shot; if (X) X.time += dt;
   if (!X || jump || K.f !== f.i || X.kind === 'onboard' || (only ? X.kind !== 'heli' : X.kind === 'heli' ? X.only || X.time > X.long || X.none && X.time > 3.5 && (W.cams || []).some(c => castSees(W, c, s)?.left > Math.max(90, v * 2.5)) : !castSees(W, X.cam, s) || X.time > X.long && v > 20)) { if (K.f !== f.i || jump) K.had = []; X = K.shot = castPick(W, s, v, K, only); X.only = only; } K.f = f.i;

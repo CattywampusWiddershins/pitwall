@@ -36,6 +36,7 @@ function gameNoticeHtml() {
   return `<div class="callout game-notice"><span>${ICON.flag} <b>${esc(g.label)}</b> logged from F1 25.${g.note ? ' ' + esc(g.note) : ''}${g.unmatched.length ? ` Not matched to a driver on your grid: ${esc(listJoin(g.unmatched))}.` : ''}</span>
     <span class="row" style="gap:6px"><button class="btn sm" data-act="game-open">Open</button><button class="btn sm ghost" data-act="game-undo">Undo</button><button class="icon-btn" title="Dismiss" data-act="game-dismiss">${ICON.x}</button></span></div>`;
 }
+const OLD_FORMAT = 'F1 25 is sending the 2026 cars in the old format, without active aero or Overtake. In the game, under Settings → Telemetry Settings, set UDP Format to 2026.';
 /** Settings: the connection to the game. */
 function renderTelemetryPanel() {
   if (!window.api?.telemetry) return window.api?.companion === true ? '' : `<div class="panel"><div class="panel-h"><h2>F1 25 telemetry</h2></div><div class="panel-b muted">Available in the desktop app.</div></div>`;
@@ -46,10 +47,11 @@ function renderTelemetryPanel() {
       <span class="row" style="gap:6px"><span class="status-dot ${live ? 'ok' : t.listening ? 'warn' : ''}"></span><span class="muted" style="font-size:12px">${t.error ? 'Problem' : live ? `Receiving F1 25 data (${t.format === 2026 ? '2026 Season Pack' : 'F1 25'})` : t.listening ? (t.lastAt ? `Last data ${ago < 120 ? ago + ' s' : Math.round(ago / 60) + ' min'} ago` : 'Listening, nothing received yet') : 'Off'}</span></span></div>
     <div class="panel-b stack">
       ${t.error ? `<div class="callout" style="border-left-color:var(--red)">${esc(t.error)}</div>` : ''}
+      ${t.old ? `<div class="callout">${OLD_FORMAT}</div>` : ''}
       <div class="row" style="gap:12px;flex-wrap:wrap"><label class="check"><input type="checkbox" id="tm-on" ${t.enabled ? 'checked' : ''}> Listen for F1 25</label>
         <label class="row" style="gap:6px">Port <input type="number" id="tm-port" min="1024" max="65535" value="${t.port || 20778}" style="width:100px"></label>
         <button class="btn sm primary" data-act="tm-save">Save</button></div>
-      <div class="muted" style="font-size:13px;line-height:1.5">In F1 25: <b>Settings → Telemetry Settings</b>: UDP Telemetry <b>On</b>, UDP Broadcast Mode <b>Off</b>, UDP Format <b>2025</b>, Send Rate 20 Hz or more.
+      <div class="muted" style="font-size:13px;line-height:1.5">In F1 25: <b>Settings → Telemetry Settings</b>: UDP Telemetry <b>On</b>, UDP Broadcast Mode <b>Off</b>, UDP Format <b>2026</b> (2025 if you don’t have the 2026 Season Pack), Send Rate 20 Hz or more.
         Then either send it straight here (UDP IP Address <b>127.0.0.1</b> if the game runs on this PC, otherwise this PC's network address; UDP Port the same as above),
         or, if another app (your wheel's software, say) already receives it, have that app forward it to this PC on the port above. Pitwall only has to be open when a session ends.</div>
       ${t.session ? `<div class="muted" style="font-size:12px">Current session: ${esc(D.TRACKS[gameTrack(t.session.track)]?.circuit || 'unknown circuit')} · ${esc(GAME_SESSION_NAMES[t.session.sessionType] || 'session')}${NOT_CAREER_MODES.includes(t.session.gameMode) ? ' · not a career session, so it won’t be logged' : ''}</div>` : ''}

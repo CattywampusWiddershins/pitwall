@@ -32,7 +32,7 @@
   // F1 25 telemetry: results that finished while the window was loading, then anything new
   if (window.api?.telemetry) {
     try { telemetryStatus = await window.api.telemetry.status(); } catch { }
-    window.api.telemetry.onStatus((st) => { telemetryStatus = st; const a = document.activeElement; if (ui.view === 'settings' && !$('#modal-root').innerHTML && !(a && a.matches('input, textarea, select'))) render(); });
+    window.api.telemetry.onStatus((st) => { if (st?.old && !telemetryStatus?.old) toast(OLD_FORMAT); telemetryStatus = st; const a = document.activeElement; if (ui.view === 'settings' && !$('#modal-root').innerHTML && !(a && a.matches('input, textarea, select'))) render(); });
     window.api.telemetry.onResult(handleGameResult);
     // the race you're driving: the ERS plan redraws each new lap; your battery updates every second in place
     try { liveErs = await window.api.telemetry.live?.() || null; } catch { }

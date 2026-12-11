@@ -2052,6 +2052,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .r3-tag.on { background: #fff; color: #0a0b0d; }
 .r3-bar { position: absolute; left: 10px; right: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; pointer-events: none; z-index: 2; }
 .r3-top { top: 10px; } .r3-foot { bottom: 10px; flex-wrap: nowrap; pointer-events: auto; background: rgba(10, 11, 13, .78); border-radius: 8px; padding: 5px 8px; }
+.r3-in:not(.is-clip) .r3-foot { opacity: 0; transition: opacity .2s; } .r3-in.at-foot .r3-foot, .r3-foot:active, .r3-foot:has(:focus-visible) { opacity: 1 !important; }
 .r3-foot input { flex: 1; min-width: 60px; } .r3-clock { font-size: 13px; white-space: nowrap; }
 .r3-grp { display: flex; gap: 2px; align-items: center; pointer-events: auto; background: rgba(10, 11, 13, .78); border-radius: 8px; padding: 3px; }
 .r3-b { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 6px; font-size: 12.5px; line-height: 16px; color: #c9cfdc; white-space: nowrap; } .r3-b:hover { color: #fff; background: rgba(255, 255, 255, .08); } .r3-b:focus-visible { outline: 2px solid #fff; } .r3-b.on { background: rgba(255, 255, 255, .16); color: #fff; }

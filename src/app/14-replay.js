@@ -130,7 +130,8 @@ function dropFlashbacks(samples) {
   }
   return out;
 }
-const replayIdx = (T) => { const S = RP.data.samples; let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m].t <= T) lo = m; else hi = m - 1; } return lo; };
+const smpIdx = (S, T) => { let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m].t <= T) lo = m; else hi = m - 1; } return lo; };
+const replayIdx = (T) => smpIdx(RP.data.samples, T);
 /** A recording ready to play, from its start: the state Race Replay (or a story's video) runs on. null: it couldn't be read. */
 async function replayState(item) {
   const D = item.x.rebuilt ? rebuildReplay(item.s, item.r, item.k) : await replayApi().load(item.x.key); if (!D?.samples?.length) return null;

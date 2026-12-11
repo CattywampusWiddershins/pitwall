@@ -68,7 +68,7 @@ function r3Tower(S, tw) {
 /* ---- what a driver is doing ---- */
 /** A car's controls at a moment as they were recorded: { spd (km/h), gear, rpm, thr, brk (%), steer (-1 left to 1 right), drs, allowed, ers (%), mode, flow (the battery: % a second, + filling) } or null. */
 function r3Drive(smp, i, T) {
-  const k = replayIdx(T), A = smp[k], B = smp[k + 1] || A, a = A.x?.[i], b = B.x?.[i] || a; if (!a) return null; const u = B === A ? 0 : Math.max(0, Math.min(1, (T - A.t) / (B.t - A.t))), m = (j) => a[j] + (b[j] - a[j]) * u;
+  const k = smpIdx(smp, T), A = smp[k], B = smp[k + 1] || A, a = A.x?.[i], b = B.x?.[i] || a; if (!a) return null; const u = B === A ? 0 : Math.max(0, Math.min(1, (T - A.t) / (B.t - A.t))), m = (j) => a[j] + (b[j] - a[j]) * u;
   return { ...(r3Fast(smp, k, i, u) || { spd: m(0), gear: a[1], rpm: m(2) * 100, thr: m(3), brk: m(4), steer: m(5) / 100, drs: !!a[6], aero: (u < 0.5 ? a : b)[10] ?? null, ot: a[11] ?? null, mode: a[9] }), allowed: !!a[7], ers: a[8] < 0 ? null : m(8), flow: a[8] < 0 ? null : b[8] - a[8] };
 }
 /** The controls at a moment from what's kept five times a second (telemetry.js, packQuick): r3Drive's fields over the second-by-second ones, or null. */
@@ -77,8 +77,10 @@ function r3Fast(smp, k, i, u) {
   const A = smp[k], B = smp[k + 1]; if (!B?.q && !A.q || A.mk == null) return null; const K = B && B.mk > A.mk ? A.mk + (B.mk - A.mk) * u : A.mk; let a = null, b = null;
   for (const S of [A, B, smp[k + 2]]) if (S?.q) for (let j = 0; j < S.q.k.length; j++) { const at = S.q.k[j]; if (at <= K && (!a || at > a.at)) a = { q: S.q, j, at }; if (at > K && (!b || at < b.at)) b = { q: S.q, j, at }; }
   if (!a || K - a.at > 1500) a = b && b.at - K < 1500 ? b : null; if (!a) return null; if (!b || b.at - a.at > 1500) b = a; const w = b.at > a.at ? (K - a.at) / (b.at - a.at) : 0, v = (f) => r3Quick(a.q, f, i, a.j), m = (f) => v(f) + (r3Quick(b.q, f, i, b.j) - v(f)) * w; const c = w < 0.5 ? a : b, near = (f) => r3Quick(c.q, f, i, c.j), aero = near(6), ot = near(7); // (what's on or off: as it was at the nearest moment)
-  return { spd: m(0), gear: near(1) - 1, rpm: m(2) * 100, thr: m(3), brk: m(4), steer: (m(5) - 100) / 100, aero: aero === 3 ? null : aero, drs: aero === 1, ot: ot === 3 ? null : ot, mode: near(8) - 1 };
+  return { spd: m(0), gear: near(1) - 1, rpm: m(2) * 100, thr: m(3), brk: m(4), steer: (m(5) - 100) / 100, aero: aero === 3 ? null : aero, drs: aero === 1, ot: ot === 3 ? null : ot, mode: near(8) - 1, shift: [v(1) - 1, r3Quick(b.q, 1, i, b.j) - 1, w] }; // (shift: the gears at the moments either side, and how far it is from one to the other)
 }
+/** Everything one car's recording says of its gears: [gear, revs, speed, throttle] at each moment, in order. */
+function r3Moments(smp, i) { const out = []; for (const S of smp) if (S.q) for (let j = 0; j < S.q.k.length; j++) { const v = (f) => r3Quick(S.q, f, i, j); if (v(2) > 0) out.push([v(1) - 1, v(2) * 100, v(0), v(3)]); } return out; }
 /**
  * What a driver is doing now: what was recorded, and only that. An older race has nothing but each car's distance, once a
  * second: its speed over the second or two around now, and null for the rest (the display shows a dash).
@@ -300,8 +302,10 @@ function r3Mini(W, S, t) {
 }
 /** Where a car was last seen before t. */
 function r3Last(S, W, i, t) { for (let k = 0; k < 30; k++) { const p = S.poses(W, Math.max(0, t - k * 0.5)).get(i); if (p) return p; } return null; }
-/** A camera where the one by the driver's head is: on the car's shoulder, a little to the left of the middle (the car's left is +x). */
-function r3Onboard(cam, c, yaw, pitch) { const q = c.g.quaternion, e = new THREE.Vector3(0.13, 1.1, -0.14).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(Math.sin(yaw - 0.09), -pitch, Math.cos(yaw - 0.09)).applyQuaternion(q))); }
+/** The cameras on a car. A camera where the one by the driver's head is: on the car's shoulder, a little to the left of the middle (the car's left is +x). */
+function r3Onboard(cam, c, yaw, pitch, back = false) {
+  const q = c.g.quaternion; if (back) { const e = new THREE.Vector3(0, 1.17, -0.42).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(-Math.sin(yaw), -pitch, -Math.cos(yaw)).applyQuaternion(q))); return; } // (back: from the top of the airbox, over the engine cover and the rear wing)
+  const e = new THREE.Vector3(0.13, 1.1, -0.14).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(Math.sin(yaw - 0.09), -pitch, Math.cos(yaw - 0.09)).applyQuaternion(q))); }
 
 /* ---- the display on the halo ---- */
 const R3_HUD = { w: 2048, h: 440 };
@@ -314,7 +318,7 @@ function r3Hud(S, f, onb, t) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
     H = TV.hud = { cv, tex, g2: cv.getContext('2d'), mesh: new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide })) }; H.mesh.renderOrder = 50;
   }
-  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
+  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}:${S.more?.() || ''}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
 }
 function r3HudDraw(g, S, f) {
   const { w, h } = R3_HUD, d = r3Doing(f.i); g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); if (!d) return; const c = f.c, new26 = c.year >= 2026; const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', cx = w / 2, cy = h / 2;
