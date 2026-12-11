@@ -1,23 +1,23 @@
 /* Pitwall — highlight videos in Stories. Part of the renderer, split into files that load in order (see index.html). */
 'use strict';
-/* ------------------------------------------------------------ a story's highlight, from the driver's seat */
+/* ------------------------------------------------------------ a story's highlight, as it happened */
 /*
-  A story about contact, a battle or a new rivalry has its video in it (dev mode only, like the 3D replay it's made
-  from): the moment itself, onboard, with every car there. A battle's has each pass between its drivers, one after the
-  other, each from the car making it. Nothing is stored: it's played from the race's recording as it's watched, with a
+  A story about contact, a battle or a new rivalry has its video in it, made from the race's recording like the 3D
+  replay: the moment itself, with every car there. Contact is seen from the car behind; a battle's has each pass between its
+  drivers, one after the other, as a broadcast would show them (14e-replay-cast.js). Nothing is stored: it's played from the race's recording as it's watched, with a
   replay state of its own, so a race open in Race Replay stays as it was.
 */
 const CLIP = { before: 8, after: 5, end: 2 }; // s before a moment, after it, and more after the last one
-/** What a story's video is about: { id, k, key (the recording), pairs, moves (contacts, or null: the passes between the pairs) } or null. */
+/** What a story's video is about: { id, k, key (the recording), pairs, moves (contacts, or null: the passes between the pairs) } or null (also where F1 25 isn't on this PC: a console's races). */
 function clipOf(s, x) {
-  if (!r3Can() || !x.r || !replayList) return null; const k = x.replay?.k || x.clip?.k, key = k && s.weekends[x.r.id]?.sessions?.[k]?.game?.key; if (!key || !replayList.some(y => y.key === key)) return null;
+  if (!r3Can() || R3.game === false || !x.r || !replayList) return null; const k = x.replay?.k || x.clip?.k, key = k && s.weekends[x.r.id]?.sessions?.[k]?.game?.key; if (!key || !replayList.some(y => y.key === key)) return null;
   const pairs = x.clip?.pairs || (x.replay?.ds?.length === 2 ? [x.replay.ds] : null); if (!pairs) return null;
   return { id: x.id, si: s.index, rid: x.r.id, k, key, pairs, moves: x.kind === 'incident' ? x.replay.hits || [{ a: pairs[0][0], b: pairs[0][1], lap: x.replay.lap, t: null }] : null };
 }
 /** The video in its story: the view while it's open, else its first picture with a play button. */
 function clipHtml(s, x) {
   const v = clipOf(s, x); if (!v) return ''; if (R3.clip?.id === v.id) return clipBox();
-  const t = D.TRACKS[trackOf(x.r)], n = (d) => lastName(gName(s, d)), what = v.moves ? 'The contact, onboard' : 'Every pass, onboard', who = v.pairs.length > 1 || v.moves?.length > 1 ? '' : `${n(v.pairs[0][0])} v ${n(v.pairs[0][1])} · `;
+  const t = D.TRACKS[trackOf(x.r)], n = (d) => lastName(gName(s, d)), what = v.moves ? 'The contact, onboard' : 'Every pass, as broadcast', who = v.pairs.length > 1 || v.moves?.length > 1 ? '' : `${n(v.pairs[0][0])} v ${n(v.pairs[0][1])} · `;
   const faces = v.pairs[0].map(d => `<i style="--c:${teamColor(s, d) || '#888'}">${avatar(career(), wearing(s, x.i ?? null), d, 84)}</i>`).join('');
   return `<button class="clip-p" data-act="clip-open" data-id="${esc(v.id)}" data-si="${s.index}"><span class="clip-f">${faces}</span><span class="clip-go"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span><span class="clip-t"><b>${esc(what)}</b><small>${esc(who)}${esc(x.r.name)}${v.k === 'SPR' ? ' sprint' : ''}${t?.circuit ? ` · ${esc(t.circuit)}` : ''}</small></span></button>`;
 }
@@ -69,18 +69,18 @@ async function clipOpen(el) {
   const old = C.poster = el.outerHTML; const tpl = document.createElement('template'); tpl.innerHTML = clipBox(); el.replaceWith(tpl.content.firstElementChild); r3Mount(); if (!old) return;
   const r = s.calendar.find(y => y.id === v.rid); let rp = null; try { rp = await replayState({ x: { key: v.key }, s, r, k: v.k }); } catch (e) { console.error(e); } if (R3.clip !== C) return;
   C.parts = rp ? clipParts(v, rp) : []; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
-  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; R3.cam = { view: 'onboard', ...R3_VIEWS.onboard[1] }; R3.names = true; R3.lines = false; clipTo(0); r3Mount();
+  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; { const v1 = v.moves ? 'onboard' : 'cast'; R3.cam = { view: v1, ...R3_VIEWS[v1][1] }; R3.cast = null; } R3.names = true; R3.lines = false; clipTo(0); r3Mount();
 }
 /** The video's closed: the replay that was open (if any) and its view are as they were. */
 function clipEnd() {
-  const C = R3.clip; if (!C) return; R3.clip = null; RP = C.was.RP; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
+  const C = R3.clip; if (!C) return; R3.clip = null; RP = C.was.RP; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
   if (b) { const t = document.createElement('template'); t.innerHTML = C.poster; b.replaceWith(t.content.firstElementChild); }
 }
 /** Goes to a moment of the video: the race's clock, its state, and whose car it is. */
 function clipTo(at) {
   const C = R3.clip; C.at = Math.max(0, Math.min(C.dur, at)); let k = C.parts.length - 1; while (k > 0 && C.parts[k].at > C.at) k--; const p = C.parts[k], T = Math.min(p.to, p.from + C.at - p.at), cut = k !== C.part, gap = Math.abs(T - RP.T) > 2;
   RP.T = T; const idx = replayIdx(T); if (idx !== C.idx) { C.idx = idx; replayTo(idx); }
-  if (cut) { C.part = k; R3.focus = p.i; R3.headSet = false; R3.cam.yaw = 0; R3.cam.pitch = R3_VIEWS.onboard[1].pitch; if (gap && R3.world) R3.el.querySelector('.clip-cut')?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 500 }); }
+  if (cut) { C.part = k; R3.cast = null; R3.focus = p.i; R3.headSet = false; R3.cam.yaw = 0; R3.cam.pitch = R3_VIEWS.onboard[1].pitch; if (gap && R3.world) R3.el.querySelector('.clip-cut')?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 500 }); }
   R3.dirty = true;
 }
 /** The video as what the 3D view shows: the race, with a clock of its own. */

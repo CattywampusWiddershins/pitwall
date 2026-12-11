@@ -44,6 +44,8 @@
     try { liveErs = await window.api.live.get(); } catch { }
     window.api.live.on(onLiveMsg);
   }
+  // is the game here, for the 3D replay's tracks and the stories' videos?
+  window.api?.replay3d?.ready().then(v => { R3.game = v; }).catch(() => {});
   // dev mode, and the race engineer in it
   try { await engineerBoot(); render(); } catch (e) { console.error(e); }
   // a new version of Pitwall, a few seconds after it opens

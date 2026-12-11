@@ -378,7 +378,6 @@ const helmetEd = require('./helmet-editor')({ dataDir });
 const driverModels = require('./driver-models')({ dataDir, findGame: () => helmetEd.findGame() });
 const trackModels = require('./replay-3d')({ dataDir, findGame: () => helmetEd.findGame() });
 // the editor, for everyone (BETA): helmets, the Sticker maker and My Team car liveries
-const devGate = (fn) => (...a) => devMode() ? fn(...a) : null;
 const edOpen = (fn) => fn;
 ipcMain.handle('editor:load', edOpen(() => helmetEd.load()));
 ipcMain.handle('editor:pick-game', edOpen(async () => { const { canceled, filePaths } = await dialog.showOpenDialog({ title: 'Pick the F1 25 folder (the one with F1_25.exe)', properties: ['openDirectory'] }); return canceled ? { ok: false, canceled: true } : helmetEd.setGame(filePaths[0]); }));
@@ -394,11 +393,12 @@ ipcMain.handle('editor:save-png', edOpen(async (_e, bytes, name) => { const { ca
 ipcMain.handle('editor:list', edOpen(() => helmetEd.list()));
 // each team's car numbers as the game draws them (for everyone: read from F1 25 on this PC, cut out once)
 ipcMain.handle('game:car-number', (_e, team, n, year) => helmetEd.carNumber(String(team || ''), n, year));
-// the 3D replay (dev mode only): a track and the cars, read from F1 25 on this PC
-ipcMain.handle('r3d:track', devGate((_e, id, name) => trackModels.track(id, name)));
-ipcMain.handle('r3d:car', devGate((_e, team, year) => trackModels.car(team, year)));
-ipcMain.handle('r3d:number', devGate((_e, team, n, year) => trackModels.number(team, n, year)));
-ipcMain.handle('r3d:helmet', devGate((_e, who, team, year) => trackModels.helmet(who, team, year)));
+// the 3D replay (for everyone since 8.3): a track and the cars, read from F1 25 on this PC
+ipcMain.handle('r3d:ready', () => { try { return !!helmetEd.findGame(); } catch { return false; } });
+ipcMain.handle('r3d:track', (_e, id, name) => trackModels.track(id, name));
+ipcMain.handle('r3d:car', (_e, team, year) => trackModels.car(team, year));
+ipcMain.handle('r3d:number', (_e, team, n, year) => trackModels.number(team, n, year));
+ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, team, year));
 // the drivers' models: what the game has, one put together, and the finished pictures
 ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
@@ -500,7 +500,7 @@ function setupTelemetry() {
     onResult: (r) => { pendingResults = [...pendingResults.filter(x => x.key !== r.key), r].slice(-20); savePending(); toWindow('telemetry:result', r); },
     onStatus: (st) => toWindow('telemetry:status', st),
     onButtons: (mask) => toWindow('engineer:buttons', mask),
-    onLive: ({ mot, ...m }) => { try { if (m.done || (m.sessionType >= 15 && m.sessionType <= 17)) replays.onLive(devMode() ? { ...m, mot } : m); } // (mot: where every car is, for the 3D replay, only ever recorded)
+    onLive: ({ mot, ...m }) => { try { if (m.done || (m.sessionType >= 15 && m.sessionType <= 17)) replays.onLive({ ...m, mot }); } // (mot: where every car is, for the 3D replay, only ever recorded)
       catch { /* a recording problem never stops the live feed */ } liveRace = m.done ? null : { ...(liveRace?.uid === m.uid ? liveRace : {}), ...m, pack: m.pack || (liveRace?.uid === m.uid ? liveRace.pack : null) }; toWindow('telemetry:live', m); try { companion?.live(m); } catch { /* a phone that's gone never stops the window's feed */ } },
   });
   telemetry.configure(readJson(telemetryFile(), { enabled: false, port: 20778 }));

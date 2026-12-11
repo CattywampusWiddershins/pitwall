@@ -1,5 +1,5 @@
 /*
-  Pitwall — a track from F1 25, for the 3D replay (dev mode only). Everything is read from the game on this PC each
+  Pitwall — a track from F1 25, for the 3D replay. Everything is read from the game on this PC each
   time (a second or three) and never saved, trimmed to what a replay needs: the ground and the barriers between one side's barrier and the
   other's, with the pit lane. Past the barriers there's nothing: no stands, buildings, trees or fields.
 
@@ -193,13 +193,17 @@ function build(game, id, name) {
     }
   }
 
-  // ---- the barriers at the edge
+  // ---- the barriers at the edge, and how high each stands (what a camera can't see through)
+  const top = new Float32Array(W * H).fill(-1e9), foot = new Float32Array(W * H).fill(1e9), net = new Float32Array(W * H).fill(-1e9);
+  const stand = (T, p, thin) => { const n = p.pos.length / 3, A = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const q = spot(T, p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]); A[i * 3] = (q[0] - x0) / cell; A[i * 3 + 1] = q[1]; A[i * 3 + 2] = (q[2] - z0) / cell; }
+    for (let i = 0; i < p.idx.length; i += 3) for (let e = 0; e < 3; e++) { const a = p.idx[i + e] * 3, b = p.idx[i + (e + 1) % 3] * 3; if (a > b && e < 2) continue; const s = Math.max(1, Math.ceil(Math.max(Math.abs(A[b] - A[a]), Math.abs(A[b + 2] - A[a + 2])))); if (s > 200) continue; for (let j = 0; j <= s; j++) { const x = A[a] + (A[b] - A[a]) * j / s | 0, z = A[a + 2] + (A[b + 2] - A[a + 2]) * j / s | 0, y = A[a + 1] + (A[b + 1] - A[a + 1]) * j / s; if (x < 0 || z < 0 || x >= W || z >= H) continue; const k = z * W + x; if (thin) { if (y > net[k]) net[k] = y; continue; } if (y > top[k]) top[k] = y; if (y < foot[k]) foot[k] = y; } } };
   let drawn = 0;
   for (const [k, Ts] of Object.entries(placed)) {
     const [md, mb] = k.split('|'), f = md.split('?')[0].split('/').slice(-2).join('/'); if (UNSEEN.test(f)) continue; const g0 = mesh(low(md), true); if (!g0) continue;
     const bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (const p of g0) for (let i = 0; i < p.pos.length; i += 3) for (let c = 0; c < 3; c++) { bb[c] = Math.min(bb[c], p.pos[i + c]); bb[c + 3] = Math.max(bb[c + 3], p.pos[i + c]); }
     const keep = Ts.filter(T => { const q = [0, 1, 2, 3].map(i => spot(T, i & 1 ? bb[3] : bb[0], 0, i & 2 ? bb[5] : bb[2])); const y = roads(q[0][0], q[0][2]); return y && y.some(v => Math.abs(q[0][1] - v) < 9) && any(Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[2])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[2])), 0.3); }); if (!keep.length) continue;
     const g = mesh(full(md), false); if (!g) continue; const B = bind(mb || md.replace(/\.idf.*/, '.emb?context=default')); drawn += keep.length;
+    for (const p of g) { const m = matOf(B, p.nm); if (m) mat(m, 512); const thin = /alpha|mask|fence|double/.test(J.mats[m]?.fx || '') || /fence|mesh|wire|chain/.test((m || '').split('/').pop()); for (const T of keep) stand(T, p, thin); } // (a fence can be seen through)
     J.inst.push({ f, T: pack(new Float32Array(keep.flat())), n: keep.length, parts: g.map(p => { const m = matOf(B, p.nm); if (m) mat(m, 512); p.out ||= { pos: pack(new Float32Array(p.pos)), nor: pack(new Float32Array(p.nor)), uv: pack(new Float32Array(p.uv)), idx: pack(p.idx) }; return { mat: m, ...p.out }; }) });
   }
 
@@ -212,12 +216,41 @@ function build(game, id, name) {
     L.forEach((p, i) => { if (i) s += Math.hypot(p[0] - L[i - 1][0], p[2] - L[i - 1][2]); a.set([p[0], p[2], p[3], p[5], s], i * 5); const y0 = high(p[0], p[1], p[2]) ?? p[1]; let l = y0; h[i * ACROSS + 12] = y0; for (const g of [1, -1]) { l = y0; for (let k = 1; k <= 12; k++) { const d = k * g * GAP; const v = high(p[0] + p[3] * d, l, p[2] + p[5] * d); if (v != null && Math.abs(v - l) < 1) l = v; h[i * ACROSS + 12 + k * g] = l; } } });
     return { n, pts: pack(a), h: pack(h) };
   };
+  /*
+    The trackside cameras of the broadcast view: the places the game's own replay cameras stand, and for each the stretches
+    of the lap (metres along it, start and end, and how much of it is through a fence, 0 to 1) where a car is in plain sight: within
+    320 m, with no barrier or crest in the way. Where none of them sees the next 110 m (or a modder left another circuit's cameras in), one is put up just outside it.
+  */
+  function cameras() {
+    const raw = []; for (const h of all('WOInstances')) { if (!/cameras_(replay_main|hero)\.layer$/.test(h.r.id)) continue; let R; try { R = layer(fr(h, 0)); } catch { continue; } for (const I of R?.instances || []) { const T = I.overrides?.WorldObject?.transform; if (/^(ReplayCam|StaticCamera)$/.test(I.template) && T?.length === 16) raw.push([T[12], T[13], T[14]]); } }
+    const n = lap.length, S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + Math.hypot(lap[i][0] - lap[i - 1][0], lap[i][2] - lap[i - 1][2])); const len = S[n - 1] + Math.hypot(lap[0][0] - lap[n - 1][0], lap[0][2] - lap[n - 1][2]), EVERY = 4; // (every fourth point: 8 m)
+    const gap = (c) => { let d = 1e9; for (let i = 0; i < n; i += 2) d = Math.min(d, Math.hypot(lap[i][0] - c[0], lap[i][2] - c[2])); return d; };
+    let own = []; for (const c of raw) if (!own.some(o => Math.hypot(o[0] - c[0], o[2] - c[2]) < 2.5 && Math.abs(o[1] - c[1]) < 2.5)) own.push(c); const at = own.filter(c => gap(c) < 120); own = at.length > own.length * 0.6 ? at : [];
+    const clear = (c, p) => {
+      const ty = p[1] + 0.3, dx = p[0] - c[0], dz = p[2] - c[2], dy = ty - c[1], d = Math.hypot(dx, dz); if (d > 320) return 0; const st = cell * 0.8; let thin = 0;
+      for (let a = 1.6; a < d - 2; a += st) { const u = a / d, x = (c[0] + dx * u - x0) / cell | 0, z = (c[2] + dz * u - z0) / cell | 0; if (x < 0 || z < 0 || x >= W || z >= H) continue; const k = z * W + x, y = c[1] + dy * u; if (y < top[k] - 0.05 && y > foot[k] - 0.3) return 0; if (y < net[k]) thin = 1; }
+      for (let a = 10; a < d - 6; a += 10) { const u = a / d, y = c[1] + dy * u, h = high(c[0] + dx * u, y, c[2] + dz * u); if (h != null && h > y + 0.15) return 0; }
+      return 1 + thin;
+    };
+    const seen = new Uint8Array(Math.ceil(n / EVERY)), out = []; const put = (c, made) => {
+      const g = high(c[0], c[1], c[2]); if (g != null && c[1] < g + 0.35) c = [c[0], g + 0.35, c[2]]; const ok = [...seen].map((_, k) => clear(c, lap[k * EVERY])); const m = ok.length, see = [], from = ok.findIndex((v, k) => v && !ok[(k - 1 + m) % m]); if (from < 0) return false;
+      for (let k = 0; k < m;) { const a = (from + k) % m; if (!ok[a]) { k++; continue; } let e = 0; while (e < m && ok[(a + e) % m]) e++; if (e >= 6) { let thin = 0; for (let j = 0; j < e; j++) thin += ok[(a + j) % m] - 1; const s0 = S[a * EVERY], s1 = S[((a + e - 1) % m) * EVERY]; see.push([Math.round(s0), Math.round(s1 < s0 ? s1 + len : s1), Math.round(thin / e * 100) / 100]); for (let j = 0; j < e - 14; j++) seen[(a + j) % m] = 1; } /* (covered: where it still has the car for 110 m or more) */ k += e; }
+      if (see.length) out.push({ at: c.map(v => Math.round(v * 100) / 100), see, ...(made ? { made } : {}) }); return see.length > 0;
+    };
+    for (const c of own) put(c);
+    // how far out the track goes at a point, on one side
+    const edge = (p, sg) => { for (let d = 3; d < 120; d += 1) { const x = (p[0] + p[3] * sg * d - x0) / cell | 0, z = (p[2] + p[5] * sg * d - z0) / cell | 0; if (x < 0 || z < 0 || x >= W || z >= H || soft[z * W + x] < 8) return d; } return 120; };
+    let area = 0; for (let i = 0; i < n; i++) { const a = lap[i], b = lap[(i + 1) % n]; area += a[0] * b[2] - b[0] * a[2]; } const outer = Math.sign(area) || 1;
+    for (let k = 0; k < seen.length; k++) { if (seen[k]) continue; const p = lap[(k + 16) * EVERY % n]; for (const [sg, hgt] of [[outer, 5], [-outer, 5], [outer, 11], [-outer, 11]]) { const d = edge(p, sg) + 3; put([p[0] + p[3] * sg * d, p[1] + hgt, p[2] + p[5] * sg * d], true); if (seen[k]) break; } }
+    return out;
+  }
   J.lap = line(lap); J.lap.len = lap.reduce((a, p, i) => a + Math.hypot(p[0] - lap[(i + 1) % lap.length][0], p[2] - lap[(i + 1) % lap.length][2]), 0); J.pits = pits.map(line); J.across = ACROSS; J.gap = GAP;
   // the game's distance round the lap is measured along a line of its own, from the start: where every 5 m of it is on the line above
   { const ts = all('TrackSpace').map(h => fr(h, 0).toString('latin1').replace(/[^\x20-\x7e]+/g, '·')).find(t => /maintrack/.test(t)); const K = ts ? [...ts.slice(ts.indexOf('maintrack')).split('TrackSpaceSpline')[0].matchAll(/position·([-\d.e]+), ([-\d.e]+), ([-\d.e]+)/g)].map(m => [+m[1], +m[2], +m[3]]) : []; const out = []; let at = 0, len = 0;
     if (K.length > 20) { const n = lap.length; let cur = -1; const st = []; let s = 0; lap.forEach((p, i) => { if (i) s += Math.hypot(p[0] - lap[i - 1][0], p[2] - lap[i - 1][2]); st.push(s); });
       for (let k = 0; k < K.length; k++) { const a = K[k], b = K[(k + 1) % K.length], l = Math.hypot(a[0] - b[0], a[2] - b[2]); while (at < len + l) { const u = (at - len) / l, x = a[0] + (b[0] - a[0]) * u, z = a[2] + (b[2] - a[2]) * u; let bd = 1e9, bi = 0; for (let j = cur < 0 ? 0 : -12; j < (cur < 0 ? n : 40); j++) { const i = cur < 0 ? j : (cur + j + n) % n, d = Math.hypot(lap[i][0] - x, lap[i][2] - z); if (d < bd) { bd = d; bi = i; } } cur = bi; const p = lap[bi]; out.push(st[bi] + (x - p[0]) * p[5] - (z - p[2]) * p[3]); at += 5; } len += l; }
       J.dist = pack(new Float32Array(out)); J.length = len; } else J.length = J.lap.len; }
+  J.cams = cameras();
   const bin = new Uint8Array(off); let o = 0; for (const b of bins) { bin.set(b, o); o += b.length; }
   J.stats = { ...stats, drawn, cell, size: [W, H], mb: Math.round(off / 1e6) }; J.bin = bin; return J;
 }

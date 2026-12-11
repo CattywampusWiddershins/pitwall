@@ -2,6 +2,20 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.3.0
+
+- **Watch your races back in 3D.** Race Replay now has a 3D view: press 3D at the top of a race, or of the fastest laps, and it plays on the real track with the real cars. The tracks and cars are read from your own copy of F1 25, so the game has to be installed on the same PC. Races recorded from now on show every car exactly where it was. In the ones you already have, the cars follow the racing line.
+  - Follow a car, sit onboard, look from above or see the whole track, with any driver in view.
+  - **Broadcast cameras.** The Broadcast view is cut like a TV race: cameras beside the track that turn to follow the car, a helicopter, and now and then an overtake from onboard.
+  - The timing tower, the standings, the speeds and the driver's dashboard can be switched on and off, and moved or resized with Scale graphics.
+  - The fastest laps can be compared side by side, with the gap and the sector times.
+- **Videos of the moment in Stories.** Stories about contact show it from onboard, and stories about a battle or a new rivalry show every pass as it would look on TV. This needs a recording of the race and F1 25 on the same PC.
+- **Comments in Stories fit the post.** Fans now reply to what the post is about and to the drivers in it.
+- **Champions celebrate.** A new champion posts about the title, and so does the team. For the constructors' title, the team and its drivers do.
+- **Teams post about both of their drivers** after every race: wins, podiums, points, or the lap a car retired on.
+- **Retirements are posted as they happen,** by F1 and by the team. Retirements after contact with another car already have their own story.
+- **You can see who fans are talking about.** Their posts now carry the drivers' names as hashtags, instead of the lap number.
+
 ## 8.2.4
 
 - More work on the 3D race replay, which is still being tested and isn't switched on yet. Nothing else changes.

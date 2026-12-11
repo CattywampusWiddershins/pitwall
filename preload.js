@@ -54,8 +54,9 @@ contextBridge.exposeInMainWorld('api', {
   setAppIcon: (png) => ipcRenderer.invoke('app:icon', png ?? null),
   // a team's car number as the game draws it (a PNG data URL), or null
   carNumber: (team, n, year) => ipcRenderer.invoke('game:car-number', team, n, year),
-  // the 3D replay (dev mode only: null otherwise)
+  // the 3D replay (read from F1 25 on this PC)
   replay3d: {
+    ready: () => ipcRenderer.invoke('r3d:ready'), // is F1 25 on this PC?
     track: (id, name) => ipcRenderer.invoke('r3d:track', id, name),
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
     number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),

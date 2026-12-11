@@ -2,7 +2,7 @@
 'use strict';
 /* ------------------------------------------------------------ the replay in 3D */
 /*
-  Race Replay and the fastest laps, in 3D (dev mode only for now): the track and the cars from F1 25 itself, read on this
+  Race Replay and the fastest laps, in 3D: the track and the cars from F1 25 itself, read on this
   PC each time (replay-3d.js) and never saved. Only the track is there: what's between the barriers, and the barriers.
   Everything past them is plain dark, with nothing in it.
 
@@ -17,11 +17,11 @@ const R3 = { R: null, el: null, world: null, loading: null, err: '', cars: new M
 const R3_BG = 0x0a0b0d;
 const R3_VIEWS = {
   chase: ['Follow', { yaw: 0, pitch: 0.2, dist: 10 }], side: ['Side', { yaw: -1.45, pitch: 0.12, dist: 9 }], front: ['Front', { yaw: 2.75, pitch: 0.14, dist: 9 }],
-  onboard: ['Onboard', { yaw: 0, pitch: 0.06, dist: 0 }], above: ['Above', { yaw: 0, pitch: 1.5, dist: 110 }], track: ['Whole track', { yaw: 0, pitch: 1.05, dist: 0 }],
+  onboard: ['Onboard', { yaw: 0, pitch: 0.06, dist: 0 }], cast: ['Broadcast', { yaw: 0, pitch: 0.2, dist: 10 }], above: ['Above', { yaw: 0, pitch: 1.5, dist: 110 }], track: ['Whole track', { yaw: 0, pitch: 1.05, dist: 0 }],
 };
-const r3Can = () => DEV_MODE && !!window.api?.replay3d;
+const r3Can = () => !!window.api?.replay3d;
 const r3On = () => r3Can() && (!!ui.r3 || !!R3.clip);
-/** The 2D / 3D switch (nothing outside dev mode). */
+/** The 2D / 3D switch (nothing on a phone, which has no game to read). */
 const r3Switch = () => r3Can() ? `<div class="seg">${[['', '2D'], ['1', '3D']].map(([v, l]) => `<button data-act="r3-mode" data-v="${v}" class="${!!ui.r3 === !!v ? 'on' : ''}">${l}</button>`).join('')}</div>` : '';
 /** The box the view moves into. mode: 'race' (the replay open) or 'laps' (the fastest laps compared). */
 const r3Box = (mode) => r3On() ? `<div class="r3" data-r3mode="${mode}"></div>` : '';
@@ -42,14 +42,14 @@ function r3View() {
   el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
   el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
   const cv = el.querySelector('canvas'); let from = null;
-  cv.addEventListener('pointerdown', (e) => { if (e.button) return; from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointerdown', (e) => { if (e.button) return; if (R3.cam.view === 'cast') { from = { x: e.clientX, y: e.clientY, still: true }; return; } from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', (e) => {
-    if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y; if (Math.abs(dx) + Math.abs(dy) > 3) from.moved = true; if (!from.moved) return;
+    if (!from || from.still) return; const dx = e.clientX - from.x, dy = e.clientY - from.y; if (Math.abs(dx) + Math.abs(dy) > 3) from.moved = true; if (!from.moved) return;
     const onb = R3.cam.view === 'onboard', s = onb ? -0.004 : 0.006; R3.cam.yaw = from.yaw - dx * s; R3.cam.pitch = Math.max(onb ? -0.6 : 0.02, Math.min(1.55, from.pitch + dy * s)); R3.dirty = true;
   });
   const up = (e) => { if (from && !from.moved && e.type === 'pointerup') r3Pick(e); from = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('contextmenu', (e) => { e.preventDefault(); r3Pick(e, true); });
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); if (R3.cam.view === 'onboard') return; R3.cam.dist = Math.max(3.2, Math.min(6000, R3.cam.dist * Math.exp(Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 600)))); R3.dirty = true; }, { passive: false });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); if (R3.cam.view === 'onboard' || R3.cam.view === 'cast') return; R3.cam.dist = Math.max(3.2, Math.min(6000, R3.cam.dist * Math.exp(Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 600)))); R3.dirty = true; }, { passive: false });
   new ResizeObserver(() => r3Size()).observe(el);
   return el;
 }
@@ -68,7 +68,7 @@ function r3Size() {
   R3.R.setPixelRatio(r3Sharp()); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); R3.dirty = true; if (R3.src) r3Tv(true); // (the tower's as tall as there's room for)
 }
 function r3Click(k, v) {
-  if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; }
+  if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; R3.cast = null; }
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
@@ -92,7 +92,7 @@ function r3Pick(e, hide = false) {
   if (best && hide) r3Hide(best.i); else if (best && best.i !== R3.focus) r3Focus(best.i);
 }
 function r3Ui() {
-  const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x);
+  const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x); el.classList.toggle('is-cast', R3.cam.view === 'cast');
   el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
   const sel = q('[data-r3="who"]'); if (sel.dataset.k !== S.key) { sel.dataset.k = S.key; sel.innerHTML = S.cars.map(c => `<option value="${c.i}">${esc(c.name)}</option>`).join(''); } sel.value = String(R3.focus);
   const sp = q('[data-r3="speed"]'), now = S.speed(); const list = [...new Set([0.25, 0.5, 1, 2, 5, 10, 20, now])].sort((a, b) => a - b); if (S.laps) list.splice(list.findIndex(v => v > Math.max(2, now)), 99); const html = list.map(v => `<option value="${v}">${v}x</option>`).join(''); if (sp.innerHTML !== html) sp.innerHTML = html; sp.value = String(now);
@@ -199,7 +199,7 @@ function r3World(r) {
     }
   }
   const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h) });
-  const W = { S, sun, groups, bin, lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
+  const W = { S, sun, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
   for (const p of W.pits) { p.at = new Float32Array(p.n); let prev = null; for (let i = 0; i < p.n; i++) { let s = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2).s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; } }
   W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
@@ -373,26 +373,26 @@ function r3Draw(dt) {
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
   const T = f ? f.g.position.clone() : W.box.getCenter(new THREE.Vector3()); let moving = false;
   if (f) { const h = Math.atan2(f.p.dx, f.p.dz); if (!R3.headSet) { R3.head = h; R3.headSet = true; } else { const e = r3Ang(h - R3.head); R3.head += e * (Math.abs(e) > 2 ? 1 : 1 - Math.exp(-dt * 5)); moving = Math.abs(e) > 0.002; } }
-  const onb = C.view === 'onboard' && !!f; cam.fov = onb ? 72 : 45;
-  if (onb) r3Onboard(cam, f, C.yaw, C.pitch);
+  const cast = C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : C.view === 'onboard' ? f : null, onb = !!seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
+  if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch);
   else {
     const dist = C.dist || r3Fit(); const a = (!f || C.view === 'above' ? 0 : R3.head) + Math.PI + C.yaw; if (f) T.y += 0.5; cam.up.set(0, 1, 0);
     cam.position.set(T.x + Math.sin(a) * Math.cos(C.pitch) * dist, T.y + Math.sin(C.pitch) * dist, T.z + Math.cos(a) * Math.cos(C.pitch) * dist);
     if (f && dist < 60) { const n = r3Near(W, cam.position.x, cam.position.z, f.p.s); if (n.d < 40) cam.position.y = Math.max(cam.position.y, r3At(W, W.lap, n.s, n.o).y + 0.35); } // (never under the ground)
     cam.lookAt(T);
   }
-  const zoom = onb ? 5 : C.dist || 1500; cam.near = Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
-  const sh = onb ? 60 : Math.max(45, Math.min(140, zoom * 2.5)); r3Light(W, onb ? T.clone().add(new THREE.Vector3(f.p.dx * 45, 0, f.p.dz * 45)) : T, sh); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
+  const zoom = onb ? 5 : cast ? cast.far : C.dist || 1500; cam.near = cast && !onb ? Math.max(0.3, Math.min(8, zoom * 0.15)) : Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
+  const sh = onb ? 60 : cast ? 80 : Math.max(45, Math.min(140, zoom * 2.5)); r3Light(W, onb ? seat.g.position.clone().add(new THREE.Vector3(seat.p.dx * 45, 0, seat.p.dz * 45)) : T, sh); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
   const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach;
-  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, f, onb, t); R3.R.render(W.S, cam); if (other) r3Tv(true); r3Tags(S, f, onb, zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
+  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb, t); R3.R.render(W.S, cam); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
   return moving || flap;
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
-function r3Tags(S, f, onb, zoom) {
+function r3Tags(S, f, seat, zoom) {
   const cam = R3.camera, kn = r3Scale('names'), w = R3.el.clientWidth / kn, h = R3.el.clientHeight / kn, v = new THREE.Vector3(); const tags = [], near = r3Named(S, f);
   for (const c of R3.drawn) {
-    let on = R3.names && c.on && !(onb && c === f) && (!near || near.get(c.i) > 0.02);
-    if (on) { v.copy(c.g.position); const d = v.distanceTo(cam.position); v.y += zoom > 300 ? 0 : 1.35; v.project(cam); on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (zoom > 100 || d < 420); if (on) tags.push({ c, d, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }); }
+    let on = R3.names && c.on && c !== seat && (!near || near.get(c.i) > 0.02);
+    if (on) { v.copy(c.g.position); const d = v.distanceTo(cam.position); v.y += zoom > 300 ? 0 : 1.35; v.project(cam); on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (zoom > 100 || d < 420 * Math.max(1, cam.zoom / 2)); if (on) tags.push({ c, d, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }); }
     if (!on) c.tag.style.display = 'none';
   }
   tags.sort((a, b) => (a.c !== f) - (b.c !== f) || a.d - b.d); const had = [];
@@ -539,7 +539,7 @@ async function r3Load(tid) {
   if (R3.world?.tid !== tid) {
     if (R3.loading === tid) return; R3.loading = tid; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' ')); } catch (e) { r = { ok: false, error: e.message }; }
     if (R3.loading !== tid) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
-    try { R3.world = r3World(r); R3.world.tid = tid; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
+    R3.game = true; try { R3.world = r3World(r); R3.world.tid = tid; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
   }
   const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; r3Msg('Reading the cars…'); await r3Cars(S, W); } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
 }

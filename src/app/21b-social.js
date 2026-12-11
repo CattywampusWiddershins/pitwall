@@ -120,7 +120,7 @@ const SF_SLANG = ['ngl', 'fr', 'lowkey', 'tbh', 'genuinely', 'no cap', 'imo', 'd
 function socVoice(f, text, mood = 'fun') {
   const r = f.rnd; let t = text; const plain = t;
   // an aside only sits with an opinion, not with a cheer, a question or a thank-you, or a line that has one already
-  const take = !/[!?]|^[“"]|^(thank|congrat|good luck|go |come on|can’t|chin|head|keep|i |i’|we |next|let’s|happy|get |still |counting|cannot|already|who |great to|.{1,24} fan here)|mark my words|for me|i think/i.test(t);
+  const take = !/[!?]|^[“"]|^(thank|congrat|hope |good luck|go |come on|can’t|chin|head|keep|i |i’|we |next|let’s|happy|get |still |counting|cannot|already|who |great to|.{1,24} fan here)|mark my words|for me|i think/i.test(t);
   if (take && f.style.slang && r() < 0.7) { const w = socPick(r, SF_SLANG); t = r() < 0.5 ? `${w} ${t[0].toLowerCase() + t.slice(1)}` : `${t.replace(/[.!?]$/, '')} ${w}`; }
   else if (take && f.style.aside && r() < 0.5) { const a = socPick(r, SF_ASIDE); t = r() < 0.6 ? `${a[0].toUpperCase() + a.slice(1)}, ${t[0].toLowerCase() + t.slice(1)}` : `${t.replace(/[.!?]$/, '')}, ${a}.`; }
   if (f.style.nopunct) t = t.replace(/[.]$/, '');
@@ -132,7 +132,7 @@ function socVoice(f, text, mood = 'fun') {
 function socLine(f, kind, vars, mood, used = null) {
   const r = f.rnd; const list = Array.isArray(kind); const has = (t) => !/\{(\w)\}/.test(t) || [...t.matchAll(/\{(\w)\}/g)].every(m => vars[m[1]]); // (a line about someone needs to know who)
   let b = (list ? kind : f.style.slang && SF_SLANG_LINES[kind] && r() < 0.5 ? SF_SLANG_LINES[kind] : SF_LINES[kind] || SF_LINES.general).filter(has);
-  if (used) { const left = b.filter(t => !used.has(t)); if (left.length) b = left; else if (list) return null; } // no line twice under one post
+  if (used) { const left = b.filter(t => !used.has(t)); if (!left.length) return null; b = left; } // no line twice under one post, and under a post about something, never one about nothing
   if (!b.length) b = SF_LINES.general;
   const fill = (t) => t.replace(/\{(\w)\}/g, (m, k) => vars[k] || '');
   const base = socPick(r, b); if (used) used.add(base); let t = fill(base);
@@ -202,18 +202,21 @@ function socPosts(c, s) {
     if ((x.kind === 'race' || x.kind === 'sprint') && x.r) for (const lp of socLatePasses(s, x.i, x.kind === 'sprint' ? 'SPR' : 'R')) {
       const k = x.kind === 'sprint' ? 'SPR' : 'R'; const sq = ctx.at(x.i, k, lp.lap); const Ln = (id) => lastName(gName(s, id));
       out.push({ id: `lp:${x.id}-${lp.lap}`, seq: sq, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.6, kind: 'live', pass: { a: lp.a, b: lp.b }, text: `LAP ${lp.lap} 🔥 ${Ln(lp.a).toUpperCase()} TAKES THE LEAD FROM ${Ln(lp.b).toUpperCase()}! ${ctx.laps(x.i, k) - lp.lap + 1 <= 1 ? 'On the final lap!' : `${ctx.laps(x.i, k) - lp.lap} to go.`} ${socTag(x.r)}` });
-      for (let q = 0; q < 2; q++) { const f = socFan(`lp${x.id}-${lp.lap}-${q}`, c, s, null, q ? lp.b : lp.a); out.push(socFanPost(f, `lpf:${x.id}-${lp.lap}-${q}`, sq + 0.001 * (q + 1), x.i, x.r, socLine(f, q ? 'passLost' : 'pass', { d: q ? Ln(lp.b) : Ln(lp.a), o: q ? Ln(lp.a) : Ln(lp.b) }, q ? 'sad' : 'joy'))); }
+      for (let q = 0; q < 2; q++) { const f = socFan(`lp${x.id}-${lp.lap}-${q}`, c, s, null, q ? lp.b : lp.a); out.push(socFanPost(f, `lpf:${x.id}-${lp.lap}-${q}`, sq + 0.001 * (q + 1), x.i, x.r, socLine(f, q ? 'passLost' : 'pass', { d: q ? Ln(lp.b) : Ln(lp.a), o: q ? Ln(lp.a) : Ln(lp.b) }, q ? 'sad' : 'joy') + socTags(s, lp.a, lp.b), { d: q ? lp.b : lp.a, o: q ? lp.a : lp.b, kinds: [q ? 'rePassLost' : 'rePass'] })); }
     }
     if ((x.kind === 'race' || x.kind === 'sprint') && x.r) out.push({ id: 'lo:' + x.id, seq: ctx.start(x.i, x.kind === 'sprint' ? 'SPR' : 'R'), i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `${x.kind === 'sprint' ? 'SPRINT' : 'IT\'S LIGHTS OUT'} 🚦 ${x.kind === 'sprint' ? `The ${gpAdj(x.r)} sprint is under way` : `And away we go in ${x.r.venue}`}! ${socTag(x.r)}`, weight: 1.3, kind: 'live' });
+    if ((x.kind === 'race' || x.kind === 'sprint') && x.r) out.push(...socOutLive(c, s, x, ctx));
     // pole: the pole-sitter posts (never as you: your account posts only what you write)
     if (x.kind === 'quali' && x.subject && x.subject !== PLAYER && !/sprint/i.test(x.kicker || '')) out.push({ id: 'dp:' + x.id, seq: (x.seq ?? 0) + 0.02, i: x.i, r: x.r, acct: socAcct(c, s, 'driver', x.subject), text: socDriverPole(seeded('pole' + x.id), s, x.subject, x.r), weight: 1.2, own: 'pole' });
     // after a win: the winner (a grand slam or a hat-trick said so) and their team post; the championship with its graph
     if (x.kind === 'race' && x.subject) {
       const w = x.subject; const rnd = seeded('win' + x.id); const tm = teamOf(s, w); const feat = socWinFeat(s, x.i, w);
       if (w !== PLAYER) out.push({ id: 'dw:' + x.id, seq: (x.seq ?? 0) + 0.02, i: x.i, r: x.r, acct: socAcct(c, s, 'driver', w), text: socDriverWin(rnd, s, w, x.r, feat), weight: feat ? 2 : 1.6, own: 'win', videos: [{ type: 'winner', si: s.index, ri: x.i, id: w }] });
-      if (tm) out.push({ id: 'tw:' + x.id, seq: (x.seq ?? 0) + 0.03, i: x.i, r: x.r, acct: socAcct(c, s, 'team', tm.id), text: socTeamWin(rnd, s, w, tm, x.r, feat), weight: 1.2, own: 'team', winner: w, videos: [{ type: 'winner', si: s.index, ri: x.i, id: w }] });
+      const TR = socTeamDay(c, s, x.i); out.push(...TR.filter(t => t.id !== tm?.id).map((t, k) => ({ id: `tr:${x.id}-${t.id}`, seq: (x.seq ?? 0) + 0.029 - k * 0.0004, i: x.i, r: x.r, acct: socAcct(c, s, 'team', t.id), text: t.text, weight: t.weight, own: 'team', topic: t.topic }))); // every team on its own two drivers
+      if (tm) out.push({ id: 'tw:' + x.id, seq: (x.seq ?? 0) + 0.03, i: x.i, r: x.r, acct: socAcct(c, s, 'team', tm.id), text: `${socTeamWin(rnd, s, w, tm, x.r, feat)}${TR.find(t => t.id === tm.id)?.mate || ''}`, weight: 1.2, own: 'team', winner: w, videos: [{ type: 'winner', si: s.index, ri: x.i, id: w }] });
       out.push({ id: 'sd:' + x.id, seq: (x.seq ?? 0) + 0.05, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `CHAMPIONSHIP STANDINGS 📈 After round ${x.i + 1} of ${rounds.length}: ${socTop3(s, x.i)} ${socTag(x.r)}`, weight: 1.1, videos: [{ type: 'standings', si: s.index, ri: x.i }], kind: 'standings' });
     }
+    if (x.kind === 'title') out.push(...socChampions(c, s, x));
   }
   // fans' own takes, a few a weekend
   for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);
@@ -268,7 +271,59 @@ function socTeamWin(rnd, s, w, tm, r, feat = null) {
   const ln = nameParts(gName(s, w))[0] || lastName(gName(s, w)); const gp = r ? gpTitle(r) : ''; // teams call their drivers by first name
   if (feat === 'slam') return `A GRAND SLAM FOR ${ln.toUpperCase()}! 🏆 Pole, the win, the fastest lap and every single lap led in the ${gp}.`;
   if (feat === 'hat') return `HAT-TRICK! 🎩 Pole, win and fastest lap for ${ln} in the ${gp}.`;
-  return socPick(rnd, [`P1 FOR ${ln.toUpperCase()}! 🏆 What a drive in the ${gp}.`, `${ln} WINS THE ${gp.toUpperCase()}! 🏁 Incredible work from everyone.`, `Race winners. 🥇 ${ln} brings it home.`, `That's a win! ${ln} is unstoppable today. 🔥`, `GET IN THERE ${ln.toUpperCase()}! 🙌 ${gp} winners.`]);
+  return socPick(rnd, [`YESS! ${ln} wins in ${gpThe(r?.name || '')}! 🏆`, `P1 FOR ${ln.toUpperCase()}! 🏆 What a drive in the ${gp}.`, `${ln} WINS THE ${gp.toUpperCase()}! 🏁 Incredible work from everyone.`, `Race winners. 🥇 ${ln} brings it home.`, `That's a win! ${ln} is unstoppable today. 🔥`, `GET IN THERE ${ln.toUpperCase()}! 🙌 ${gp} winners.`]);
+}
+/** The drivers a fan's post is about, as tags: #Verstappen #Norris. */
+const socTags = (s, ...ids) => [...new Set(ids.filter(Boolean))].map(d => ' #' + lastName(gName(s, d)).normalize('NFD').replace(/[^A-Za-z0-9]/g, '')).filter(t => t.length > 2).join('');
+/** The lap a car stopped on (null where the game's laps aren't known), and whether contact with another car put it out. */
+function socOutLap(sd, d) {
+  const g = sd?.game, n = g?.finished?.[d] ?? g?.laps?.[d]?.length; if (n == null) return { lap: null, hit: false }; const tot = g.totalLaps || Infinity, lap = Math.min(tot, n + 1);
+  const hit = (g.incidents || []).some(q => q.out === d || (q.a === d || q.b === d) && q.lap >= lap - 1 && (!q.dmg || q.dmg.includes(d))); return { lap, hit };
+}
+/** Cars that stop during the race, as it happens: F1 says so on the lap, then the team. Not where contact with another driver did it, which has posts and a story of its own. */
+function socOutLive(c, s, x, ctx) {
+  const k = x.kind === 'sprint' ? 'SPR' : 'R', sd = s.weekends[x.r.id]?.sessions?.[k], out = []; if (!sd?.game?.laps) return out;
+  for (const row of sd.results || []) {
+    if (row.st !== 'DNF') continue; const { lap, hit } = socOutLap(sd, row.d); if (lap == null || hit) continue; const d = row.d, full = gName(s, d), L = lastName(full), fn = nameParts(full)[0] || L, tm = teamAt(s, d, x.i) || teamOf(s, d), seq = ctx.at(x.i, k, lap), rnd = seeded(`out${x.id}-${d}`);
+    out.push({ id: `rf:${x.id}-${d}`, seq: seq + 0.0006, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.2, kind: 'live', topic: { d, kinds: ['retireLive'], mood: 'sad' }, text: `LAP ${lap} 🛑 ${socPick(rnd, [`${L} is out of the race`, `${full}’s race is over`, `${L} has stopped and is out`, `${full} retires from the ${k === 'SPR' ? 'sprint' : 'race'}`])}. ${socTag(x.r)}` });
+    if (tm) out.push({ id: `rt:${x.id}-${d}`, seq: seq + 0.0016, i: x.i, r: x.r, acct: socAcct(c, s, 'team', tm.id), weight: 0.9, kind: 'live', topic: { d, t: tm.name, kinds: ['retireTeam', 'retireTeam', 'retireLive'], mood: 'sad' }, text: socPick(rnd, [`${fn}’s race is over. Not how we wanted today to go. 💔`, `We have to retire ${fn}’s car. Gutted.`, `That’s the end of the ${k === 'SPR' ? 'sprint' : 'race'} for ${fn}. Sorry, ${fn}. 😞`, `${fn} is out. We’ll look into what happened and come back stronger.`, `Unfortunately ${fn} has had to stop. Heads up, everyone. 💔`]) });
+  }
+  return out;
+}
+/**
+ * How the race went for each team, in its own words: the better-placed driver first, then the other (by first name, as
+ * teams do). [{ id, text, mate (what the winner's team adds about its other driver), weight, topic }], best first.
+ */
+function socTeamDay(c, s, i) {
+  const r = activeRounds(s)[i], sd = s.weekends[r?.id]?.sessions?.R; if (!sd?.done) return []; const st = seasonStatsCache(s), by = new Map(); const pl = gpThe(r.name);
+  sd.results.forEach((x, k) => { const t = teamAt(s, x.d, i) || teamOf(s, x.d); if (!t) return; if (!by.has(t.id)) by.set(t.id, { t, L: [] }); const b = st[x.d]?.byRound?.[r.id], g = b?.g ?? b?.q; by.get(t.id).L.push({ d: x.d, st: x.st, pos: OUT.includes(x.st) ? 99 : k + 1, up: typeof g === 'number' && !OUT.includes(x.st) ? g - k - 1 : 0, g, n: nameParts(gName(s, x.d))[0] || lastName(gName(s, x.d)), lap: x.st === 'DNF' ? socOutLap(sd, x.d).lap : null }); });
+  return [...by.values()].map(({ t, L }) => {
+    L.sort((a, b) => a.pos - b.pos); const [a, b] = L, rnd = seeded(`td${s.index}-${i}-${t.id}`), P = (...v) => socPick(rnd, v); const o = { id: t.id, pos: a.pos, d: a.d };
+    const gone = (q) => q.st === 'DNS' ? `${q.n} didn’t get to start.` : q.st === 'DSQ' ? `${q.n} was disqualified.` : q.lap ? P(`${q.n} unfortunately retired on lap ${q.lap}.`, `Sadly ${q.n}’s race ended on lap ${q.lap}.`, `No finish for ${q.n}, who had to stop on lap ${q.lap}.`) : `${q.n} unfortunately didn’t finish.`;
+    const then = (q, first) => !q ? '' : q.pos === 99 ? gone(q) : q.pos === 2 && first === 1 ? `And ${q.n} makes it a ONE-TWO! 🥈` : q.pos <= 3 ? `${q.n} is on the podium too, in P${q.pos}! ${q.pos === 2 ? '🥈' : '🥉'}` : q.pos <= 10 ? (q.up >= 5 ? `${q.n} climbs from P${q.g} to P${q.pos} for more points.` : P(`${q.n} comes home in ${ordWord(q.pos)} to score some ${q.pos <= 6 ? 'big' : 'crucial'} points.`, `${q.n} adds more points in P${q.pos}.`, `${q.n} brings the other car home in P${q.pos}.`)) : P(`${q.n} finishes P${q.pos}, just not our day on that side of the garage.`, `${q.n} crosses the line in P${q.pos}.`, `P${q.pos} for ${q.n}.`);
+    o.mate = b ? ' ' + then(b, a.pos) : '';
+    if (a.pos === 1) o.text = `YESS! ${a.n} wins in ${pl}. 🏆${o.mate}`;
+    else if (a.pos <= 3) o.text = `${P('PODIUM!', 'YES!', 'GET IN!', 'What a result!')} ${a.pos === 2 ? '🥈' : '🥉'} ${P(`${a.n} takes P${a.pos} in ${pl}.`, `${a.n} is on the podium in ${pl}.`)}${o.mate}`;
+    else if (b && b.pos <= 10) o.text = `${P('Double points! 💪', 'Both cars in the points! 🙌', 'A strong day for the team. 💪')} ${a.up >= 5 ? `${a.n} climbs from P${a.g} to P${a.pos}` : P(`P${a.pos} for ${a.n}`, `${a.n} finishes ${ordWord(a.pos)}`)} and ${b.n} ${P(`follows in P${b.pos}`, `comes home ${ordWord(b.pos)}`, `takes P${b.pos}`)} in ${pl}.`;
+    else if (a.pos <= 10) o.text = `${P('Points on the board.', 'We’ll take that.', 'Good points today. 👊')} ${a.up >= 5 ? `${a.n} charges from P${a.g} to P${a.pos} in ${pl}.` : P(`${a.n} brings it home in P${a.pos} in ${pl}.`, `P${a.pos} for ${a.n} in ${pl}.`)}${o.mate}`;
+    else if (a.pos < 99) o.text = `${P(`No points in ${pl} this time.`, `Not the result we wanted in ${pl}.`, `A long afternoon in ${pl}.`)} ${a.n} finishes P${a.pos}${!b ? '.' : b.pos < 99 ? ` and ${b.n} P${b.pos}.` : `. ${gone(b)}`} ${P('We’ll regroup and go again.', 'Back to work. 💪', 'On to the next one.')}`;
+    else o.text = `${P('One to forget.', 'A painful day.', 'That hurts.')} 💔 ${L.map(gone).join(' ')} ${P('Thanks for sticking with us.', 'We’ll be back.', 'Heads up, we go again.')}`;
+    return { ...o, text: `${o.text} ${socTag(r)}`, weight: a.pos <= 3 ? 1 : a.pos <= 10 ? 0.7 : 0.5, topic: { d: a.pos === 99 ? null : a.d, t: t.name, kinds: [a.pos <= 3 ? 'teamPodium' : a.pos <= 10 ? 'teamPoints' : a.pos < 99 ? 'teamNone' : 'teamOut'], mood: a.pos <= 10 ? 'joy' : 'kind', podium: a.pos <= 3 ? a.d : null } };
+  }).sort((a, b) => a.pos - b.pos);
+}
+/** A title won: the champion and the team post about the drivers' title; the team and both its drivers about the constructors'. (Never as you.) */
+function socChampions(c, s, x) {
+  const out = [], at = x.seq ?? 0, id = x.titleGfx?.ids?.[0]; if (x.titleGfx?.mode !== 'won' || !id || !/(wdc|wcc)$/.test(x.id)) return out; const rnd = seeded('ch' + x.id), P = (...v) => socPick(rnd, v); const base = { i: x.i, r: x.r, own: 'title' };
+  if (x.titleGfx.kind === 'driver') {
+    const tm = teamAt(s, id, x.i) || teamOf(s, id), fn = nameParts(gName(s, id))[0] || lastName(gName(s, id)), n = (id === PLAYER_ID ? 0 : D.DRIVER_BIO[id]?.titles?.length || 0) + c.seasons.slice(0, s.index).filter(q => roundsDone(q) === activeRounds(q).length && driverStandings(q)[0]?.id === id).length + 1; const videos = [{ type: 'champion', si: s.index, ri: x.i, id }], topic = { d: id, t: tm?.name, kinds: ['titleDriver'], mood: 'joy', champ: id };
+    if (id !== PLAYER) out.push({ ...base, id: 'dt:' + x.id, seq: at + 0.02, acct: socAcct(c, s, 'driver', id), weight: 3.5, videos, topic, text: n > 1 ? `${P(`${n}-TIME WORLD CHAMPION`, `WORLD CHAMPION. Number ${n}`, `${n} TIMES WORLD CHAMPION`)} 🏆 ${P('It never gets old. Thank you to every single person in this team.', 'To do this again with this group of people means everything. Thank you.', 'I still can’t believe it. This one belongs to all of us.')}` : `${P('WORLD CHAMPION', 'I AM THE WORLD CHAMPION', 'WE DID IT. WORLD CHAMPION')} 🏆 ${P('I have dreamed of writing that since I was a kid in a kart.', 'No words. Thank you to my family, to the team, to every one of you.', 'All the early mornings, all the long drives to the track. It was for this.')}` });
+    if (tm) out.push({ ...base, id: 'tt:' + x.id, seq: at + 0.03, acct: socAcct(c, s, 'team', tm.id), weight: 2.6, videos, topic: { ...topic, kinds: ['titleDriver', 'titleDriver', 'title'] }, text: P(`${gName(s, id).toUpperCase()}. WORLD CHAMPION. 🏆 What a season, ${fn}. We are so proud of you.`, `OUR DRIVER IS THE WORLD CHAMPION! 🏆 Take a bow, ${fn}. You earned every point of it.`, `${s.year} WORLD CHAMPION: ${fn.toUpperCase()}! 🏆 Thank you for an unforgettable year.`) });
+  } else {
+    const tm = s.teams.find(t => t.id === id); if (!tm) return out; const L = tm.drivers.filter(d => d && s.drivers[d]), fn = L.map(d => nameParts(gName(s, d))[0] || lastName(gName(s, d))); const videos = [{ type: 'teamchamp', si: s.index, ri: x.i, id }];
+    out.push({ ...base, id: 'ct:' + x.id, seq: at + 0.03, acct: socAcct(c, s, 'team', id), weight: 2.8, videos, topic: { t: tm.name, kinds: ['titleTeam'], mood: 'joy', crew: L }, text: P(`CONSTRUCTORS’ CHAMPIONS! 🏆 For everyone at the track and everyone back at the factory. This is yours.`, `WE ARE THE ${s.year} CONSTRUCTORS’ CHAMPIONS! 🏆 Thank you ${listJoin(fn)}, and thank you to every person in this team.`, `CHAMPIONS OF THE WORLD! 🏆 ${listJoin(fn)}, the crew, the factory: what a team.`) });
+    L.filter(d => d !== PLAYER).forEach((d, k) => { const q = seeded('cd' + x.id + d); out.push({ ...base, id: `cd:${x.id}-${d}`, seq: at + 0.02 - k * 0.001, acct: socAcct(c, s, 'driver', d), weight: 1.8, topic: { d, t: tm.name, kinds: ['titleMates'], mood: 'joy' }, text: `${[['CONSTRUCTORS’ CHAMPIONS', 'So proud of this team', 'What a team'], ['Champions, together', 'We are the champions', 'That one is for the factory']][k % 2][Math.floor(q() * 3)]} 🏆 ${socPick(q, [`Everyone at ${tm.name} worked day and night for this.`, 'Every mechanic, every engineer, everyone at the factory: thank you.', 'Proud to drive for these people. Time to celebrate.'])}` }); });
+  }
+  return out;
 }
 /** A win's extras: 'slam' (pole, win, fastest lap and every lap led, where the laps are known), 'hat' (pole, win, fastest lap), or null. */
 function socWinFeat(s, i, w) {
@@ -306,7 +361,7 @@ function socLive(c, s, x, ctx) {
   const n = big ? 2 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 2);
   for (let q = 0; q < n; q++) {
     const kind = x.kind === 'battle' ? 'battleLive' : 'contactLive'; const f = socFan(`lv${x.id}-${q}`, c, s, null, null);
-    posts.push(socFanPost(f, `lv:${x.id}-${q}`, seq + 0.001 * (q + 1), x.i, x.r, socLine(f, kind, { d: a ? L(a) : '', o: b ? L(b) : '', t: teamOf(s, a)?.name, gp: x.r?.name }, kind === 'battleLive' ? 'joy' : 'fun') + (f.rnd() < 0.5 ? ` · Lap ${lap}` : '')));
+    posts.push(socFanPost(f, `lv:${x.id}-${q}`, seq + 0.001 * (q + 1), x.i, x.r, socLine(f, kind, { d: a ? L(a) : '', o: b ? L(b) : '', t: teamOf(s, a)?.name, gp: x.r?.name }, kind === 'battleLive' ? 'joy' : 'fun') + socTags(s, a, b), { d: a, o: b, kinds: [kind === 'battleLive' ? 'reBattle' : 'reContact'], mood: 'fun' }));
   }
   // a big moment: F1 calls it on the lap, knowing no more than what is happening then
   if (big && a && b) posts.push({ id: 'lvf:' + x.id, seq: seq + 0.0005, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 1.4, kind: 'live', ...(x.kind === 'battle' ? { duel: { a, b } } : { clash: { a, b } }),
@@ -321,9 +376,9 @@ function socLatePasses(s, i, k) {
   const out = []; for (let q = Math.max(1, N - 5); q < N; q++) { const a = lead(q), b = lead(q - 1); if (a && b && a !== b) out.push({ lap: q + 1, a, b }); }
   return out;
 }
-/** A fan's own post. */
-function socFanPost(f, id, seq, i, r, text) {
-  return { id, seq, i, r, acct: { kind: 'fan', id: f.handle, name: f.name, handle: f.handle, tick: null, followers: 200 + Math.round(f.rnd() * 9000), av: (z) => `<span class="sp-av" style="width:${z}px;height:${z}px;background:${f.col}">${esc(f.init)}</span>` }, text, weight: 0.3, fan: true };
+/** A fan's own post. topic: what it's about, for the replies: { d, o (drivers), kinds (of lines), mood }. */
+function socFanPost(f, id, seq, i, r, text, topic) {
+  return { id, seq, i, r, acct: { kind: 'fan', id: f.handle, name: f.name, handle: f.handle, tick: null, followers: 200 + Math.round(f.rnd() * 9000), av: (z) => `<span class="sp-av" style="width:${z}px;height:${z}px;background:${f.col}">${esc(f.init)}</span>` }, text, weight: 0.3, fan: true, topic };
 }
 /** Fans' own posts for round i: the winner, someone struggling, contact, a hot take. */
 function socFanPosts(c, s, i) {
@@ -340,8 +395,9 @@ function socFanPosts(c, s, i) {
   items.slice(0, 4).forEach((it, k) => {
     const f = socFan(`fp${s.index}-${i}-${k}`, c, s, null, it.sup || null);
     const tm = it.d ? teamOf(s, it.d) : null;
-    out.push({ id: `fan:${s.index}-${i}-${k}`, seq: i * 10 + 4.6 + k * 0.07, i, r, acct: { kind: 'fan', id: f.handle, name: f.name, handle: f.handle, tick: null, followers: 200 + Math.round(f.rnd() * 9000), av: (z) => `<span class="sp-av" style="width:${z}px;height:${z}px;background:${f.col}">${esc(f.init)}</span>` },
-      text: socLine(f, it.kind, { d: it.d ? lastName(gName(s, it.d)) : '', o: it.o ? lastName(gName(s, it.o)) : '', t: tm?.name, gp: r.name }, /dnf/i.test(it.kind) ? 'kind' : /win/.test(it.kind) ? 'joy' : /Blame/.test(it.kind) ? 'mad' : 'fun') + (f.rnd() < 0.4 ? ' ' + socTag(r) : ''), weight: 0.3, fan: true });
+    const K = it.kind, re = K === 'winHome' ? ['reHome', 'reWin'] : K === 'winFor' ? ['reWin'] : K === 'dnf' ? ['reDnf'] : K === 'contactEven' ? ['reEven'] : /Blame/.test(K) ? ['reBlame'] : K === 'standingsDone' ? ['reStandingsDone'] : /^standings/.test(K) ? ['reStandings'] : ['reGeneral'];
+    const turn = K === 'contactBlameB'; // (this one blames the other driver)
+    out.push(socFanPost(f, `fan:${s.index}-${i}-${k}`, i * 10 + 4.6 + k * 0.07, i, r, socLine(f, it.kind, { d: it.d ? lastName(gName(s, it.d)) : '', o: it.o ? lastName(gName(s, it.o)) : '', t: tm?.name, gp: r.name }, /dnf/i.test(it.kind) ? 'kind' : /win/.test(it.kind) ? 'joy' : /Blame/.test(it.kind) ? 'mad' : 'fun') + socTags(s, it.d, it.o) + (!it.d || f.rnd() < 0.4 ? ' ' + socTag(r) : ''), { d: turn ? it.o : it.d, o: turn ? it.d : it.o, kinds: re, mood: K === 'dnf' ? 'kind' : /^win/.test(K) ? 'joy' : 'fun' }));
   });
   return out;
 }
@@ -368,10 +424,10 @@ function socReplies(c, s, p, n = 4) {
   if (x?.kind === 'quali' && x.r) { const sd = s.weekends[x.r.id]?.sessions?.[/sprint/i.test(x.kicker || '') ? 'SQ' : 'Q']; for (const [k, row] of (sd?.results || []).slice(1, 3).entries()) if (rnd() < 0.55) out.push({ acct: socAcct(c, s, 'driver', row.d), text: socPick(seeded('fr' + p.id + row.d), [`P${k + 2}, close one. Tomorrow is a long race.`, 'So close! Happy with the car though.', 'A few hundredths... we go again tomorrow 🤏', 'Good starting spot, let\'s make it count.', 'Front of the grid, that will do.', 'Solid session. Race pace looks good.']) }); }
   // (no driver replies under practice)
   // under a team's win post: the winner thanks the team, the teammate chips in
-  if (p.own === 'team' && p.winner) {
+  if (p.own === 'team' && p.winner) { const sdR = s.weekends[p.r?.id]?.sessions?.R;
     const tm = s.teams.find(t => t.id === p.acct.id); const mate = tm?.drivers.find(d => d && d !== p.winner);
     if (p.winner !== PLAYER) out.push({ acct: socAcct(c, s, 'driver', p.winner), text: socPick(seeded('tt' + p.id), ['Thank you team ❤️', 'Couldn\'t have done it without you all 🙏', 'What a car today. Thank you!', 'Proud of every single one of you', 'Team effort 💪']) });
-    if (mate && mate !== PLAYER && rnd() < 0.7) out.push({ acct: socAcct(c, s, 'driver', mate), text: socPick(seeded('tm' + p.id), ['Great job mate 👏', 'Well deserved! Big points for the team', 'Congrats! My turn next time 😉', 'Massive result for all of us', 'Brilliant drive 🙌']) });
+    if (mate && mate !== PLAYER && rnd() < 0.7) out.push({ acct: socAcct(c, s, 'driver', mate), text: socPick(seeded('tm' + p.id), OUT.includes(sdR?.results.find(v => v.d === mate)?.st) ? ['Brilliant, mate 👏 At least one of us had a good day', 'So happy for you and the team. My turn next time 😉', 'That cheers me up. Well done! 🙌'] : ['Great job mate 👏', 'Well deserved! Big points for the team', 'Congrats! My turn next time 😉', 'Massive result for all of us', 'Brilliant drive 🙌']) });
   }
   // under a driver's pole or win post: the teammate and a rival or two congratulate them
   if (p.own === 'win' || p.own === 'pole') {
@@ -380,11 +436,20 @@ function socReplies(c, s, p, n = 4) {
     const who = [...(mate && mate !== PLAYER ? [mate] : []), others[Math.floor(rnd() * others.length)]].filter(Boolean);
     for (const o of who) if (rnd() < 0.75) out.push({ acct: socAcct(c, s, 'driver', o), text: socPick(seeded('cg' + p.id + o), p.own === 'win' ? ['Congrats mate, well driven 👏', 'Deserved today. Enjoy it!', 'Strong race 💪', 'Well done, see you next weekend', 'Good one 🏆'] : ['Nice lap 👏', 'Great lap mate, see you at turn 1 😉', 'Strong one! Tomorrow is another day', 'Fast today 🔥']) });
   }
+  // a title: the runner-up and the teammate congratulate the champion; the drivers thank their team
+  if (p.topic?.champ) { const d = p.topic.champ, run = driverStandings(s, seasonStats(s, p.i + 1)).find(v => v.id !== d)?.id, mate = teamOf(s, d)?.drivers.find(v => v && v !== d); for (const [o, T] of [[run, ['Congratulations, champion. You earned it. See you next year 😉', 'Fair play, what a season. Congratulations 👏', 'Pushed you all the way. Well deserved 🤝']], [mate, ['World champion in the other garage! So well deserved 👏', 'Congrats mate! Drinks are on you 🍾', 'What a season you’ve had. Congratulations 🏆']]]) if (o && o !== PLAYER && !out.some(v => v.acct.id === o)) out.push({ acct: socAcct(c, s, 'driver', o), text: socPick(seeded('cc' + p.id + o), T) }); if (p.own === 'title' && p.acct.kind === 'team' && d !== PLAYER) out.unshift({ acct: socAcct(c, s, 'driver', d), text: socPick(seeded('cq' + p.id), ['Love you guys. We did this together ❤️', 'Best team in the world. Thank you 🙏', 'Couldn’t have done it without any of you ❤️']) }); }
+  if (p.topic?.podium && p.topic.podium !== PLAYER && rnd() < 0.8) out.push({ acct: socAcct(c, s, 'driver', p.topic.podium), text: socPick(seeded('tp' + p.id), ['Great work today team 💪', 'Happy with that one. Thank you all 🙏', 'On the podium together ❤️', 'You gave me a great car. Thanks!']) });
+  // a post that says what it's about: every comment is about that, and those drivers
+  if (p.topic) {
+    const T = p.topic, who = [T.d, T.o].filter(Boolean), V = { d: T.d ? L(T.d) : '', o: T.o ? L(T.o) : '', t: T.t || (T.d ? teamOf(s, T.d)?.name : ''), gp: p.r?.name };
+    for (const t of T.kinds.flatMap(q => SF_LINES[q])) if (p.text.toLowerCase().includes(t.replace(/\{(\w)\}/g, (m, k) => V[k] || '').toLowerCase())) used.add(t); // (nobody repeats the post)
+    for (let k = 0, got = 0; got < n && k < n + 10; k++) { const b4 = out.length; add(fanOf(k, who.length ? who[Math.floor(rnd() * who.length)] : null), T.kinds[Math.floor(rnd() * T.kinds.length)], V, T.mood || 'fun'); got += out.length - b4; } return out;
+  }
   // your post about a rivalry: your rival's fans come for you, the rest pick sides
   const cx = x || p; // (F1's post about contact has no story of its own)
   const clash = p.clash || (x?.kind === 'incident' && x.replay?.ds ? { a: x.replay.ds[0], b: x.replay.ds[1] } : x?.feud ? { a: x.feud.a, b: x.feud.b, rival: true } : p.rival ? { a: PLAYER, b: p.rival, rival: true } : null);
   if (p.kind === 'live' && (clash || p.duel)) { // during the race: what they see, not a verdict
-    const { a, b } = p.duel || clash; for (let k = 0; k < n; k++) add(fanOf(k, rnd() < 0.5 ? a : b), p.duel ? 'battleLive' : 'contactLive', { d: L(a), o: L(b) }, p.duel ? 'joy' : 'fun'); return out;
+    const { a, b } = p.duel || clash; for (let k = 0; k < n; k++) add(fanOf(k, rnd() < 0.5 ? a : b), p.duel ? 'reBattle' : 'reContact', { d: L(a), o: L(b) }, p.duel ? 'joy' : 'fun'); return out;
   }
   if (clash) {
     const meIn = clash.a === PLAYER || clash.b === PLAYER; const other = clash.a === PLAYER ? clash.b : clash.a; const V = { d: L(PLAYER), o: L(other) };
@@ -437,7 +502,7 @@ function socReplies(c, s, p, n = 4) {
     if (K === 'sprint') return { d, kinds: ['winFor'] };
     if (K === 'practice' || K === 'friday') return { d, kinds: ['practice'] };
     if (K === 'dotd') { const b = s.drivers[d] ? seasonStatsCache(s)[d]?.byRound?.[p.r?.id] : null; const g = b?.g ?? b?.q; return { d, kinds: typeof g === 'number' && typeof b?.r === 'number' && g - b.r >= 5 ? ['dotd', 'dotdClimb'] : ['dotd'] }; }
-    if (p.pass) return { d: p.pass.a, o: p.pass.b, kinds: ['pass'] };
+    if (p.pass) return { d: p.pass.a, o: p.pass.b, kinds: ['pass', 'rePass'] };
     if (p.kind === 'live') return { d: null, kinds: ['start'] };
     if (K === 'ratings') return { d: null, kinds: ['ratings'] };
     if (K === 'calendar') return { d: null, kinds: ['calendar'] };
@@ -455,7 +520,7 @@ function socReplies(c, s, p, n = 4) {
     if (K === 'standings' || p.kind === 'standings') { const v = tit(); return { d: v.d, o: v.o, kinds: [v.kind] }; }
     if (K === 'battle') { const [a, b] = sx.replay?.ds || []; return { d: a, o: b, kinds: ['battle'] }; }
     if (p.mine) return { d: PLAYER, kinds: ['youPost'] };
-    return { d, kinds: ['general'] };
+    return d ? { d, kinds: ['support'] } : { d, kinds: ['reGeneral'] };
   };
   const W = about(); const mine = p.mine && W.kinds[0] !== 'youPost';
   for (let k = 0, got = 0; got < n && k < n + 8; k++) {
@@ -472,7 +537,7 @@ function renderStories() {
   const c = career(); const s = curSeason(); const cfg = socCfg(); const me = socMe(c);
   const all = socPosts(c, s); const rounds = activeRounds(s); const nr = nextRound(s);
   const prof = ui.socProfile || null;
-  const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday', 'live', 'battle', 'incident']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']]];
+  const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday', 'live', 'battle', 'incident', 'win', 'pole', 'team']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']]];
   const fil = FIL.find(x => x[0] === ui.socFilter) || FIL[0];
   const kindOf = (p) => p.fan ? 'fan' : p.mine ? 'me' : p.kind || p.story?.kind || p.own;
   const rf = ui.storyRound ?? 'all'; const inRound = (p) => rf === 'all' || (rf === 'pre' ? p.i < 0 : p.i === +rf);
