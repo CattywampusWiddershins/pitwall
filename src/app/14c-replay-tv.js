@@ -93,21 +93,48 @@ function r3Doing(i) {
   return { ...none, spd: Math.min(370, d / (H / 2 * (P.length - 1)) * 3.6), thr: null, brk: null };
 }
 
-/** Which of a car's wings are open, as the game said: { front, rear, known }. A 2026 car's straight mode, full or partial (the front alone); DRS on an older one. Closed where it wasn't recorded. */
+/**
+ * Which of a car's wings are open: { front, rear, known }. A 2026 car's straight mode, full or partial (the front alone); DRS
+ * on an older one. As the game said where that was recorded, else worked out (r3WingGuess).
+ */
 function r3Aero(i) {
-  const S = R3.src, d = S.drive?.(i, S.time()), new26 = S.cars.find(c => c.i === i)?.year >= 2026; if (new26 ? d?.aero == null || d.ot == null : d?.aero == null && d?.drs == null) return { front: false, rear: false, known: false };
+  const S = R3.src, t = S.time(), d = S.drive?.(i, t), new26 = S.cars.find(c => c.i === i)?.year >= 2026; if (new26 ? d?.aero == null || d.ot == null : d?.aero == null && d?.drs == null) {
+    const on = (q) => S.drive?.(i, Math.max(0, t + q))?.thr > 90; return r3WingGuess(S.when?.(i, t), d?.thr <= 90 && on(-0.4) && on(0.4) ? { ...d, thr: 100 } : d, new26); // (a lift for a gear change doesn’t close them)
+  }
   return d.aero != null ? { front: new26 && d.aero > 0, rear: d.aero === 1, known: true } : { front: false, rear: !!d.drs, known: true };
 }
-
 /**
- * Whether a car has Overtake (or DRS) this lap: decided once, where it last passed the detection point, by whether it was
- * within a second of the car ahead there, and kept until it comes round again. The game's own answer where it was recorded.
+ * The wings where they weren't recorded: open with over 90% throttle in one of the track's zones (from the game's own files).
+ * In the rain a 2026 car has partial straight mode, in fewer zones, and nobody has DRS. In a race DRS also takes being within
+ * a second of the car ahead at the zone's detection point, from lap 2 on. A recording without the pedals: at racing speed and no
+ * safety car (its distances, once a second, are too rough to see the braking, and the zones end about there). w: the moment, as a recording's { smp, i, T }, or { u (how far round the lap), free (DRS for all) }.
  */
-const R3_DETECT = 0.95; // how far round the lap that is: before the last corner
-function r3Detected(i) {
-  const smp = RP.data.samples, k = replayIdx(RP.T), C = TV.seen ||= {}; if (C[i]?.k === k && C[i].smp === smp) return C[i].on; const at = (j) => smp[j].f.find(x => x[0] === i); const own = smp[k].x?.[i]; let on = !!own?.[7] || own?.[11] > 0; if (own?.[11] === 0) return false;
-  if (!on) { const len = TV.len?.smp === smp ? TV.len.v : (TV.len = { smp, v: Math.max(1000, ...smp.map(S => Math.max(0, ...S.f.map(x => x[3] || 0)))) }).v, D1 = len * R3_DETECT; for (let j = k; j > 0 && j > k - 240; j--) { const b = at(j), a = at(j - 1); if (!a || !b) break; if (a[3] < D1 && (b[3] >= D1 || b[2] > a[2])) { on = b[5] > 0 && b[5] < 1000 && b[1] > 1 && !b[6] && !smp[j].sc; break; } } }
-  C[i] = { k, smp, on }; return on;
+function r3WingGuess(w, d, new26) {
+  const no = { front: false, rear: false, known: false }, shut = { ...no, known: true }, Z = R3.world?.wings; if (!w || !Z || !(Z.x.length + Z.drs.length)) return no; let { u } = w, thr = d?.thr, wet = false, me = null, k = 0;
+  if (w.smp) {
+    const { smp, i } = w, len = R3.world.length; k = smpIdx(smp, w.T); const at = (j) => smp[j]?.f.find(x => x[0] === i), A = at(k), B = at(k + 1); if (!A) return no; if (A[6] || A[7] !== 2) return shut; const gone = (a, b) => b[3] - a[3] + (b[2] - a[2]) * len, p = B ? Math.max(0, Math.min(1, (w.T - smp[k].t) / (smp[k + 1].t - smp[k].t || 1))) : 0;
+    me = A; u = (A[3] + (B ? gone(A, B) * p : 0)) / len; wet = r3Rain(smp, k);
+    if (thr == null) { const a = at(Math.max(0, k - 1)), j = [k + 2, k + 1, k].find(q => at(q)), v = a && j > k - 1 ? gone(a, at(j)) / (smp[j].t - smp[Math.max(0, k - 1)].t || 1) : 0; thr = v > 33 && !smp[k].sc ? 100 : 0; }
+  }
+  if (!isFinite(u)) return no; u = (u % 1 + 1) % 1; const inside = (L) => L.find(([a, b]) => a <= b ? u >= a && u <= b : u >= a || u <= b);
+  if (new26) { const on = thr > 90 && !!inside(wet ? Z.xp : Z.x); return { front: on, rear: on && !wet, known: true }; }
+  const z = inside(Z.drs); if (!me && !w.free) return no; if (!z || !(thr > 90) || wet) return shut; if (w.free) return { ...shut, rear: true };
+  return { ...shut, rear: r3Close(w.smp, k, w.i, r3Det(Z, z[0]), 2) };
+}
+/** The last DRS detection point before a place on the lap. */
+const r3Det = (Z, u) => Z.det.reduce((m, d) => m == null || (u - d + 1) % 1 < (u - m + 1) % 1 ? d : m, null);
+/** Whether it was raining at a moment of a recording (the weather is kept when it changes). */
+function r3Rain(smp, k) { let R = r3Rain.by?.smp === smp ? r3Rain.by : null; if (!R) { R = r3Rain.by = { smp, L: [] }; smp.forEach((S, j) => { if ('w' in S) R.L.push([j, S.w?.now >= 3]); }); } let on = false; for (const [j, r] of R.L) { if (j > k) break; on = r; } return on; }
+/** Whether a car was within a second of the one ahead where it last passed a point of the lap (D, its share of it), on this lap or the one before it, no earlier than lap `from`. */
+function r3Close(smp, k, i, D, from = 0) {
+  if (D == null) return false; const M = r3Close.m?.smp === smp ? r3Close.m : (r3Close.m = { smp, by: new Map() }), id = `${i}:${D}`, was = M.by.get(id); if (was?.k === k) return was.on; const at = (j) => smp[j].f.find(x => x[0] === i), D1 = R3.world.length * D; let on = false;
+  for (let j = k; j > 0 && j > k - 240; j--) { const b = at(j), a = at(j - 1); if (!a || !b) break; if (a[3] < D1 && (b[3] >= D1 || b[2] > a[2])) { on = a[2] >= from && b[5] > 0 && b[5] < 1000 && b[1] > 1 && !b[6] && !smp[j].sc; break; } }
+  M.by.set(id, { k, on }); return on;
+}
+/** Whether a car has Overtake (or DRS) to use: decided where it last passed the detection point. The game's own answer where it was recorded. */
+function r3Detected(i, new26) {
+  const smp = RP.data.samples, k = replayIdx(RP.T), own = smp[k].x?.[i]; if (own?.[7] || own?.[11] > 0) return true; if (own?.[11] === 0) return false; const Z = R3.world?.wings, me = smp[k].f.find(x => x[0] === i); if (!R3.world || !me) return false;
+  return new26 ? r3Close(smp, k, i, Z?.ot ?? 0.95) : !r3Rain(smp, k) && r3Close(smp, k, i, Z?.det.length ? r3Det(Z, me[3] / R3.world.length) : 0.95, 2);
 }
 
 /* ---- two cars' speeds ---- */
@@ -318,13 +345,13 @@ function r3Hud(S, f, onb, t) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
     H = TV.hud = { cv, tex, g2: cv.getContext('2d'), mesh: new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide })) }; H.mesh.renderOrder = 50;
   }
-  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}:${S.more?.() || ''}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
+  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}:${S.more?.() || ''}:${(f.wf || 0).toFixed(3)}:${(f.wr || 0).toFixed(3)}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
 }
 function r3HudDraw(g, S, f) {
   const { w, h } = R3_HUD, d = r3Doing(f.i); g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); if (!d) return; const c = f.c, new26 = c.year >= 2026; const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', cx = w / 2, cy = h / 2;
   const txt = (s, x, y, size, col = '#fff', al = 'center', wt = 700) => { g.font = `${wt} ${size}px ${FONT}`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); }; const round = (x, y, a, b, r) => { g.beginPath(); g.roundRect(x, y, a, b, r); }; const arc = (r, a, b, wd, col) => { g.beginPath(); g.arc(cx, cy, r, a, b, b < a); g.lineWidth = wd; g.strokeStyle = col; g.stroke(); };
   const field = S.laps ? [] : RP.L.field || [], me = field.find(x => x.i === f.i); const sc = S.laps ? 0 : RP.data.samples[replayIdx(RP.T)].sc;
-  const allowed = !!me && !sc && !me.pit && me.st === 2 && r3Detected(f.i); const aero = r3Aero(f.i), open = aero.front || aero.rear; const boost = d.mode === 3;
+  const allowed = !!me && !sc && !me.pit && me.st === 2 && r3Detected(f.i, new26); const aero = r3Aero(f.i), open = aero.front || aero.rear; const boost = d.mode === 3;
   // the band it's all on, along the halo
   round(20, cy - 172, w - 40, 344, 60); g.fillStyle = 'rgba(8,9,12,.8)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.16)'; g.stroke();
   // the dial
@@ -336,14 +363,14 @@ function r3HudDraw(g, S, f) {
   txt('KM/H', cx, cy - 128, 26, '#d5d9e2'); txt(String(Math.round(d.spd)), cx, cy - 66, 112, '#fff', 'center', 800); txt(`${Math.round(d.spd * 0.62137)} MPH`, cx, cy + 128, 28, '#d5d9e2');
   // Boost is the driver's to use at any time there's charge (lit while it's on); Overtake has to be earned at the detection point
   const pill = (s, y, lit, can, col) => { round(cx - 118, y, 236, 46, 10); g.fillStyle = lit ? col : 'rgba(255,255,255,.08)'; g.fill(); g.lineWidth = 3; g.strokeStyle = lit ? col : can ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.2)'; g.stroke(); txt(s, cx, y + 25, 31, lit ? '#06130b' : can ? '#fff' : 'rgba(255,255,255,.45)', 'center', 800); };
-  pill('BOOST', cy + 2, boost, d.ers == null || d.ers > 1, '#FFD21F'); pill(new26 ? 'OVERTAKE' : 'DRS', cy + 56, new26 ? d.ot === 2 : !!d.drs, d.ot != null ? d.ot > 0 : allowed, '#1FE06A'); // (outlined when it's there to use, lit while it's used)
+  pill('BOOST', cy + 2, boost, d.ers == null || d.ers > 1, '#FFD21F'); pill(new26 ? 'OVERTAKE' : 'DRS', cy + 56, new26 ? d.ot === 2 : aero.rear, d.ot != null ? d.ot > 0 : allowed, '#1FE06A'); // (outlined when it's there to use, lit while it's used)
   // the battery under the pedals' names
   const bx = cx - 400, lab = (s, x, y, al) => txt(s, x, y, 27, '#eef0f5', al, 700); lab(d.brk == null ? 'BRAKE –' : 'BRAKE', cx - 222, cy + 96, 'right'); lab(d.thr == null ? 'THROTTLE –' : 'THROTTLE', cx + 222, cy + 96, 'left'); // (a dash: this recording didn't keep it)
   if (d.flow != null) { lab('RECHARGE', cx - 226, cy + 30, 'right'); lab('DEPLOY', cx + 226, cy + 30, 'left'); }
   const has = d.ers != null; lab('BATTERY', bx + 68, cy - 118, 'center'); g.lineWidth = 5; g.strokeStyle = has ? '#fff' : 'rgba(255,255,255,.5)'; round(bx, cy - 96, 136, 66, 10); g.stroke(); g.fillStyle = g.strokeStyle; g.fillRect(bx + 139, cy - 76, 9, 26); if (has) { g.fillStyle = d.ers > 25 ? '#16A94F' : '#D9480F'; g.fillRect(bx + 8, cy - 88, 120 * Math.min(1, d.ers / 100), 50); } txt(has ? `${Math.round(d.ers)}%` : '–', bx + 68, cy - 61, 38, '#fff', 'center', 800); // (–: this recording didn't keep it)
   // the aero: two flaps, flat on the straights and up in the corners; or the DRS
   const ax = cx + 262; round(ax, cy - 122, 168, 104, 12); g.lineWidth = 4; g.strokeStyle = open ? '#1FE06A' : 'rgba(255,255,255,.4)'; g.stroke();
-  if (!aero.known) { txt(new26 ? 'ACTIVE AERO' : 'DRS', ax + 84, cy - 100, 22, '#d5d9e2'); txt('–', ax + 84, cy - 52, 50, '#fff', 'center', 800); } else if (new26) { txt('ACTIVE AERO', ax + 84, cy - 100, 22, '#d5d9e2'); g.lineWidth = 11; g.lineCap = 'round'; for (const k of [0, 1]) { const on = k ? aero.rear : aero.front, x = ax + 30 + k * 62, y = cy - 52; g.strokeStyle = on ? '#1FE06A' : '#fff'; g.beginPath(); g.moveTo(x, y + (on ? 0 : 14)); g.lineTo(x + 44, y - (on ? 0 : 14)); g.stroke(); } /* (the front wing, then the rear: one flat in partial straight mode) */ g.lineCap = 'butt'; } else { txt('DRS', ax + 84, cy - 68, 60, open ? '#1FE06A' : allowed ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800); }
+  if (!aero.known) { txt(new26 ? 'ACTIVE AERO' : 'DRS', ax + 84, cy - 100, 22, '#d5d9e2'); txt('–', ax + 84, cy - 52, 50, '#fff', 'center', 800); } else if (new26) { txt('ACTIVE AERO', ax + 84, cy - 100, 22, '#d5d9e2'); g.lineWidth = 11; g.lineCap = 'round'; for (const k of [0, 1]) { const v = (k ? f.wr : f.wf) || 0, e = v * v * (3 - 2 * v), a = (1 - e) * 0.72, x = ax + 53 + k * 62, y = cy - 52, X = Math.cos(a) * 24, Y = Math.sin(a) * 24, q = (p, r) => Math.round(p + (r - p) * e); g.strokeStyle = `rgb(${q(255, 31)},${q(255, 224)},${q(255, 106)})`; g.beginPath(); g.moveTo(x - X, y + Y); g.lineTo(x + X, y - Y); g.stroke(); } /* (the front wing, then the rear, turning with the car's own: slanted in corner mode, flat in straight mode; only the front one in partial) */ g.lineCap = 'butt'; } else { txt('DRS', ax + 84, cy - 68, 60, open ? '#1FE06A' : allowed ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800); }
   // the gears along an arc, and the revs under them
   const gx = (k) => ax + 225 + k * 57, gy = (k) => cy - 92 + k * k * 1.3; for (let k = 0; k <= 8; k++) { const on = d.gear != null && (d.gear === k || d.gear < 0 && k === 0); txt(d.gear != null && d.gear < 0 && !k ? 'R' : k ? String(k) : 'N', gx(k), gy(k), on ? 74 : 38, on ? '#fff' : 'rgba(255,255,255,.72)', 'center', 800); }
   txt('GEAR', gx(0), cy - 148, 24, '#b9bfca'); const ry = (k) => gy(k) + 74, full = Math.max(0, Math.min(8, (d.rpm || 0) / 12500 * 8)); g.lineWidth = 12; const line = (to, col) => { g.beginPath(); g.moveTo(gx(0), ry(0)); for (let k = 0.25; k <= to; k += 0.25) g.lineTo(gx(k), ry(k)); g.strokeStyle = col; g.stroke(); }; line(8, 'rgba(255,255,255,.16)'); if (full) line(full, d.rpm > 11600 ? '#FF2B2B' : '#E6E9F0'); txt('RPM x1000', gx(0) - 10, ry(0) + 40, 23, '#b9bfca', 'left'); txt(d.rpm == null ? '–' : (d.rpm / 1000).toFixed(1), gx(3.2), ry(3.2) + 38, 36, '#fff', 'left', 800);

@@ -206,7 +206,7 @@ function r3World(r, tid) {
   }
   const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h) });
   if (scn) scnBuild(scn, S, r, L, tex, ground, geo, bin);
-  const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, across: r.across, gap: r.gap, stats: r.stats };
+  const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
   for (const p of W.pits) { p.at = new Float32Array(p.n); let prev = null; for (let i = 0; i < p.n; i++) { let s = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2).s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; } }
   W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
@@ -466,11 +466,11 @@ function r3Race(c) {
     let line = W.lap, N = r3Near(W, x, z, s0); if (a[6] || b[6]) for (const p of W.pits) { const e = r3Near(W, x, z, null, p); if (Math.abs(e.o) < Math.abs(N.o) && e.d < 12) { N = e; line = p; } }
     const sp = Math.hypot(dx, dz); if (sp < 15) { const on = r3At(W, line, N.s, N.o); dx = on.dx; dz = on.dz; } else { dx /= sp; dz /= sp; } return { x, z, dx, dz, line, s: N.s, o: N.o, w: 0 }; // (near standstill: facing along the road)
   };
-  return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'No active aero in this recording: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
+  return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'Active aero is worked out here: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
     time: () => RP.T, speed: () => RP.speed, playing: () => RP?.playing, play: () => actions['rp-play'](), seek: (t) => { RP.T = t; replayShow(true); },
     setSpeed(v) { RP.speed = v; const b = document.getElementById('rp-speed'), r = document.querySelector('[data-ch="rp-speed"]'); if (b) b.textContent = v + 'x'; if (r) r.value = v; },
     order: () => live().filter(x => x.pos > 0 && x.st === 2).sort((a, b) => a.pos - b.pos).map(x => x.i), tag: (i) => { const x = live().find(q => q.i === i); return x?.pos ? 'P' + x.pos : ''; },
-    shown: () => RP.flt && RP.flt.mode !== 'all' ? replayShown(live()) : null, tyre: (i) => live().find(q => q.i === i)?.c ?? null, drive: (i, T) => r3Drive(smp, i, T),
+    shown: () => RP.flt && RP.flt.mode !== 'all' ? replayShown(live()) : null, tyre: (i) => live().find(q => q.i === i)?.c ?? null, drive: (i, T) => r3Drive(smp, i, T), when: (i, T) => D1.meta.lapByLap ? null : { smp, i, T },
     poses(W, T) {
       const out = new Map(); const n = smp.length, k = replayIdx(T), A = smp[k], B = smp[k + 1] || A; const u = B === A ? 0 : Math.min(1, Math.max(0, (T - A.t) / (B.t - A.t))); const L = D1.meta.lapByLap ? 5000 : W.length;
       // each car's whole distance, over the laps (the distance alone starts again every lap)
@@ -522,6 +522,7 @@ function r3Laps(c, { s, r, a, b, colA, colB }) {
       st.T = 0; R3.headSet = false; } R3.dirty = true; },
     /** The gap where the car behind is now: how long ago the other one was there. */
     gap() { const A = Lt[0], B = Lt[1]; if (!A || !B) return null; const t = Math.min(st.T, A.end, B.end), p = [A, B].map(l => r3LapAt(l, t).s); const back = p[0] < p[1] ? 0 : 1, l = [A, B][1 - back], q = p[back]; let k = 0; while (k < l.n - 1 && l.S[k + 1] < q) k++; const was = l.cum[k] + (l.cum[k + 1] - l.cum[k]) * Math.max(0, Math.min(1, (q - l.S[k]) / (l.S[k + 1] - l.S[k] || 1))); return { ahead: 1 - back, t: Math.max(0, t - was) }; },
+    when(i, t) { const l = Lt[i]; if (!l) return null; let k = 0; while (k < l.n - 1 && l.cum[k + 1] <= t) k++; const u = Math.min(1, (t - l.cum[k]) / (l.cum[k + 1] - l.cum[k] || 1)), T1 = X[i ? b : a]; return more[i].when?.(k, u) || { u: (k + u) / l.n, free: !['R', 'SPR'].includes(T1.key) }; }, // (free: DRS is for everyone outside a race)
     tyre: () => 16, drive(i, t) { const l = Lt[i], T1 = X[i ? b : a]; if (!l) return null; let k = 0; while (k < l.n - 1 && l.cum[k + 1] <= t) k++; const u = Math.min(1, (t - l.cum[k]) / (l.cum[k + 1] - l.cum[k] || 1)), j = Math.min(l.n - 1, k + 1); const at = (A) => A?.[k] == null ? null : A[k] + ((A[j] ?? A[k]) - A[k]) * u; return { ...more[i].at(t, k, u), spd: at(T1.spd), thr: at(T1.thr), brk: at(T1.brk) }; },
     poses(W, t) { const out = new Map(); for (const i of [0, 1]) { const q = r3LapAt(lapOf(W, i), t); const p = r3At(W, W.lap, q.s, q.o), h = r3At(W, W.lap, q.s + 2, q.o2); const dx = h.x - p.x, dz = h.z - p.z, e = Math.hypot(dx, dz) || 1; out.set(i, { x: p.x, z: p.z, dx: dx / e, dz: dz / e, line: W.lap, s: q.s, o: q.o, w: 0 }); } return out; } };
 }
@@ -542,7 +543,7 @@ function r3LapMore(c, rec, d, t, lap) {
       const smp = rp.data.samples, i = (rp.data.meta.parts || []).map(p => p.idx).find(q => rp.idOf(q) === d); if (i == null || !smp.some(S => S.q)) return; const at = r3LapWay(smp, i, t.lap); if (!at) return; h.x = { smp, i, at }; R3.dirty = true;
     })().catch((e) => console.warn('the lap’s recording', e));
   }
-  return { ready: () => !!h.x, moments: () => h.x ? r3Moments(h.x.smp, h.x.i) : [], at: (_s, k, u) => h.x ? r3Drive(h.x.smp, h.x.i, h.x.at((k + u) * (t.bin || 25))) : null };
+  return { ready: () => !!h.x, moments: () => h.x ? r3Moments(h.x.smp, h.x.i) : [], when: (k, u) => h.x ? { smp: h.x.smp, i: h.x.i, T: h.x.at((k + u) * (t.bin || 25)) } : null, at: (_s, k, u) => h.x ? r3Drive(h.x.smp, h.x.i, h.x.at((k + u) * (t.bin || 25))) : null };
 }
 /** When a car was so many metres into a lap, in its recording: distance (m) to time. The distance is kept once a second; the speeds in between, five times a second, say how it was covered. */
 function r3LapWay(smp, i, lap) {

@@ -4,10 +4,12 @@ What changed in each version of Pitwall, newest first. Each version is tagged in
 
 ## 8.3.2
 
-- **Set UDP Format to 2026 for active aero.** With the 2026 Season Pack, F1 25 only sends active aero and Overtake when UDP Format is set to 2026 in its Telemetry Settings. Pitwall’s own instructions said 2025, which was wrong. They’re corrected, and Pitwall now tells you when the game is on the old setting. Races already recorded that way can’t get their active aero back.
+- **Set UDP Format to 2026 for active aero.** With the 2026 Season Pack, F1 25 only sends active aero and Overtake when UDP Format is set to 2026 in its Telemetry Settings. Pitwall’s own instructions said 2025, which was wrong. They’re corrected, and Pitwall now tells you when the game is on the old setting.
+- **Wings move in every 3D replay.** Where active aero or DRS wasn’t recorded, Pitwall now works it out from the track’s own zones, the throttle and, for DRS, the gap to the car ahead. It can be slightly off.
+- **The active aero display moves.** Its two lines are slanted in corner mode and turn flat in straight mode, along with the wings.
 - **Look behind in the 3D replay.** Onboard is now Onboard Front, and the new Onboard Back looks back over the rear wing.
 - **Broadcast stays with your driver.** When the driver you’re watching is about to be passed, it now cuts to their rear camera instead of to the other car.
-- **Fastest laps show everything.** Gear, revs, battery and, from now on, active aero are shown in the 3D fastest laps too. Laps you already have get their gear, revs and battery from the race’s recording, if there is one. Qualifying laps set before this version don’t have them.
+- **Fastest laps show everything.** Gear, revs, battery and active aero are shown in the 3D fastest laps too. Laps you already have get their gear, revs and battery from the race’s recording, if there is one. Qualifying laps set before this version don’t have them.
 - The timeline in the 3D replay is hidden until you move the mouse to the bottom of the picture.
 
 ## 8.3.1

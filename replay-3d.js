@@ -70,6 +70,16 @@ function build(game, id, name, wide) {
   }
   const routes = [...st.slice(st.lastIndexOf('·routes·')).matchAll(/type·(\w+)·from_link·(\d+)·to_link·(\d+)/g)].map(m => ({ t: m[1], a: +m[2], b: +m[3] }));
   const main = routes.find(r => r.t === 'track') || { a: 0, b: gates.length - 1 }; J.road = gates.slice(main.a, main.b + 1); J.pit = routes.filter(r => r.t === 'pit').map(r => gates.slice(r.a, r.b + 1));
+  // ---- where DRS and straight mode may be used, as the game has them: shares of the lap [from, to]. det: the DRS detection
+  // points; x: straight mode, xp: in the wet (the front wing alone, and not everywhere); ot: where Overtake is earned
+  try {
+    const tm = all('TM')[0]; if (tm) {
+      const Z = { drs: [], det: [], x: [], xp: [], ot: null }; for (const e of fr(tm, 0).toString('latin1').split('MarkupElement\0').slice(1)) {
+        const m = /^Name\0([^\0]+)\0Start\0([\d.]+)\0End\0([\d.]+)\0SplineName\0maintrack\0/.exec(e.slice(e.indexOf('Name\0'))); if (!m) continue; const [, n, a, b] = m, z = [+a, +b];
+        if (/^drs_activation/.test(n)) Z.drs.push(z); else if (/^drs_detection/.test(n)) Z.det.push(z[0]); else if (/^x_mode_\d+$/.test(n)) Z.x.push(z); else if (/^x_mode_\d+_partial$/.test(n)) Z.xp.push(z); else if (/^ers_over\w*_detection/.test(n)) Z.ot = z[0];
+      } J.wings = Z;
+    }
+  } catch { /* none: the wings are only known where they were recorded */ }
   /** A route a step at a time, the gates joined by a smooth curve. */
   const along = (R, closed, step = 2) => {
     const out = [], n = R.length; const at = (i) => closed ? R[(i + n) % n] : R[Math.max(0, Math.min(n - 1, i))];
