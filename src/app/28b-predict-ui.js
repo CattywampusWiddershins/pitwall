@@ -75,6 +75,7 @@ function renderPredict() {
       <span style="flex:1"></span>
       ${flagBtn('sc', 'Safety Car', 'y')}${flagBtn('vsc', 'VSC', 'y')}${flagBtn('red', 'Red flag', 'r')}
       <button class="btn sm ${P.sc.random ? '' : 'ghost'}" data-act="pr-random">Random events: <b class="${P.sc.random ? 'pos' : 'muted'}">${P.sc.random ? 'On' : 'Off'}</b></button>
+      <button class="btn sm ${P.sc.dyn ? '' : 'ghost'}" data-act="pr-dyn" title="Off: every driver keeps to their plan. On: they only know each other's fastest plan, and react: undercuts, covering a stop, the overcut">Reactive strategy: <b class="${P.sc.dyn ? 'pos' : 'muted'}">${P.sc.dyn ? 'On' : 'Off'}</b></button>
     </div></div>
     ${r3Box('pred')}
     ${prResultHtml(c, P)}
@@ -114,6 +115,7 @@ function prChanges(P) {
   P.sc.weather.forEach((w, i) => out.push({ l: `${PR_WEATHER[w.w]}, laps ${w.from}–${w.to}`, k: `wx:${i}` }));
   P.sc.ev.forEach((e, i) => { const who = e.d ? nm(e.d) + ' ' : ''; out.push({ l: `${who}${{ pit: `pits (${PR_COMP[e.c] || 'next'})`, wing: 'front wing damage', pen: e.s === 'dt' ? 'drive-through' : `${e.s} s penalty`, retire: 'retires', sc: 'Safety car', vsc: 'VSC', red: 'Red flag', mode: e.v ? (e.v === 'push' ? 'pushes' : 'saves tyres') : 'normal pace', pace: `${e.v < 0 ? '−' : '+'}${Math.abs((e.v || 0) / 1000).toFixed(1)} s a lap` }[e.kind] || e.kind}, lap ${e.lap}`, k: `ev:${i}` }); });
   if (!P.sc.random) out.push({ l: 'Random events off', k: 'random' });
+  if (P.sc.dyn) out.push({ l: 'Reactive strategy on', k: 'dyn' });
   return out;
 }
 function prScenarioHtml(c, P) {
@@ -168,8 +170,14 @@ function prResultHtml(c, P) {
   const pts = (p) => [25, 18, 15, 12, 10, 8, 6, 4, 2, 1][p - 1] || 0; const win = sim.cars[sim.order[0]]; const wT = win.laps[win.laps.length - 1]?.t || 0;
   const rows = sim.order.map((d, k) => { const x = sim.cars[d], last = x.laps[x.laps.length - 1]; const down = win.laps.length - x.laps.length; const gap = x.out ? `Out, lap ${x.out}` : k === 0 ? fmtRaceTime(wT) : down > 0 ? `+${plural(down, 'lap')}` : '+' + ((last.t - wT) / 1000).toFixed(1); const v = fPos[d] ? fPos[d] - (k + 1) : 0;
     return `<tr class="${d === PLAYER ? 'me' : ''} ${P.deb === d ? 'on' : ''}"><td class="num">${x.out ? '–' : k + 1}</td><td><a href="#" data-act="pr-deb" data-d="${d}">${prName(s, d)}</a></td><td class="num">${gap}</td><td>${x.stops.filter(q => !q.dtOnly).length}</td><td>${x.out ? 0 : pts(k + 1)}</td><td class="${v > 0 ? 'pos' : v < 0 ? 'neg' : 'muted'}">${v > 0 ? '▲ ' + v : v < 0 ? '▼ ' + -v : '='}</td></tr>`; }).join('');
-  return `<div class="grid-2"><div class="panel"><div class="panel-h"><h2>Predicted result</h2><span class="muted" style="font-size:12px">Run #${P.seed} · click a driver for their race</span></div><div class="panel-b tight table-wrap"><table class="pr-t"><tr><th>Pos</th><th>Driver</th><th>Gap</th><th>Stops</th><th>Pts</th><th>Vs forecast</th></tr>${rows}</table></div></div>
+  return `<div class="grid-2"><div class="panel"><div class="panel-h"><h2>Predicted result</h2><span class="muted" style="font-size:12px">Run #${P.seed} · click a driver for their race</span></div><div class="panel-b tight table-wrap"><table class="pr-t"><tr><th>Pos</th><th>Driver</th><th>Gap</th><th>Stops</th><th>Pts</th><th>Vs forecast</th></tr>${rows}</table></div>${prCallsHtml(P)}</div>
     <div>${P.deb ? prDebriefHtml(c, P, P.deb) : '<div class="panel"><div class="panel-b muted" style="font-size:13px">Click a driver for their race: lap times, stints and tyre wear, when to stop, the gaps and the pit-stop loss, as the race debrief shows it.</div></div>'}</div></div>`;
+}
+/** The strategy calls in the race, when reactive strategy is on. */
+function prCallsHtml(P) {
+  if (!P.sc.dyn) return ''; const s = P.B.s, nm = (d) => esc(lastName(dName(s, d))); const L = Object.values(P.sim.cars).flatMap(x => (x.calls || []).map(q => ({ ...q, d: x.d }))).sort((a, b) => a.lap - b.lap);
+  const say = { undercut: (q) => `${nm(q.d)} stops to undercut ${nm(q.vs)}`, defend: (q) => `${nm(q.d)} stops first, so ${nm(q.vs)} can't undercut`, cover: (q) => `${nm(q.d)} covers ${nm(q.vs)}'s stop`, overcut: (q) => `${nm(q.d)} stays out to try the overcut on ${nm(q.vs)}` };
+  return `<div class="panel-b" style="border-top:1px solid var(--line);font-size:13px"><div class="label" style="margin-bottom:6px">Strategy calls</div>${L.length ? L.map(q => `<div><span class="muted">L${q.lap}</span> ${say[q.kind](q)}</div>`).join('') : '<span class="muted">Nobody moved off their plan.</span>'}</div>`;
 }
 const fmtRaceTime = (ms) => { const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, sec = (ms / 1000) % 60; return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${sec.toFixed(1).padStart(4, '0')}`; };
 /** The simulated race in the shape of a logged one, for the race debrief. */
@@ -240,11 +248,12 @@ Object.assign(actions, {
   'pr-pick'(el) { const P = PR; if (!P) return; P.pick = el.value; const O = P.odds; P.seed = el.value === 'typical' ? (O?.typical || 1) : el.value === 'best' ? (O?.best[PLAYER] || P.seed) : el.value === 'worst' ? (O?.worst[PLAYER] || P.seed) : 1 + Math.floor(Math.random() * 100000); P.fixFrom = 0; P.shownEnd = false; prRace(career(), false); render(); },
   'pr-flag'(el) { if (!PR) return; const lap = Math.min(PR.B.n, prLeadLap() + 1); prChange((sc) => sc.ev.push({ lap, kind: el.dataset.v, len: el.dataset.v === 'sc' ? 4 : el.dataset.v === 'vsc' ? 2 : 1 }), lap); toast({ sc: 'Safety car', vsc: 'Virtual safety car', red: 'Red flag' }[el.dataset.v] + ` from lap ${lap}`); },
   'pr-random'() { prChange((sc) => { sc.random = !sc.random; }); },
+  'pr-dyn'() { prChange((sc) => { sc.dyn = !sc.dyn; }); },
   'pr-show-res'() { if (PR) { PR.showRes = true; render(); } },
   'pr-deb'(el) { if (PR) { PR.deb = PR.deb === el.dataset.d ? null : el.dataset.d; render(); } },
   'pr-undo'(el) {
     const k = el.dataset.k; prChange((sc) => {
-      const [a, b] = k.split(':'); if (a === 'grid') sc.grid = [...PR.B.grid]; else if (a === 'plan') delete sc.plan[b]; else if (a === 'pace') delete sc.pace[b]; else if (a === 'mode') delete sc.mode[b]; else if (a === 'wx') sc.weather.splice(+b, 1); else if (a === 'ev') sc.ev.splice(+b, 1); else if (a === 'random') sc.random = true;
+      const [a, b] = k.split(':'); if (a === 'grid') sc.grid = [...PR.B.grid]; else if (a === 'plan') delete sc.plan[b]; else if (a === 'pace') delete sc.pace[b]; else if (a === 'mode') delete sc.mode[b]; else if (a === 'wx') sc.weather.splice(+b, 1); else if (a === 'ev') sc.ev.splice(+b, 1); else if (a === 'random') sc.random = true; else if (a === 'dyn') sc.dyn = false;
     });
   },
   'pr-reset'() { if (!PR) return; PR.sc = prScenario(PR.B); PR.seed = 0; PR.fixFrom = 0; PR.odds = null; PR.oddsFor = null; PR.started = false; PR.shownEnd = false; prRace(career(), false); render(); prOddsLater(); },

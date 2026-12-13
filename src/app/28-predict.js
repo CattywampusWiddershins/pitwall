@@ -114,7 +114,7 @@ function prWeatherLaps(B, sc) {
 }
 
 /** A new scenario: as the forecast has it. */
-const prScenario = (B) => ({ grid: [...B.grid], plan: {}, pace: {}, mode: {}, weather: [], ev: [], random: true, hidden: [] });
+const prScenario = (B) => ({ grid: [...B.grid], plan: {}, pace: {}, mode: {}, weather: [], ev: [], random: true, dyn: false, hidden: [] });
 /** A driver's plan in this scenario (theirs, or what the user set). */
 const prPlanOf = (B, sc, d) => sc.plan[d] || B.drivers[d].plan;
 
@@ -143,15 +143,57 @@ function prRun(B, sc, seed, fix = null) {
     const P = prPlanOf(B, sc, d); const ends = []; let a = 0; for (let j = 0; j < P.lens.length - 1; j++) { a += P.lens[j]; ends.push({ lap: a, c: P.seq[j + 1] }); }
     // a plan the user hasn't set: each stop a lap or two either way, as teams spread out (the same for this driver in every run)
     if (!sc.plan[d]) { let prev = 0; for (const [j, e] of ends.entries()) { const u = prRand(7, 'jit', d, j); let w = 0, dk = 0; for (const [k, p] of RIVAL_JITTER) { w += p; if (u < w) { dk = k; break; } } e.lap = Math.max(prev + 2, Math.min(n - 2, e.lap + dk)); prev = e.lap; } }
-    return { d, k, runs: B.drivers[d].runs, c: P.seq[0], age: 0, fuel: B.fuel0, t: k * PR_SLOT, out: 0, laps: [], stops: [], ends, pace: sc.pace[d] || 0, mode: sc.mode[d] || '', fw: 0, pen: 0, failed: new Map() };
+    // kn: the stop laps the others know of (its fastest plan, then, once it's stopped, what it has left)
+    return { d, k, runs: B.drivers[d].runs, c: P.seq[0], age: 0, fuel: B.fuel0, t: k * PR_SLOT, out: 0, laps: [], stops: [], ends, kn: ends.map(e => e.lap), calls: [], pace: sc.pace[d] || 0, mode: sc.mode[d] || '', fw: 0, pen: 0, failed: new Map() };
   });
   let order = cars.map((_, k) => k); let wet = PR_WET[wl[1]] ?? 0; const passes = [];
   const lifeOf = (x, c) => x.runs[c]?.life || 30, wearOf = (x, c) => x.runs[c]?.wear ?? (WEAR_LIMIT / lifeOf(x, c));
   const baseOf = (x, c) => x.runs[c] ? x.runs[c].base : (x.runs[17] || Object.values(x.runs)[0]).base + (c === 7 ? 6000 : 9000);
   const degOf = (x, c) => x.runs[c]?.deg ?? 40;
+  const tyreMs = (y, c, age) => { const past = Math.max(0, age - lifeOf(y, c)); return baseOf(y, c) + degOf(y, c) * age + past * past * 45 + degOf(y, c) * past * 3; }; // (a lap on these tyres, for the strategy calls)
+  /*
+    Reactive strategy (sc.dyn): nobody knows another's plan but its fastest one, until that car stops; from then on, its
+    plan as it stands. Each lap, before the stop, a driver can: undercut the car ahead (stop now, when the fresher
+    tyres make up the gap before that car's known stop, and it won't come out stuck in traffic); stop first to keep
+    the car behind from undercutting them; and, when a car close behind stopped early last lap, cover it (stop now, if
+    that keeps them ahead), try the overcut (stay out longer, when their tyres are still as quick), or let it go.
+  */
+  const dynCall = (x, k, T0, run, fl0) => {
+    if (!sc.dyn || fl0 || flag[cur - 1] || cur < 3 || n - cur < 4 || !DRY.includes(x.c) || wet > 0.15 || x.forcePit !== undefined) return null;
+    const l = cur, nx = x.ends[0]; if (!nx || nx.lap <= l || !DRY.includes(nx.c)) return null;
+    const fits = ((x.ends[1]?.lap ?? n) - l) <= lifeOf(x, nx.c) * 1.12; // (the new tyres would last to the next stop)
+    const j = run.indexOf(k), A = j > 0 ? cars[run[j - 1]] : null, Bk = j >= 0 && j < run.length - 1 ? cars[run[j + 1]] : null;
+    const knNext = (y) => y.kn.find(v => v >= l);
+    // a car close behind that stopped early last lap
+    for (const y of cars) {
+      const st = y.stops[y.stops.length - 1]; if (y === x || y.out || !st || st.lap !== l - 1 || st.dtOnly || !st.early) continue;
+      const pre = T0[y.k] - st.loss - T0[x.k]; if (pre <= 0 || pre > 3500) continue;
+      const d = tyreMs(x, x.c, x.age) - tyreMs(y, y.c, 0), margin = pre - d;
+      if (fits && margin > -800 && R('cover', x.d, l) < (margin > 200 ? 0.9 : 0.6)) return { kind: 'cover', vs: y.d };
+      if (d < 300 && x.age + 2 < lifeOf(x, x.c) && R('oc', x.d, l) < 0.7) { nx.lap = Math.min(n - 2, nx.lap + 2); x.calls.push({ lap: l, kind: 'overcut', vs: y.d }); return null; }
+      return null;
+    }
+    if (!fits) return null;
+    // undercut the car ahead
+    if (A && !A.out) {
+      const kA = knNext(A), gA = T0[x.k] - T0[A.k];
+      if (kA && kA - l >= 1 && kA - l <= 3 && nx.lap - l <= 5) {
+        let gain = 0; for (let i = 1; i <= kA - l; i++) gain += tyreMs(A, A.c, A.age + i) - tyreMs(x, nx.c, i - 1);
+        const traffic = cars.some(z => z !== A && z !== x && !z.out && T0[z.k] - T0[x.k] > B.PL.green - 1500 && T0[z.k] - T0[x.k] < B.PL.green + 300 && (knNext(z) ?? n) > l + 2);
+        if (gA + 300 < gain && (!traffic || B.pass > 0.3) && R('uc', x.d, l) < 0.75) return { kind: 'undercut', vs: A.d };
+      }
+    }
+    // stop first, so the car behind can't undercut
+    if (Bk && !Bk.out && nx.lap - l >= 1 && nx.lap - l <= 2) {
+      const kB = knNext(Bk), gB = T0[Bk.k] - T0[x.k]; let gain = 0; for (let i = 1; i <= nx.lap - l; i++) gain += tyreMs(x, x.c, x.age + i) - tyreMs(Bk, nx.c, i - 1);
+      if (kB && kB <= nx.lap + 2 && gB < gain && R('def', x.d, l) < 0.5) return { kind: 'defend', vs: Bk.d };
+    }
+    return null;
+  };
   for (let l = 1; l <= n; l++) {
     cur = l; const fl = flag[l]; const target = PR_WET[wl[l]] ?? 0; wet = target > wet ? wet + (target - wet) * 0.35 : Math.max(target, wet - 0.07);
     const leaderT = Math.min(...order.filter(k => !cars[k].out).map(k => cars[k].t)); const boxBusy = new Set(); // (teams with a car stopping this lap)
+    const T0 = cars.map(y => y.t), run0 = order.filter(k => !cars[k].out); // (where everyone was at the start of the lap, for the strategy calls)
     for (const k of order) {
       const x = cars[k]; if (x.out) continue;
       for (const e of evAt(l, x.d)) { if (e.kind === 'mode') x.mode = e.v || ''; if (e.kind === 'pace') x.pace = e.v || 0; if (e.kind === 'retire') { x.out = l; x.outAt = R('dnfp', x.d); } if (e.kind === 'pen') x.pen += e.s === 'dt' ? 0 : (e.s || 5) * 1000; if (e.kind === 'pen' && e.s === 'dt') x.dt = true; if (e.kind === 'wing') x.fw = 1; if (e.kind === 'pit') x.forcePit = e.c || null; }
@@ -169,7 +211,8 @@ function prRun(B, sc, seed, fix = null) {
       const bestWet = wet > 0.75 ? 8 : wet > 0.3 ? 7 : null, onWrong = bestWet ? (dry || (bestWet === 8 && x.c === 7 && wet > 0.9)) : !dry && wet < 0.2;
       const left = n - l; const scWin = (fl === 1 || fl === 2) && x.ends.some(e => e.lap > l && e.lap - l <= 12) && x.age >= lifeOf(x, x.c) * 0.35 && R('scpit', x.d, l) < 0.8;
       const wetCall = onWrong && left > 1 && R('wetcall', x.d, l) < 0.65;
-      let want = x.forcePit !== undefined || plan || x.fw || scWin || wetCall;
+      const call = !plan && !scWin && !wetCall ? dynCall(x, k, T0, run0, fl) : null;
+      let want = x.forcePit !== undefined || plan || x.fw || scWin || wetCall || !!call;
       // one car a team a lap: the one ahead on the road stops first and the other comes in a lap later; a double stack
       // only for wet tyres, or sometimes behind a safety car (a stop the user called is always made)
       const team = teamOf(B.s, x.d)?.id || x.d;
@@ -183,11 +226,12 @@ function prRun(B, sc, seed, fix = null) {
           const loss = fl === 1 || fl === 3 ? B.PL.sc : fl === 2 ? B.PL.vsc : B.PL.green; const slow = sc.random && R('slow', x.d, l) < PR_SLOW_STOP ? 2000 + R('slowk', x.d, l) * 4500 : 0;
           const work = 2300 + R('work', x.d, l) * 700 + slow + (x.fw ? 7000 : 0); const kind = x.fw ? 'wing' : slow > 1300 ? 'slow' : work > 2600 ? 'stop2' : 'stop';
           stop = { lap: l, c: c2, from: x.c, work: Math.round(work + x.pen), pen: x.pen, kind, loss: Math.round(loss + work - 2400 + x.pen) };
+          const known = x.kn.find(v => v >= l); stop.early = known != null && l < known; if (call) { stop.call = call.kind; x.calls.push({ lap: l, ...call }); }
           ms += stop.loss; x.pen = 0; x.stops.push(stop); x.fw = 0; boxBusy.add(team);
           // the plan from here: the stops it had left after this one (a stop it made early, under a safety car or for rain, moves the next ones on)
           const nxt = x.ends.filter(e => e.lap > l); if (plan) x.ends = nxt; else if (scWin) x.ends = nxt.slice(1); else if (wetCall || !DRY.includes(c2)) x.ends = nxt.filter(e => DRY.includes(e.c) === DRY.includes(c2)); else x.ends = left <= lifeOf(x, c2) * 1.1 ? [] : nxt.slice(1); // (an early stop: the next one brought forward, or all of them if these tyres last to the flag)
         }
-        x.forcePit = undefined;
+        x.forcePit = undefined; x.kn = x.ends.map(e => e.lap); // (the others see the plan it has left)
       }
       x.t += ms; x.lapMs = ms; x.stop = stop;
     }
@@ -220,7 +264,7 @@ function prRun(B, sc, seed, fix = null) {
   for (const k of done) { const x = cars[k]; let m = x.laps.length; while (m > 1 && x.laps[m - 2].t >= flagT) m--; x.laps.length = Math.min(x.laps.length, m); }
   const fin = done.slice().sort((a, b) => cars[b].laps.length - cars[a].laps.length || cars[a].laps[cars[a].laps.length - 1].t - cars[b].laps[cars[b].laps.length - 1].t);
   const outs = order.filter(k => cars[k].out).sort((a, b) => cars[b].out - cars[a].out);
-  return { seed, n, periods, wet: wl, passes, order: [...fin, ...outs].map(k => cars[k].d), cars: Object.fromEntries(cars.map(x => [x.d, { d: x.d, laps: x.laps, stops: x.stops, out: x.out, outAt: x.outAt ?? 0.5, start: x.k }])), flagT };
+  return { seed, n, periods, wet: wl, passes, order: [...fin, ...outs].map(k => cars[k].d), cars: Object.fromEntries(cars.map(x => [x.d, { d: x.d, laps: x.laps, stops: x.stops, out: x.out, outAt: x.outAt ?? 0.5, start: x.k, calls: x.calls }])), flagT };
 }
 
 /** Where each finishing place came from over many runs: { runs, dist: { d: [count per place] }, mean: { d }, typical (seed), best/worst (d → seed) }. */
