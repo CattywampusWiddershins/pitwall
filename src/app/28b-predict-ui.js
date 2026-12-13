@@ -41,11 +41,47 @@ function prOddsLater() {
     let typical = parts[0].typical, td = Infinity;
     for (const o of parts) { const e = prRun(P.B, P.sc, o.typical, fix).order.reduce((a, d, p) => a + Math.abs(p + 1 - mean[d]), 0); if (e < td) { td = e; typical = o.typical; } }
     const best = {}, worst = {}; for (const d of ids) { const b = parts.map(o => o.best[d]).filter(Boolean), w = parts.map(o => o.worst[d]).filter(Boolean); best[d] = b.sort((x, y) => x[0] - y[0])[0]?.[1]; worst[d] = w.sort((x, y) => y[0] - x[0])[0]?.[1]; }
-    P.odds = { runs: n, dist, mean, typical, best, worst }; P.oddsFor = want; P.oddsRun = null;
+    P.odds = { runs: n, dist, mean, typical, best, worst }; P.oddsFor = want; P.oddsRun = null; prKeep(P);
     if (!P.started && P.pick === 'typical' && P.seed !== typical) { P.seed = typical; prRace(career(), false); render(); return; }
     const el = document.getElementById('pr-odds'); if (el && prHere()) el.innerHTML = prOddsHtml(career(), P);
   };
   setTimeout(() => step(0), 30);
+}
+/** The forecast as it stood before the race (the odds with nothing changed), kept with the round: once the race is
+ *  logged its debrief sets it beside what happened. Brought up to date each time it's worked out, so qualifying counts. */
+function prKeep(P) {
+  if (prChanges(P).length || P.fixFrom > 1 || !P.odds) return; const c = career(), O = P.odds, B = P.B; if (!c || B.s.weekends?.[B.r.id]?.sessions?.R?.done) return;
+  const run = prRun(B, P.sc, O.typical), r2 = (v) => Math.round(v * 100) / 100;
+  const K = { at: Date.now(), runs: O.runs, grid: B.gridFrom, mean: {}, win: {}, pod: {}, pts: {}, typical: run.order, stops: {} };
+  for (const d of Object.keys(O.mean)) { const ds = O.dist[d]; K.mean[d] = r2(O.mean[d]); K.win[d] = r2((ds[1] || 0) / O.runs); K.pod[d] = r2(ds.slice(1, 4).reduce((a, v) => a + v, 0) / O.runs); K.pts[d] = r2(ds.slice(1, 11).reduce((a, v) => a + v, 0) / O.runs); }
+  for (const [d, x] of Object.entries(run.cars)) K.stops[d] = [x.laps[0]?.c ?? null, ...x.stops.filter(q => !q.dtOnly).map(q => [q.lap, q.c])];
+  const all = (c.prMade ||= {}), k = prKeyOf(B.s, B.r), was = all[k]; const same = was && JSON.stringify({ ...was, at: 0 }) === JSON.stringify({ ...K, at: 0 });
+  if (!same) { all[k] = K; store.save(); }
+}
+/** Race Prediction beside the result, in the race debrief: where each driver was forecast against where they finished. */
+function prVsHtml(c, s, r, sd) {
+  const K = c.prMade?.[prKeyOf(s, r)]; if (!K || !sd?.results?.length) return '';
+  const OUTS = ['DNF', 'DSQ', 'DNS', 'RET', 'NC']; const nm = (d) => esc(lastName(dName(s, d)).toUpperCase());
+  const ids = Object.keys(K.mean).sort((a, b) => K.mean[a] - K.mean[b]); const pRank = Object.fromEntries(ids.map((d, k) => [d, k + 1]));
+  const fin = sd.results.filter(x => K.mean[x.d] != null); const real = (d) => { const k = sd.results.findIndex(x => x.d === d); return k < 0 || OUTS.includes(sd.results[k].st) ? null : k + 1; };
+  const fav = ids.slice().sort((a, b) => K.win[b] - K.win[a])[0], won = sd.results.find(x => !OUTS.includes(x.st))?.d;
+  const done = fin.filter(x => real(x.d)); const miss = done.length ? done.reduce((a, x) => a + Math.abs(pRank[x.d] - real(x.d)), 0) / done.length : 0;
+  const top10 = new Set(ids.slice(0, 10)), hit10 = done.filter(x => real(x.d) <= 10 && top10.has(x.d)).length;
+  const podCall = ids.slice(0, 3), podReal = done.filter(x => real(x.d) <= 3).map(x => x.d), hitPod = podCall.filter(d => podReal.includes(d)).length;
+  const mine = c.type === 'myteam' ? (s.teams.find(t => t.id === s.playerTeamId)?.drivers || []).filter(Boolean) : [PLAYER];
+  const stopsOf = (d) => { const st = K.stops[d]; if (!st) return ''; return `<span class="tvb-stops">${tyreChip(st[0])}${st.slice(1).map(q => `<small>L${q[0]}</small>${tyreChip(q[1])}`).join('')}</span>`; };
+  const realStops = (d) => { const st = stintsOf(sd, d); return st.length ? `<span class="tvb-stops">${st.map((x, k) => `${tyreChip(x.c)}${k < st.length - 1 ? `<small>L${x.to}</small>` : ''}`).join('')}</span>` : '–'; };
+  const pct = (v) => v >= 0.995 ? '100%' : v > 0 && v < 0.01 ? '<1%' : Math.round(v * 100) + '%';
+  const rows = fin.map(x => { const p = real(x.d), f = pRank[x.d], v = p ? f - p : null;
+    return { me: mine.includes(x.d), act: 'open-driver', id: x.d, cells: [p || `<small>${esc(x.st)}</small>`, tvLogo(c, teamOf(s, x.d)), `<b>${nm(x.d)}</b>`, `P${f} <small>avg ${K.mean[x.d].toFixed(1)}</small>`, v == null ? '<small>–</small>' : v === 0 ? '<span class="muted">=</span>' : `<span class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? '▲' : '▼'} ${Math.abs(v)}</span>`, pct(K.win[x.d]), stopsOf(x.d), realStops(x.d)] }; });
+  const facts = [
+    [won === fav ? 'Called it' : nm(fav), won === fav ? `${nm(fav)} won, the favourite at ${pct(K.win[fav])}` : `was the favourite (${pct(K.win[fav])}); ${won ? `${nm(won)} won, given ${pct(K.win[won] || 0)}` : 'nobody finished'}`],
+    [`${hitPod} of 3`, 'of the forecast podium on the podium'], [`${hit10} of 10`, 'of the forecast top ten in the points'], [`±${miss.toFixed(1)}`, 'places out, on average, for those who finished'],
+    ...mine.filter(d => K.mean[d] != null).map(d => [real(d) ? `P${real(d)} <small class="muted">forecast P${pRank[d]}</small>` : 'Out', `${esc(lastName(dName(s, d)))}: ${pct(K.pod[d])} for a podium, ${pct(K.pts[d])} for points`])];
+  const when = new Date(K.at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return `<div class="panel"><div class="panel-h"><h2>Race Prediction against the result</h2><span class="muted" style="font-size:12px">The forecast from ${K.grid === 'qualifying' ? 'practice and qualifying' : 'practice'}, raced ${K.runs} times (${esc(when)}) · stops from its most typical run</span></div>
+    <div class="panel-b"><div class="ers-facts">${facts.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('')}</div></div></div>
+    ${tvBoard('Forecast and finish', [{ h: '', w: '34px' }, { h: '', w: '26px' }, { h: 'Driver', w: 'minmax(110px, 1fr)' }, { h: 'Forecast', w: '108px' }, { h: 'Beat it by', w: '78px' }, { h: 'Win', w: '52px', num: true }, { h: 'Forecast stops', w: 'minmax(150px, 1.3fr)' }, { h: 'Real stops', w: 'minmax(150px, 1.3fr)' }], rows)}`;
 }
 /** A change to the scenario: the race worked out again from where it's at, and the odds after it. */
 function prChange(fn, fromLap = 0) {

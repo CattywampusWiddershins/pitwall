@@ -1086,6 +1086,7 @@ function debrief(c, s, r, key, { kept = false } = {}) {
     <div class="debrief-grid ${mineIds.length > 1 ? 'two' : ''}">${cols}</div>
     ${hasLaps ? mineIds.map(id => { const t = mineIds.length > 1 ? lastName(dName(s, id)) : ''; try { return strategyDebrief(c, s, r, sd, key, id, t) + groupingPanel(c, s, sd, id, t); } catch (e) { console.warn(e); return ''; } }).join('') : ''}
     ${positionChartPanel(s, sd, { mine: mineIds })}
+    ${!sprint && typeof prVsHtml === 'function' ? prVsHtml(c, s, r, sd) : ''}
     ${lapChart}
     ${paceD.length ? `<div class="stack">${paceBoard('Race pace · drivers · clean laps: no lap 1, pit laps or slow laps', paceD, (x) => [`<b>${esc(dName(s, x.d).toUpperCase())}</b>`, `<small>${esc(teamOf(s, x.d)?.name || '')}</small>`], (x) => mineIds.includes(x.d), 'open-driver')}
       ${paceBoard('Race pace · teams · both drivers’ clean laps', paceT, (x) => [`<b>${esc(x.t.name.toUpperCase())}</b>`, x.n < 2 ? '<small>one car</small>' : ''], (x) => x.t.id === s.playerTeamId, 'open-team')}</div>` : ''}
