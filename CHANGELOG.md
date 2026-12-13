@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.4.0
+
+- **Pit crews in the 3D replay.** Every stop in a race now has the team's own pit crew, in their kit, changing the tyres with the game's own moves. A slow stop has a tyre that won't come off, a stop after damaging contact can be a new front wing, and a time penalty served at the stop has the crew waiting first. The crew works to the length of each stop, so the car leaves when it really did. In races recorded before 8.0, the car now turns into its pit box.
+- **Cars start in their grid boxes.** In races recorded before 8.0, the cars now line up in their own staggered grid boxes instead of in a line.
+- No wings open on the run from the grid to the first corner when the start is on a straight mode straight.
+- The 3D replay now plays at 1x to start with.
+- Races recorded from now on keep each car's front wing damage, so wing changes are shown as they happened.
+
 ## 8.3.2
 
 - **Set UDP Format to 2026 for active aero.** With the 2026 Season Pack, F1 25 only sends active aero and Overtake when UDP Format is set to 2026 in its Telemetry Settings. Pitwall’s own instructions said 2025, which was wrong. They’re corrected, and Pitwall now tells you when the game is on the old setting.
