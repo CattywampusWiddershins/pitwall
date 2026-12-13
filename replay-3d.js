@@ -25,9 +25,18 @@ const EXTRA = /core_marker_safety|sponsor_brake|pit_platform/i;
 const LAID = /roaddry|visroad|vis_tar|kerb|painted_line|_1?grass_\d|embankment|_gravel_|_sand_\d|rumble|runoff/i;
 
 /** The game's folder for a circuit: the known ones, else one whose name is in the circuit's (one added with SWOFTY). */
+// tracks a SWOFTY add-on brings that aren't in the game (Kyalami, Portimao and so on): each add-on keeps its track as one
+// archive in its own folder, with a manifest naming the track's code and the file
+function modTracks() {
+  const root = path.join(process.env.LOCALAPPDATA || '', 'Swofty', 'addons'), out = []; let all = []; try { all = fs.readdirSync(root); } catch { return out; }
+  for (const a of all) { try { const d = path.join(root, a, 'track'), m = JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')); const code = String(m.track_code || '').toLowerCase(), erp = path.basename(String(m.erp || '')); if (/^\w{3,}$/.test(code) && /\.erp$/i.test(erp) && fs.existsSync(path.join(d, erp))) out.push({ code, file: path.join(d, erp) }); } catch { /* not a track */ } }
+  return out;
+}
+const modFile = (want) => modTracks().find(t => t.code === want)?.file || null;
 function folderOf(game, id, name) {
   if (FOLDER[id]) return FOLDER[id]; const n = `${id} ${name || ''}`.normalize('NFD').toLowerCase().replace(/[^a-z]+/g, '_');
   for (const root of ['swofty-cache/overlay/' + TRACKS, TRACKS]) { let all = []; try { all = fs.readdirSync(path.join(game, root)); } catch { /* none */ } const f = all.find(d => /^\w{4,}$/.test(d) && !/_reverse$/.test(d) && (n.includes(d) || n.includes(d.split('_')[0]) && d.split('_')[0].length > 5)); if (f) return f; }
+  const m = modTracks().find(t => n.includes(t.code) || n.includes(t.code.split('_')[0]) && t.code.split('_')[0].length > 5); if (m) return m.code;
   return null;
 }
 // ---- archives
@@ -35,6 +44,7 @@ function opener(game, id, name) {
   const at = [path.join(game, TRACKS), path.join(game, 'swofty-cache/overlay', TRACKS)]; const want = folderOf(game, id, name);
   const A = []; const add = (f) => { try { const b = fs.readFileSync(f); const E = readErp(b); A.push({ b, E, m: new Map(E.res.map(r => [r.id + '|' + r.type, r])) }); } catch { /* not there */ } };
   for (const root of at) { const d = path.join(root, want); if (!fs.existsSync(d)) continue; add(path.join(d, 'wep', want + '_common.erp')); add(path.join(d, want + '_common.erp')); if (!A.length) add(path.join(d, want + '.erp')); if (A.length) break; }
+  if (!A.length) { const m = modFile(want); if (m) add(m); }
   if (!A.length) return null;
   return { get: (k, type) => { for (const a of A) { const r = a.m.get(k + '|' + type); if (r) return { A: a, r }; } return null; }, all: (type) => A.flatMap(a => a.E.res.filter(r => r.type === type).map(r => ({ A: a, r }))), fr: (h, i) => fragOf(h.A.b, h.A.E, h.r.frags[i]) };
 }
@@ -42,6 +52,7 @@ function opener(game, id, name) {
 function trackFile(game, id, name) {
   const want = folderOf(game, id, name); if (!want) return null;
   for (const root of [TRACKS, 'swofty-cache/overlay/' + TRACKS]) for (const f of [`${want}/wep/${want}_common.erp`, `${want}/${want}.erp`]) { try { const s = fs.statSync(path.join(game, root, f)); return { want, stamp: `${s.size}-${Math.round(s.mtimeMs)}` }; } catch { /* next */ } }
+  const m = modFile(want); if (m) { const s = fs.statSync(m); return { want, stamp: `${s.size}-${Math.round(s.mtimeMs)}` }; }
   return null;
 }
 /** A layer: the objects placed on the track, as plain objects. */

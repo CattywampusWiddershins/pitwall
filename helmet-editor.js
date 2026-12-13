@@ -35,7 +35,9 @@ function readErp(b) {
   for (let k = 0; k < nFiles; k++) {
     const start = o; const len = u32(); const idLen = u16(); const id = b.toString('latin1', o, o + idLen - 1); o += idLen; const type = b.toString('latin1', o, o + 16).replace(/\0.*$/, ''); o += 16; u32(); const nFrag = u8(); const frags = [];
     for (let f = 0; f < nFrag; f++) { o += 4; const at = o; const off = u64(), size = u64(); u32(); let comp = 0, packed = size, atPacked = null; if (version > 2) { comp = u8(); atPacked = o; packed = u64(); } frags.push({ off, size, comp, packed, at, atPacked }); }
-    res.push({ id, type, frags, entry: [start, 4 + len] }); o = start + 4 + len;
+    // (the archives some mod tools write count each entry one byte long: there the entry is its parts and a 16-byte hash)
+    let end = start + 4 + len; if (k < nFiles - 1 && b.toString('latin1', end + 6, end + 10) !== 'eaid' && b.toString('latin1', o + 22, o + 26) === 'eaid') end = o + 16;
+    res.push({ id, type, frags, entry: [start, end - start] }); o = end;
   }
   return { dataOff, res };
 }
