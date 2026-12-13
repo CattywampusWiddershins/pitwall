@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.5.0
+
+- **The safety car in the 3D replay.** When the safety car is out, the game's own safety car now drives ahead of the leader, with its lamps flashing. It comes out ahead of the field, the cars close up behind it, and it pulls away on its last lap.
+- Race Prediction is being tested. It isn't switched on yet.
+
 ## 8.4.0
 
 - **Pit crews in the 3D replay.** Every stop in a race now has the team's own pit crew, in their kit, changing the tyres with the game's own moves. A slow stop has a tyre that won't come off, a stop after damaging contact can be a new front wing, and a time penalty served at the stop has the crew waiting first. The crew works to the length of each stop, so the car leaves when it really did. In races recorded before 8.0, the car now turns into its pit box.
