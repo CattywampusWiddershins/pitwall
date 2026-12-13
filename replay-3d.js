@@ -83,6 +83,8 @@ function build(game, id, name, wide) {
   // ---- the grid boxes, in order: [x, y, z, dx, dz] (dx, dz: the way the car faces)
   const grid = []; for (const h of all('WOInstances')) { if (!/vehicles\.layer$/.test(h.r.id)) continue; let R; try { R = layer(fr(h, 0)); } catch { continue; } for (const I of R?.instances || []) { const m = /GridSlot(\d+)$/.exec(I.name || I.uniqueid || ''), T = I.overrides?.WorldObject?.transform; if (m && T?.length === 16) grid[+m[1] - 1] = [T[12], T[13], T[14], T[8], T[10]]; } }
   if (grid.length && !grid.includes(undefined)) J.grid = grid;
+  // the pit boxes, where the cars stop: [x, y, z, dx, dz]
+  const boxes = []; for (const h of all('WOInstances')) { if (!/vehicles\.layer$/.test(h.r.id)) continue; let R; try { R = layer(fr(h, 0)); } catch { continue; } for (const I of R?.instances || []) { const T = I.overrides?.WorldObject?.transform; if (/PitBox\d+$/.test(I.name || '') && T?.length === 16) boxes.push([T[12], T[13], T[14], T[8], T[10]]); } } if (boxes.length) J.boxes = boxes;
   /** A route a step at a time, the gates joined by a smooth curve. */
   const along = (R, closed, step = 2) => {
     const out = [], n = R.length; const at = (i) => closed ? R[(i + n) % n] : R[Math.max(0, Math.min(n - 1, i))];
@@ -410,6 +412,81 @@ function engine(game, name) {
   if (J.set.length !== 4) throw new Error('This engine’s sound couldn’t be read'); J.bin = done(); return J;
 }
 
+/*
+  ---- A pit crew (for the stops), from the game's own pit stop scene, animation_package/scenes/pitstops/f1/pitstop_<yy>.erp:
+  the crew's model on its skeleton (a body, helmets and visors to choose from), the tyres and front wing they carry, and
+  their moves in each part of a stop, 15 times a second. The scene has the car facing -x, its middle at x 0 and the ground
+  at y 0: everyone and everything in it is placed from there.
+*/
+const CREW_FILE = (year) => `animation_package/scenes/pitstops/f1/pitstop_${year >= 2026 ? 26 : year === 2025 ? 25 : 24}.erp`;
+const CREW_FPS = 15;
+let crewAt = null; // (the last pit stop scene read: it's needed again for each part of a stop)
+function crewErp(game, year) {
+  const f = path.join(game, '2025_asset_groups', CREW_FILE(year)); if (crewAt?.f === f) return crewAt; const { readErp } = require('./helmet-editor').lib;
+  let b; try { b = fs.readFileSync(f); } catch { throw new Error('F1 25 has no pit crew for this season'); } return (crewAt = { f, b, E: readErp(b) });
+}
+/** The crew's model and skeleton, and the props: { bones: [{ n, up, p, q, s }], ib, parts: [{ name, pos, nor, uv, sk, wt, idx }], props: { front, back, wing } }. */
+function crew(game, year) {
+  const { fragOf, half2float } = require('./helmet-editor').lib, { skeleton } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
+  const get = (id) => E.res.find(x => x.id.endsWith(id)); const { pack, done } = packer(); const J = { parts: [], props: {} };
+  function read(idf, skin) {
+    const m = fr(get(idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
+    const vbs = {}, vb = (k) => vbs[k] ||= (() => { const r = get(idf + '?lod=all&vb=' + k); return { st: fr(r, 0).readUInt32LE(4), d: fr(r, 1) }; })(); const ir = get(idf + '?lod=all&ib=0'), ib = fr(ir, 1), i4 = fr(ir, 0).readUInt32LE(4) === 4; const out = [];
+    for (let k = 0; k < n; k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s0 = nb + u(12), name = txt.slice(s0, txt.indexOf('\0', s0)); const B = Array.from({ length: u(0) }, (_, i) => vb(list[u(14 + i)])); const [P, No, , U] = B, jw = []; if (!P || P.st !== 12) continue;
+      for (let i = 4; i + 1 < B.length; i += 2) if (B[i + 1].st === 4) jw.push([B[i], B[i + 1]]);
+      const map = new Map(), pos = [], nor = [], uv = [], sk = [], wt = [], idx = new Uint32Array(u(4));
+      for (let i = 0; i < idx.length; i++) {
+        const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v);
+        if (j == null) {
+          map.set(v, j = map.size); const h = (Q, c) => half2float(Q.d.readUInt16LE(v * Q.st + c * 2)); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); nor.push(h(No, 0), h(No, 1), h(No, 2)); uv.push(h(U, 0), h(U, 1));
+          if (skin) { // (the four bones that move it most)
+            const all = []; for (const [Jt, We] of jw) for (let c = 0; c < 4; c++) { const w = We.d[v * 4 + c]; if (w) all.push([skin(Jt.st === 8 ? Jt.d.readUInt16LE(v * 8 + c * 2) : Jt.d[v * 4 + c]), w]); }
+            all.sort((a, c) => c[1] - a[1]); const top = all.slice(0, 4), sum = top.reduce((a, x) => a + x[1], 0) || 1; for (let c = 0; c < 4; c++) { sk.push(top[c]?.[0] || 0); wt.push(Math.round((top[c]?.[1] || 0) / sum * 255)); }
+          }
+        }
+        idx[i] = j;
+      }
+      const o = { name, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(idx) }; if (skin) { o.sk = pack(new Uint16Array(sk)); o.wt = pack(new Uint8Array(wt)); } out.push(o);
+    }
+    return out;
+  }
+  const md = fr(get('pitcrew/idf/pitcrew.idf?model'), 0), { N, joint } = skeleton(md);
+  J.bones = N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })); J.ib = pack(new Float32Array(N.flatMap(x => x.ib)));
+  J.parts = read('character_package/pitcrew/idf/pitcrew.idf', joint);
+  for (const [k, f] of [['front', 'front_tyre_proxy/idf/front_tyre_proxy.idf'], ['back', 'back_tyre_proxy/idf/back_tyre_proxy.idf'], ['wing', 'front_wing_proxy_22.idf']]) { const r = E.res.find(x => x.type === 'GfxMeshRes' && x.id.includes('/' + f + '?lod=0')); if (r) J.props[k] = read(r.id.replace(/^eaid:\/\//, '').split('?')[0], null)[0]; }
+  J.bin = done(); return J;
+}
+/** A team's crew kit: the pictures of their overalls and helmets. */
+function crewKit(game, dir, year, team) {
+  const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); const { b, E } = crewErp(game, year); const yy = year >= 2026 ? 2026 : year === 2025 ? 2025 : 2024; const { pack, done } = packer(); const J = { tex: {} };
+  for (const [k, nm] of [['body', 'pitcrew'], ['helmet', 'pitcrew_helmet']]) for (const who of [team && `${yy}-${team}`, 'noyear-custom-myteam'].filter(Boolean)) { const x = gameTexture(game, b, E, `${who}_${nm}_d`, 1024); if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)], own: who !== 'noyear-custom-myteam' }; break; } }
+  J.bin = done(); return J;
+}
+/*
+  One part of a stop, as the crew and the props move in it: { len (s), fps, n (pictures), car: the car's place
+  (n x 3), who: { name: { b: bones that turn, q: their turns (n x b x 4, in 1/32767), pb: bones that move, p: their
+  places (n x pb x 3), pc: [bone, x, y, z] the rest of the places it sets } } }. A prop is one bone.
+*/
+const CREW_PART = /^(streadyidle|fwreadyidle|stcomidle|ststptostcom_2point1_adj|ststptostcom_2point58_adj|stcomto20fststp_adjust|ststptostcom_tyofferr01_adj|fwstptofwcom|stcomtostfin|fwcomtofwfin)$/;
+function crewClip(game, year, name) {
+  if (!CREW_PART.test(name)) throw new Error('No such part of a stop'); const { fragOf } = require('./helmet-editor').lib, { stance, clipTime } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
+  const N = crew.bonesOf ||= new Map(); if (!N.has(year)) { const { skeleton } = require('./driver-models').lib; N.set(year, skeleton(fr(E.res.find(x => x.id.endsWith('pitcrew/idf/pitcrew.idf?model')), 0)).N.map(x => x.name)); } const names = N.get(year), at = new Map(names.map((x, i) => [x, i]));
+  const pre = 'clip=pits_' + name + '_', rs = E.res.filter(x => x.type === 'AnimClip' && x.id.includes(pre)); if (!rs.length) throw new Error('No such part of a stop');
+  const len = Math.max(...rs.map(r => clipTime(fr(r, 0)))), n = Math.max(1, Math.round(len * CREW_FPS) + 1); const { pack, done } = packer(); const J = { len, fps: CREW_FPS, n, who: {} };
+  for (const r of rs) {
+    const who = r.id.slice(r.id.indexOf(pre) + pre.length).replace(/^pits_/, '').replace(/^new_fwprop$|^fwnew_prop$/, 'new_fw_prop').replace(/^fw_([lr])remtool$/, 'fwa_$1_remtool'); const d = fr(r, 0), D = fr(r, 1);
+    const S = Array.from({ length: n }, (_, k) => stance(d, D, k * 30 / CREW_FPS || 0.001)); const one = !at.has(Object.keys(S[0].Q)[0]) && Object.keys(S[0].Q).length === 1; // (a prop)
+    const keys = one ? Object.keys(S[0].Q) : Object.keys(S[0].Q).filter(k => at.has(k)), pk = one ? Object.keys(S[0].P) : Object.keys(S[0].P).filter(k => k === 'Bip01'); // (of a person only the root moves: the other bones only turn, and some of their places read wrongly)
+    const moves = pk.filter(k => S.some(s => s.P[k] && Math.hypot(...s.P[k].map((v, c) => v - S[0].P[k][c])) > 0.001)), still = pk.filter(k => !moves.includes(k));
+    const q = new Int16Array(n * keys.length * 4), p = new Float32Array(n * moves.length * 3);
+    S.forEach((s, k) => { keys.forEach((x, j) => { const v = s.Q[x] || S[0].Q[x], l = Math.hypot(...v) || 1; for (let c = 0; c < 4; c++) q[(k * keys.length + j) * 4 + c] = Math.round(v[c] / l * 32767); }); moves.forEach((x, j) => { const v = s.P[x] || S[0].P[x]; for (let c = 0; c < 3; c++) p[(k * moves.length + j) * 3 + c] = v[c]; }); });
+    const id = (x) => one ? 0 : at.get(x); J.who[who] = { b: keys.map(id), q: pack(q), pb: moves.map(id), p: pack(p), pc: still.map(x => [id(x), ...S[0].P[x]]) };
+    if (who === 'f1_car') J.car = Array.from({ length: n }, (_, k) => S[k].P[keys[0]] || S[0].P[keys[0]]);
+  }
+  J.bin = done(); return J;
+}
+
 module.exports = function createTrackModels({ dataDir, findGame }) {
   let worker = null, n = 0; const wait = new Map(); let kept = null; // the last track read, for going back to it
   function ask(m) {
@@ -429,11 +506,14 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
       const r = { ok: true, ...await ask({ kind: 'track', game, id: String(id), name: String(name || ''), full: !!full }) }; kept = { key, r }; return r;
     }),
     engine: safe(async (game, name) => ({ ok: true, ...await ask({ kind: 'engine', game, name }) })),
+    crew: safe(async (game, year) => ({ ok: true, ...await ask({ kind: 'crew', game, year: +year || 2026 }) })),
+    crewKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'crewKit', game, dir: dataDir(), year: +year || 2026, team: okTeam(team) }) })),
+    crewClip: safe(async (game, year, name) => ({ ok: true, ...await ask({ kind: 'crewClip', game, year: +year || 2026, name: String(name) }) })),
     car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
     number: safe(async (_game, team, n, year) => ({ ok: true, ...await ask({ kind: 'number', dir: dataDir(), team: okTeam(team), num: +n, year: +year >= 2026 ? 2026 : 2025 }) })),
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };
 };
-module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car;
+module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

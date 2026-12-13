@@ -62,6 +62,9 @@ contextBridge.exposeInMainWorld('api', {
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
     number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),
     helmet: (who, team, year) => ipcRenderer.invoke('r3d:helmet', who, team, year),
+    crew: (year) => ipcRenderer.invoke('r3d:crew', year), // the pit crews: their model, a team's kit, a part of a stop
+    crewKit: (year, team) => ipcRenderer.invoke('r3d:crew-kit', year, team),
+    crewClip: (year, name) => ipcRenderer.invoke('r3d:crew-clip', year, name),
   },
   // the drivers' pictures from the game (27b-drivers.js)
   drivers: {

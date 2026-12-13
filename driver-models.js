@@ -111,6 +111,15 @@ function stance(d, D, frame = 0) {
   return { P, Q };
 }
 
+/** How long a clip runs, in seconds: the longest of its packets. */
+function clipTime(d) {
+  const T = d.readUInt32LE(12) & 0x7fffffff; const tabs = Array.from({ length: d.readUInt32LE(T + 4) }, (_, i) => d.readUInt32LE(T + 8 + i * 4) & 0x7fffffff); const st = tabs[0] + 8; const S = (o) => d.toString('latin1', st + o + 1, d.indexOf(0, st + o + 1));
+  const val = (v) => { const t = v >>> 24, i = v & 0xffffff; if (t < 1 || t >= tabs.length) return v; const o = tabs[t], ty = d.toString('latin1', o + 4, o + 8), a = o + 16 + i * d.readUInt32LE(o + 12); return ty === 'fp32' ? d.readFloatLE(a) : ty === 'si32' ? d.readInt32LE(a) : d.readUInt32LE(a); };
+  const dict = (o) => { o &= 0x7fffffff; const n = d.readUInt32LE(o + 4) & 0xffffff, R = {}; for (let i = 0; i < n; i++) R[S(d.readUInt32LE(o + 8 + i * 12))] = d.readUInt32LE(o + 12 + i * 12); return R; };
+  const list = (o) => { o &= 0x7fffffff; return Array.from({ length: d.readUInt32LE(o + 4) }, (_, i) => d.readUInt32LE(o + 8 + i * 4)); };
+  let most = 0; for (const pk of list(dict(0x10).packets)) { const q = dict(pk); if (q.maxtime != null) most = Math.max(most, +val(q.maxtime) || 0); } return most;
+}
+
 // ---- normal maps (BC5: two channels, the third worked out)
 function bc5Decode(d, w, h) {
   const O = Buffer.alloc(w * h * 4, 255), R = new Uint8Array(16), G = new Uint8Array(16), p = new Uint8Array(8);
@@ -312,5 +321,7 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
   };
 };
 module.exports._build = build;
+module.exports.lib = { stance, skeleton, clipTime, compose, mul, qmul };
 
-if (!isMainThread && parentPort) parentPort.on('message', ({ id, game, spec }) => { try { const r = build(game, spec); parentPort.postMessage({ id, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ id, error: String(e.message || e) }); } });
+// (only as this file's own worker: the 3D replay's worker loads it for its stances)
+if (!isMainThread && parentPort && require.main === module) parentPort.on('message', ({ id, game, spec }) => { try { const r = build(game, spec); parentPort.postMessage({ id, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ id, error: String(e.message || e) }); } });

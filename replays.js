@@ -94,7 +94,7 @@ module.exports = function createReplays(dir) {
       while (R.samples.length && R.samples[R.samples.length - 1].k > m.clock) R.samples.pop();
       R.shift = (Date.now() - R.start) / 1000 - ((R.samples[R.samples.length - 1]?.t ?? -1) + 1);
     }
-    const f = m.field.map(x => [x.i, x.pos, x.lap, x.dist, x.gapL, x.gapF, x.pit ? 1 : 0, x.st, x.stops || 0, x.c ?? -1, x.age ?? -1, x.wear == null ? -1 : Math.round(x.wear * 10), x.fuel == null ? -1 : Math.round(x.fuel * 10)]);
+    const f = m.field.map(x => [x.i, x.pos, x.lap, x.dist, x.gapL, x.gapF, x.pit ? 1 : 0, x.st, x.stops || 0, x.c ?? -1, x.age ?? -1, x.wear == null ? -1 : Math.round(x.wear * 10), x.fuel == null ? -1 : Math.round(x.fuel * 10), x.fw ?? -1]); // (13: front wing damage, %, from 8.4)
     // paused: nothing to keep, and when it goes on again the time it took is left out
     const was = R.samples[R.samples.length - 1], dk = was && m.clock != null && was.k != null ? m.clock - was.k : null;
     if (dk != null && dk >= 0) { if (dk <= STILL) { if (JSON.stringify(f) === JSON.stringify(was.f)) return; } else { const late = (Date.now() - R.start) / 1000 - (R.shift || 0) - was.t - dk; if (late > LATE) R.shift = (R.shift || 0) + late; } }

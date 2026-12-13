@@ -176,6 +176,12 @@ function parseBodyDamage(b, L) {
   for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 34 > b.length) break; out.push(b[o + 28] + b[o + 29] + b[o + 30] + b[o + 31] + b[o + 32] + b[o + 33]); }
   return out;
 }
+/** Car damage: each car's front wing, in percent (the worse of its two sides). */
+function parseFrontWings(b, L) {
+  const out = []; const w = stride(b, L, 46);
+  for (let i = 0; i < L.cars; i++) { const o = HEADER + i * w; if (o + 30 > b.length) break; out.push(Math.max(b[o + 28], b[o + 29])); }
+  return out;
+}
 /** Car damage, your car part by part (percent): tyres and brakes (RL, RR, FL, FR), the wings, floor, diffuser and
  *  sidepods, DRS and ERS faults, gearbox and engine. For the race engineer. */
 function parseMyDamage(b, L, i) {
@@ -363,7 +369,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     // the whole field: running order, gaps, tyres, sectors and each car's recent laps (from the lap history)
     const n = s.parts?.length ? Math.max(...s.parts.map(p => p.idx)) + 1 : 0;
     msg.parts = (s.parts || []).map(p => ({ idx: p.idx, name: p.name, number: p.number, team: p.team, driver: p.driver, myTeam: p.myTeam, ai: p.ai }));
-    msg.field = (s.field || []).slice(0, n).map((x, i) => ({ i, pos: x.pos, lap: x.lap, last: x.last, cur: x.cur, s1: x.s1, s2: x.s2, sector: x.sector, gapF: x.front, gapL: x.lead, pit: x.pit, st: x.status, stops: x.stops, dist: Math.round(x.dist),
+    msg.field = (s.field || []).slice(0, n).map((x, i) => ({ i, pos: x.pos, lap: x.lap, last: x.last, cur: x.cur, s1: x.s1, s2: x.s2, sector: x.sector, gapF: x.front, gapL: x.lead, pit: x.pit, st: x.status, stops: x.stops, fw: s.fwing?.[i] ?? null, dist: Math.round(x.dist),
       c: s.tyres?.[i]?.c ?? null, age: s.tyres?.[i]?.age ?? null, fuel: s.tyres?.[i]?.fuel != null ? Math.round(s.tyres[i].fuel * 10) / 10 : null, fuelLaps: (s.fuel[i] || []).slice(-8), fuelN: (s.fuel[i] || []).length, wear: s.wearNow?.[i] != null ? Math.round(s.wearNow[i] * 10) / 10 : null, laps: (s.laps[i] || []).slice(-6), nLaps: (s.laps[i] || []).length,
       stints: s.stints[i]?.length ? s.stints[i].map(t => [t.visual, t.end]) : null, ...bests(s.laps[i]), ds: x.ds, inv: !!x.invalid, pen: x.pen || 0, warn: x.warn || 0 }));
     // every car's place on the map and the way it's going (decimetres, decimetres a second), with the session's clock (ms): for the 3D replay
@@ -552,7 +558,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     else if (h.type === PACKET.SETUPS) { const x = parseSetup(b, L, h.player); if (x) s.setup = x; } // setup advisor
     else if (h.type === PACKET.DAMAGE) {
       s.wearNow = parseWear(b, L); s.pu = parsePuWear(b, L); s.myDmg = parseMyDamage(b, L, h.player);
-      const body = parseBodyDamage(b, L);
+      const body = parseBodyDamage(b, L); s.fwing = parseFrontWings(b, L); // (a new front wing at a stop, in the 3D replay)
       if (s.body) body.forEach((v, i) => { if (v - (s.body[i] || 0) >= 2) s.damage.push({ car: i, t: h.time }); });
       s.body = body;
     }

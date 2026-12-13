@@ -400,6 +400,9 @@ ipcMain.handle('r3d:engine', (_e, name) => devMode() ? trackModels.engine(String
 ipcMain.handle('r3d:car', (_e, team, year) => trackModels.car(team, year));
 ipcMain.handle('r3d:number', (_e, team, n, year) => trackModels.number(team, n, year));
 ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, team, year));
+ipcMain.handle('r3d:crew', (_e, year) => trackModels.crew(year));
+ipcMain.handle('r3d:crew-kit', (_e, year, team) => trackModels.crewKit(year, team));
+ipcMain.handle('r3d:crew-clip', (_e, year, name) => trackModels.crewClip(year, name));
 // the drivers' models: what the game has, one put together, and the finished pictures
 ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
