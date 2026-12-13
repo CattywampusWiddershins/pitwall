@@ -403,6 +403,7 @@ ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, te
 ipcMain.handle('r3d:crew', (_e, year) => trackModels.crew(year));
 ipcMain.handle('r3d:crew-kit', (_e, year, team) => trackModels.crewKit(year, team));
 ipcMain.handle('r3d:crew-clip', (_e, year, name) => trackModels.crewClip(year, name));
+ipcMain.handle('r3d:safety-car', () => trackModels.safetyCar());
 // the drivers' models: what the game has, one put together, and the finished pictures
 ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));

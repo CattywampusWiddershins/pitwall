@@ -951,7 +951,7 @@ function renderLiveRace() {
 }
 /** Compact (everything on one screen) or Full, for Live Race and Race Replay. */
 const liveLayoutSeg = () => `<div class="seg">${[[1, 'Compact'], [0, 'Full']].map(([v, l]) => `<button data-act="live-layout" data-v="${v}" class="${!!ui.liveCompact === !!v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-const nowTabs = () => `<div class="seg now-tabs">${[['weekend', 'Weekend'], ['live', 'Live Session'], ['debriefs', 'Debriefs']].map(([v, l]) => `<button data-act="now-tab" data-v="${v}" class="${(ui.nowTab || 'weekend') === v ? 'on' : ''}">${l}${v === 'live' && isLive() ? ' <i class="live-dot"></i>' : ''}</button>`).join('')}</div>`;
+const nowTabs = () => `<div class="seg now-tabs">${[['weekend', 'Weekend'], ['live', 'Live Session'], ['debriefs', 'Debriefs'], ...(prAvail(latestSeason(), nextRound(latestSeason())) ? [['predict', 'Race Prediction']] : [])].map(([v, l]) => `<button data-act="now-tab" data-v="${v}" class="${(ui.nowTab || 'weekend') === v ? 'on' : ''}">${l}${v === 'live' && isLive() ? ' <i class="live-dot"></i>' : ''}</button>`).join('')}</div>`;
 /**
  * Between sessions: the debrief of whichever session finished last, until the next one starts. Before the weekend's
  * first session, the last race's; after practice, the post-practice screen; after qualifying (or the sprint

@@ -487,6 +487,32 @@ function crewClip(game, year, name) {
   J.bin = done(); return J;
 }
 
+/*
+  ---- The safety car (f1_safetycar_package/safety_car/wep/safety_car.erp; the game has a second, not used): its shell, cabin, wheels and
+  brakes, each put where the model's own node list has it (a node every 120 bytes of the model, from "Scene Root": its
+  place x, y, z). The paint, details, glass, lights, carbon and wheels each with their own picture.
+*/
+function safetyCar(game, dir) {
+  const nm = 'safety_car'; const f = path.join(game, '2025_asset_groups', 'f1_safetycar_package', nm, 'wep', nm + '.erp');
+  const { readErp, fragOf, half2float } = require('./helmet-editor').lib, { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); const b = fs.readFileSync(f), E = readErp(b); const { pack, done } = packer(); const J = { parts: [], tex: {} };
+  const mr = E.res.find(r => r.type === 'GfxModelRes' && r.id.endsWith(nm + '.idf?model')); const md = fragOf(b, E, mr.frags[0]); const mt = md.toString('latin1'); const names = mt.slice(mt.indexOf('Scene Root')).split('\0').filter(Boolean);
+  const at = {}; names.forEach((n, k) => { const o = 128 + 120 * k; if (o + 12 <= md.length) at[n] = [0, 1, 2].map(j => md.readFloatLE(o + j * 4)); });
+  const MAT = { body: 'paint', details: 'details', glass: 'glass', lights: 'lights', 'carbon tile 1': 'carbon', wheel: 'wheel' };
+  for (const r of E.res.filter(x => x.type === 'GfxMeshRes' && /\?lod=0&(\w+)&mesh$/.test(x.id))) {
+    const part = r.id.match(/&(\w+)&mesh$/)[1]; if (/^suspension/.test(part)) continue; const spin = /^(wheel|disc)_/.test(part), off = spin ? [0, 0, 0] : at[part] || [0, 0, 0]; if (spin) (J.at ||= {})[part] = at[part] || [0, 0, 0]; // (what turns stays round its own middle, at J.at)
+    const idf = r.id.split('?')[0], get = (k) => E.res.find(x => x.id === idf + k), vbs = {}, vb = (k) => vbs[k] ||= (() => { const q = get('?lod=all&vb=' + k); return q ? { st: fragOf(b, E, q.frags[0]).readUInt32LE(4), d: fragOf(b, E, q.frags[1]) } : null; })();
+    const ir = get('?lod=all&ib=0'); if (!ir) continue; const ib = fragOf(b, E, ir.frags[1]), i4 = fragOf(b, E, ir.frags[0]).readUInt32LE(4) === 4; const m = fragOf(b, E, r.frags[0]), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
+    for (let k = 0; k < n; k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s0 = nb + u(12), sub = txt.slice(s0, txt.indexOf('\0', s0)); const mat = MAT[sub]; if (!mat) continue; const P = vb(list[u(14)]), U = vb(list[u(17)]); if (!P || P.st !== 12 || !U) continue;
+      const map = new Map(), pos = [], uv = [], idx = new Uint32Array(u(4)); for (let i = 0; i < idx.length; i++) { const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v); if (j == null) { map.set(v, j = map.size); pos.push(P.d.readFloatLE(v * 12) + off[0], P.d.readFloatLE(v * 12 + 4) + off[1], P.d.readFloatLE(v * 12 + 8) + off[2]); uv.push(half2float(U.d.readUInt16LE(v * U.st)), half2float(U.d.readUInt16LE(v * U.st + 2))); } idx[i] = j; }
+      const A = new Float32Array(pos); J.parts.push({ name: part, mat, pos: pack(A), uv: pack(new Float32Array(uv)), idx: [idx, thin(A, idx, 0.03)].map(pack) });
+    }
+  }
+  const TEX = { paint: '2021_safetycar_paint_d', details: '2021_safetycar_details_d', glass: '2021_safetycar_glass_d', lights: '2021_safetycar_light_patterns_d', carbon: 'cf_pattern_1_d', wheel: '2021_safetycar_wheels_d', decal: '2021_safetycar_decal_da' };
+  for (const [k, t] of Object.entries(TEX)) { let x = null; try { x = gameTexture(game, b, E, t, 1024); } catch { x = null; } if (x) J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] }; }
+  J.bin = done(); return J;
+}
+
 module.exports = function createTrackModels({ dataDir, findGame }) {
   let worker = null, n = 0; const wait = new Map(); let kept = null; // the last track read, for going back to it
   function ask(m) {
@@ -507,6 +533,7 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     }),
     engine: safe(async (game, name) => ({ ok: true, ...await ask({ kind: 'engine', game, name }) })),
     crew: safe(async (game, year) => ({ ok: true, ...await ask({ kind: 'crew', game, year: +year || 2026 }) })),
+    safetyCar: safe(async (game) => ({ ok: true, ...await ask({ kind: 'safetyCar', game, dir: dataDir() }) })),
     crewKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'crewKit', game, dir: dataDir(), year: +year || 2026, team: okTeam(team) }) })),
     crewClip: safe(async (game, year, name) => ({ ok: true, ...await ask({ kind: 'crewClip', game, year: +year || 2026, name: String(name) }) })),
     car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
@@ -514,6 +541,6 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };
 };
-module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit;
+module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

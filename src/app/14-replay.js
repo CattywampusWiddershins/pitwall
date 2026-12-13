@@ -137,6 +137,10 @@ async function replayState(item) {
   const D = item.x.rebuilt ? rebuildReplay(item.s, item.r, item.k) : await replayApi().load(item.x.key); if (!D?.samples?.length) return null;
   if (!item.x.rebuilt) { D.samples = dropFlashbacks(D.samples); smoothGapBlips(D.samples); }
   const c = career(); const map = D.meta.ids ? Object.fromEntries(D.meta.ids.map((d, i) => [i, d])) : liveMap(c, item.s, { parts: D.meta.parts, player: D.meta.player }); const idOf = (i) => map[i];
+  return replayStateOf(item, D, idOf);
+}
+/** The state of a replay of D (a recording, or a race simulated in Race Prediction). */
+function replayStateOf(item, D, idOf) {
   // each car's position at the start of every lap (lap 0: the first sample), for the chart
   const posLaps = {}; const seen = {};
   D.samples.forEach((S, k) => S.f.forEach(([i, pos, lap]) => { if (!pos) return; const P = (posLaps[i] ||= []); if (k === 0) P[0] = pos; if (lap > (seen[i] || 1)) { for (let l = (seen[i] || 1); l < lap; l++) P[l] = pos; seen[i] = lap; } }));
@@ -149,6 +153,7 @@ async function openReplay(item) {
 function renderReplay() {
   const c = career();
   const head = (sub) => `<div class="page-head"><div><h1>Race Replay</h1><div class="sub">${sub}</div></div>${replayTabs()}</div>`;
+  if (RP?.pred) RP = null; // (Race Prediction's race isn't one of these)
   if (ui.rpTab === 'laps' && !RP) return renderLapReplays(c);
   if (replayList == null) { replayApi().list().then(l => { replayList = l || []; render(); }).catch(() => { replayList = []; render(); }); return `<div class="page">${head('Loading the recordings…')}</div>`; }
   if (RP) return replayView(c);
@@ -291,6 +296,7 @@ function replayRadio() {
 }
 /** Shows the replay at its time: the field every step, the dashboard once a second, the chart each new lap. */
 function replayShow(force = false) {
+  if (RP?.pred) return prShow(force);
   if (!RP || ui.view !== 'replay' || !document.getElementById('rp-vis')) return;
   const idx = replayIdx(RP.T); const now = performance.now();
   if (idx !== RP.i || force) { replayTo(idx); RP.i = idx; replayVis(); replayTrack(); }
@@ -509,7 +515,7 @@ function replayLoop() {
   if (!RP?.playing) return; RP.last = performance.now(); const run = RP.run = {}; // a newer loop takes over from this one
   const tick = (now) => {
     if (!RP || RP.run !== run) return;
-    if (!RP.playing || ui.view !== 'replay') { RP.playing = false; return; }
+    if (!RP.playing || (ui.view !== 'replay' && !(RP.pred && prHere()))) { RP.playing = false; return; }
     RP.T = Math.min(RP.dur, RP.T + Math.min(0.25, (now - RP.last) / 1000) * RP.speed); RP.last = now; // a hidden window doesn't skip ahead
     if (RP.T >= RP.dur) RP.playing = false;
     replayShow(); if (RP.playing) requestAnimationFrame(tick);

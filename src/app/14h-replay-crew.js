@@ -162,7 +162,7 @@ function crewPose(rig, year, parts) {
 
 /** Each frame: a crew at every stop near the camera, in the team's kit, where the car stops. */
 function crewDraw(W, S, t) {
-  const R = CREW.race; if (!R || R.key !== S.key || R.W !== W) { for (const rig of CREW.rigs) rig.g.visible = false; return; }
+  const R = CREW.race; if (!R || R.key !== (S.pitsKey || S.key) || R.W !== W) { for (const rig of CREW.rigs) rig.g.visible = false; return; }
   const cam = R3.camera.position, want = [];
   for (const c of S.cars) { const s = crewStopAt(c.i, t); if (!s) continue; const p = s.p ||= (() => { const q = S.poses(W, (s.ta + s.tb) / 2).get(c.i); return q ? { x: q.x, z: q.z, y: r3At(W, q.line, q.s, q.o).y, yaw: Math.atan2(q.dx, q.dz) } : null; })(); if (!p) continue; const far = Math.hypot(p.x - cam.x, p.z - cam.z); if (far < CREW_SEE) want.push({ s, c, p, far }); }
   // a team has one crew: at a double stop, the stop going on (or the next one)
@@ -179,7 +179,7 @@ function crewDraw(W, S, t) {
 function crewNeed(year) { const y = crewYear(year); const j = crewBase(y); if (!j.watched) { j.watched = true; j.then((v) => { j.v = v; CREW.base[y].v = v; R3.dirty = true; }).catch((e) => console.warn('crew', e)); } }
 /** A race is in view: find its stops, and start reading what its crews need. */
 function crewRace(S, W) {
-  if (!S?.pits || (CREW.race?.key === S.key && CREW.race.W === W)) return; crewClear(); const stops = S.pits(); CREW.race = { key: S.key, W, stops };
+  const key = S?.pitsKey || S?.key; if (!S?.pits || (CREW.race?.key === key && CREW.race.W === W)) return; crewClear(); const stops = S.pits(); CREW.race = { key, W, stops };
   const years = new Set(), kinds = new Set(); for (const c of S.cars) if (stops.get(c.i)?.length) { years.add(crewYear(c.year)); for (const s of stops.get(c.i)) kinds.add(s.kind); }
   for (const y of years) { crewNeed(y); for (const k of kinds) { const K = CREW_KINDS[k]; for (const n of [K.wait, K.come, K.go, K.after]) if (n) crewClip(y, n).catch((e) => console.warn('crew', e)); } }
 }
