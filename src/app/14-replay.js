@@ -140,7 +140,7 @@ async function replayState(item) {
   // each car's position at the start of every lap (lap 0: the first sample), for the chart
   const posLaps = {}; const seen = {};
   D.samples.forEach((S, k) => S.f.forEach(([i, pos, lap]) => { if (!pos) return; const P = (posLaps[i] ||= []); if (k === 0) P[0] = pos; if (lap > (seen[i] || 1)) { for (let l = (seen[i] || 1); l < lap; l++) P[l] = pos; seen[i] = lap; } }));
-  return { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
+  return { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: ui.r3 ? 1 : 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
 }
 async function openReplay(item) {
   const rp = await replayState(item); if (!rp) { toast('That recording couldn’t be read'); return; }

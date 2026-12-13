@@ -725,7 +725,7 @@ Object.assign(actions, {
   'rp-flt'(el) { if (RP) replayToggle(+el.dataset.i); },
   'rp-flt-mode'(el) { if (!RP) return; RP.flt = { mode: el.dataset.v, hide: new Set() }; replayTrack(); },
   'rp-close'() { if (RP) clearInterval(RP.timer); RP = null; render(); },
-  'r3-mode'(el) { ui.r3 = !!el.dataset.v; render(); },
+  'r3-mode'(el) { ui.r3 = !!el.dataset.v; if (ui.r3 && RP?.speed === 5) RP.speed = 1; render(); }, // (3D plays at 1x to start with)
   'rp-play'() { if (!RP) return; if (RP.T >= RP.dur) RP.T = 0; RP.playing = !RP.playing; replayLoop(); replayShow(); },
   async 'rp-del-season'(el) {
     const xs = replaysHere(career()).filter(x => !x.x.rebuilt && String(x.s.year) === el.dataset.y); if (!xs.length || !confirm(`Delete all ${xs.length} recordings from ${el.dataset.y}? It can’t be undone.`)) return;

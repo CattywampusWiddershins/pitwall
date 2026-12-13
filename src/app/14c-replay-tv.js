@@ -117,9 +117,16 @@ function r3WingGuess(w, d, new26) {
     if (thr == null) { const a = at(Math.max(0, k - 1)), j = [k + 2, k + 1, k].find(q => at(q)), v = a && j > k - 1 ? gone(a, at(j)) / (smp[j].t - smp[Math.max(0, k - 1)].t || 1) : 0; thr = v > 33 && !smp[k].sc ? 100 : 0; }
   }
   if (!isFinite(u)) return no; u = (u % 1 + 1) % 1; const inside = (L) => L.find(([a, b]) => a <= b ? u >= a && u <= b : u >= a || u <= b);
+  if (me && me[2] <= 1 && r3OffGrid(w.smp, w.i, new26 ? (wet ? Z.xp : Z.x) : Z.drs, u, R3.world.length, me[3])) return shut;
   if (new26) { const on = thr > 90 && !!inside(wet ? Z.xp : Z.x); return { front: on, rear: on && !wet, known: true }; }
   const z = inside(Z.drs); if (!me && !w.free) return no; if (!z || !(thr > 90) || wet) return shut; if (w.free) return { ...shut, rear: true };
   return { ...shut, rear: r3Close(w.smp, k, w.i, r3Det(Z, z[0]), 2) };
+}
+/** Whether a car on lap 1 is still in the straight mode zone it started in: its grid box is in it, or just behind it (no wings open off the grid). */
+function r3OffGrid(smp, i, L, u, len, d) {
+  const f = smp[0]?.f.find(x => x[0] === i); if (!f || f[2] > 1 || smp[0].t > 30 || d - f[3] > len / 2) return false; const g = ((f[3] / len) % 1 + 1) % 1;
+  const z = L.find(([a, b]) => a <= b ? u >= a && u <= b : u >= a || u <= b); if (!z) return false; const [a, b] = z;
+  return (a <= b ? g >= a && g <= b : g >= a || g <= b) || (a - g + 1) % 1 < 0.06;
 }
 /** The last DRS detection point before a place on the lap. */
 const r3Det = (Z, u) => Z.det.reduce((m, d) => m == null || (u - d + 1) % 1 < (u - m + 1) % 1 ? d : m, null);

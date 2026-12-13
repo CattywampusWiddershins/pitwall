@@ -80,6 +80,9 @@ function build(game, id, name, wide) {
       } J.wings = Z;
     }
   } catch { /* none: the wings are only known where they were recorded */ }
+  // ---- the grid boxes, in order: [x, y, z, dx, dz] (dx, dz: the way the car faces)
+  const grid = []; for (const h of all('WOInstances')) { if (!/vehicles\.layer$/.test(h.r.id)) continue; let R; try { R = layer(fr(h, 0)); } catch { continue; } for (const I of R?.instances || []) { const m = /GridSlot(\d+)$/.exec(I.name || I.uniqueid || ''), T = I.overrides?.WorldObject?.transform; if (m && T?.length === 16) grid[+m[1] - 1] = [T[12], T[13], T[14], T[8], T[10]]; } }
+  if (grid.length && !grid.includes(undefined)) J.grid = grid;
   /** A route a step at a time, the gates joined by a smooth curve. */
   const along = (R, closed, step = 2) => {
     const out = [], n = R.length; const at = (i) => closed ? R[(i + n) % n] : R[Math.max(0, Math.min(n - 1, i))];
