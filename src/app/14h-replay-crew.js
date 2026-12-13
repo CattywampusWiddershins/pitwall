@@ -43,12 +43,18 @@ function crewStops(smp, cars, game, idOf) {
       if (still) { if (!run) run = { k0: k - 1, ta: smp[k - 1].t, from, d: a[3] }; run.k1 = k; run.tb = smp[k].t; continue; }
       if (!run) continue; const r = run; run = null;
       if (!r.from || r.from < 1 || !b || b[7] !== 2) continue; // (a start from the pit lane, or a car that stopped there for good)
-      const Ts = r.ta - 0.2, Te = r.tb + 0.2, P = Te - Ts; if (r.tb - r.ta < 0.8) continue;
+      // (one stop can show as two, when the car shuffles a few centimetres in its box: the second carries the first on)
+      const prev = L[L.length - 1]; if (prev && r.ta - prev.tb <= 1.6 && Math.abs(r.d - prev.d) < 4) { r.ta = prev.ta; r.k0 = prev.k0; L.pop(); last = prev.last; }
+      let Ts = r.ta - 0.5, Te = r.tb + 0.5; if (r.tb - r.ta < 0.8) continue; // (a sample a second: the car stopped some time in the second before the first still one, and went in the second after)
+      // from 8.6 the recording has the game's own time for the stop: the car stood for that long, round the middle of what the samples show
+      let ms = 0; for (let k = r.k0; k <= Math.min(smp.length - 1, r.k1 + 3); k++) ms = Math.max(ms, at(k)?.[14] || 0); if (ms > 500 && ms < 60000) { const m = (r.ta + r.tb) / 2, w = Math.max(ms / 1000, r.tb - r.ta); Ts = m - w / 2; Te = m + w / 2; }
+      const P = Te - Ts, est = !(ms > 500 && ms < 60000);
       const pen = Math.min(Math.max(0, P - 1.5), pens.filter(p => p.d === d && p.at > last && p.at < r.ta).reduce((s, p) => s + (+p.time || 0), 0));
       const fw0 = Math.max(-1, ...smp.slice(Math.max(0, r.k0 - 40), r.k0 + 1).map(S => S.f.find(x => x[0] === c.i)?.[13] ?? -1)), fw1 = at(Math.min(smp.length - 1, r.k1 + 2))?.[13] ?? -1;
       const hurt = hits.some(q => (q.dmg.includes(d)) && q.at > last && q.at < r.ta), work = P - pen;
       const wing = fw0 >= 0 && fw1 >= 0 ? fw0 > 0 && fw1 < fw0 : hurt && work >= 5;
-      L.push({ i: c.i, team: c.team, ta: r.ta, tb: r.tb, d: r.d, Ts, Te, pen, kind: wing ? 'wing' : work > 3.6 ? 'slow' : work > 2.5 ? 'stop2' : 'stop' }); last = r.tb;
+      const old = at(r.k0)?.[9]; let nw = old; for (let k = r.k1 + 1; k < Math.min(smp.length, r.k1 + 90); k++) { const x = at(k)?.[9]; if (x != null && x !== old) { nw = x; break; } } // (the tyres it came in on, and the ones it left on)
+      L.push({ i: c.i, team: c.team, ta: r.ta, tb: r.tb, k0: r.k0, last, d: r.d, Ts, Te, pen, old, nw, kind: wing ? 'wing' : work > (est ? 4.6 : 3.6) ? 'slow' : work > (est ? 3.3 : 2.5) ? 'stop2' : 'stop' }); // (est: no timer, the length only to the second) last = r.tb;
     }
     out.set(c.i, L);
   }
@@ -67,6 +73,23 @@ function crewInBox(W, i, T, p) {
   const B = s.box; if (!B || p.line2 !== B.line) return p; const e = (a, b) => Math.min(1, Math.max(0, (T - a) / (b - a))), u = Math.min(e(s.Ts - CREW_INTO, s.Ts), 1 - e(s.Te, s.Te + CREW_INTO)), w = u * u * (3 - 2 * u);
   const s2 = p.s2 + (B.s - p.s2) * w, o2 = B.o * w, a = r3At(W, B.line, s2, o2), dx = p.dx + (B.dx - p.dx) * w, dz = p.dz + (B.dz - p.dz) * w, h = Math.hypot(dx, dz) || 1;
   return { ...p, x: a.x, z: a.z, dx: dx / h, dz: dz / h, s2, o2, boxed: true };
+}
+/** The tyres on a car at a moment: round a stop, the old ones until the crew has changed them, then the new ones (the recording only has them from the next sample, or the next lap). */
+function crewTyre(i, t, live) {
+  const R = CREW.race, S = R3.src; if (!R || R.key !== (S?.pitsKey || S?.key)) return live; const L = R.stops.get(i); if (!L) return live;
+  for (const s of L) if (t >= s.Ts - 40 && t < s.Te + 60) { if (s.kind === 'wing' && s.old === s.nw) return live; const mid = s.Ts + s.pen + (s.Te - s.Ts - s.pen) * 0.45; return t < mid ? (s.old ?? live) : (s.nw ?? live); }
+  return live;
+}
+/** A tyre the crew carries, with its compound's band on each side (marked where the sidewall's lettering goes). */
+function crewTyreGeo(g) {
+  const x = g.clone(), P = x.attributes.position, n = P.count; x.computeBoundingBox(); const b = x.boundingBox, ext = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z], ax = ext.indexOf(Math.min(...ext)), mid = [(b.max.x + b.min.x) / 2, (b.max.y + b.min.y) / 2, (b.max.z + b.min.z) / 2];
+  const r = new Float32Array(n); let rMax = 0; for (let k = 0; k < n; k++) { const v = [P.getX(k), P.getY(k), P.getZ(k)]; let s = 0; for (let a = 0; a < 3; a++) if (a !== ax) s += (v[a] - mid[a]) ** 2; r[k] = Math.sqrt(s); rMax = Math.max(rMax, r[k]); }
+  const mark = new Uint8Array(n); for (let k = 0; k < n; k++) { const off = Math.abs([P.getX(k), P.getY(k), P.getZ(k)][ax] - mid[ax]); mark[k] = r[k] > rMax * 0.74 && r[k] < rMax * 0.87 && off > ext[ax] * 0.3 ? 1 : 0; }
+  x.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); x.userData.mark = mark; return x;
+}
+function crewTyrePaint(th, k) {
+  if (th.k === k) return; th.k = k; const C = th.x.geometry.attributes.color, m = th.x.geometry.userData.mark, base = new THREE.Color(0x0a0a0b), band = R3_TYRE[k] ? base.clone().lerp(new THREE.Color(R3_TYRE[k]).convertSRGBToLinear(), 0.7) : base;
+  for (let j = 0; j < m.length; j++) { const c = m[j] ? band : base; C.setXYZ(j, c.r, c.g, c.b); } C.needsUpdate = true;
 }
 /** How far the jacks have the car up (m). */
 function crewLift(i, t) { const s = crewStopAt(i, t, false); if (!s) return 0; const e = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))); return CREW_LIFT * Math.min(e(s.Ts + s.pen + 0.15, s.Ts + s.pen + 0.35, t), 1 - e(s.Te - 0.35, s.Te - 0.15, t)); }
@@ -112,7 +135,8 @@ function crewRig(B) {
     return { name, bones, rest: B.bones };
   });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.9, envMap: R3.env, envMapIntensity: 0.15 }), carbon = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.4, envMap: R3.env, envMapIntensity: 0.6 });
-  const things = Object.entries(CREW_THINGS).filter(([, k]) => B.props[k]).map(([name, k]) => { const x = new THREE.Mesh(B.props[k], k === 'wing' ? carbon : dark); x.castShadow = true; x.visible = false; sc.add(x); return { name, x }; });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, envMap: R3.env, envMapIntensity: 0.15 }); void dark;
+  const things = Object.entries(CREW_THINGS).filter(([, k]) => B.props[k]).map(([name, k]) => { const x = new THREE.Mesh(k === 'wing' ? B.props[k] : crewTyreGeo(B.props[k]), k === 'wing' ? carbon : rubber); x.castShadow = true; x.visible = false; sc.add(x); return { name, x, tyre: k !== 'wing' ? (name.startsWith('tyrenew') ? 'nw' : 'old') : null }; });
   return { g, people, things, M, stop: null, team: undefined };
 }
 /** Puts a rig's crew in a team's kit (the plain one where the game has none for them, tinted the team's colour). */
@@ -172,6 +196,7 @@ function crewDraw(W, S, t) {
   for (const x of want) {
     let rig = CREW.rigs.find(r => r.stop === x.s); if (!rig) { rig = CREW.rigs.find(r => !r.stop); if (!rig) { const B = CREW.base[crewYear(x.c.year)]?.v; if (!B) { crewNeed(x.c.year); continue; } if (CREW.rigs.length >= 3) continue; rig = crewRig(B); rig.year = crewYear(x.c.year); W.S.add(rig.g); CREW.rigs.push(rig); } rig.stop = x.s; crewDress(rig, x.c); }
     const parts = crewWhere(x.s, t); for (const q of parts) crewClip(rig.year, q.c).then(() => { R3.dirty = true; }).catch(() => {});
+    for (const th of rig.things) if (th.tyre) crewTyrePaint(th, x.s[th.tyre] ?? x.s.old);
     rig.g.position.set(x.p.x, x.p.y, x.p.z); rig.g.rotation.y = x.p.yaw; rig.g.visible = !!rig.dressed && crewPose(rig, rig.year, parts);
   }
 }

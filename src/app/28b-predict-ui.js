@@ -75,6 +75,7 @@ function renderPredict() {
       <span style="flex:1"></span>
       ${flagBtn('sc', 'Safety Car', 'y')}${flagBtn('vsc', 'VSC', 'y')}${flagBtn('red', 'Red flag', 'r')}
       <button class="btn sm ${P.sc.random ? '' : 'ghost'}" data-act="pr-random">Random events: <b class="${P.sc.random ? 'pos' : 'muted'}">${P.sc.random ? 'On' : 'Off'}</b></button>
+      <button class="btn sm ${P.sc.rndStart ? '' : 'ghost'}" data-act="pr-rnd-start" title="Off: everyone starts on the first tyre of their best plan. On: each driver starts on one of that plan's tyres, picked at random, and runs the plan from there">Random start tyres: <b class="${P.sc.rndStart ? 'pos' : 'muted'}">${P.sc.rndStart ? 'On' : 'Off'}</b></button>
       <button class="btn sm ${P.sc.dyn ? '' : 'ghost'}" data-act="pr-dyn" title="Off: every driver keeps to their plan. On: they only know each other's fastest plan, and react: undercuts, covering a stop, the overcut">Reactive strategy: <b class="${P.sc.dyn ? 'pos' : 'muted'}">${P.sc.dyn ? 'On' : 'Off'}</b></button>
     </div></div>
     ${r3Box('pred')}
@@ -103,7 +104,12 @@ function prShow(force = false) {
   if (RP.T >= RP.dur - 0.5 && !PR.shownEnd) { PR.shownEnd = true; render(); }
 }
 /** The 3D view's source: the replay's, plus the menu. */
-function prSource(c) { const S = r3Race(c); return Object.assign(S, { key: `pred:${PR.wk}`, pred: true }); }
+function prSource(c) {
+  const S = r3Race(c), sim = PR.sim, L = PR.geo?.L || 5000; let stops = null;
+  // the stops as the race model has them (exact, where the samples a second apart would only show them to the second)
+  const pits = () => stops ||= new Map(S.cars.map(c1 => [c1.i, (sim?.cars[RP.idOf(c1.i)]?.stops || []).filter(s => s.at && !s.dtOnly && s.at.Te > s.at.Ts).map(s => ({ i: c1.i, team: c1.team, ta: s.at.Ts, tb: s.at.Te, d: ((s.at.D % L) + L) % L, Ts: s.at.Ts, Te: s.at.Te, pen: (s.pen || 0) / 1000, old: s.from, nw: s.c, kind: CREW_KINDS[s.kind] ? s.kind : 'stop' }))]));
+  return Object.assign(S, { key: `pred:${PR.wk}`, pred: true, pits });
+}
 
 /** What's been changed from the forecast, as chips: [{ label, act }] */
 function prChanges(P) {
@@ -116,6 +122,7 @@ function prChanges(P) {
   P.sc.ev.forEach((e, i) => { const who = e.d ? nm(e.d) + ' ' : ''; out.push({ l: `${who}${{ pit: `pits (${PR_COMP[e.c] || 'next'})`, wing: 'front wing damage', pen: e.s === 'dt' ? 'drive-through' : `${e.s} s penalty`, retire: 'retires', sc: 'Safety car', vsc: 'VSC', red: 'Red flag', mode: e.v ? (e.v === 'push' ? 'pushes' : 'saves tyres') : 'normal pace', pace: `${e.v < 0 ? '−' : '+'}${Math.abs((e.v || 0) / 1000).toFixed(1)} s a lap` }[e.kind] || e.kind}, lap ${e.lap}`, k: `ev:${i}` }); });
   if (!P.sc.random) out.push({ l: 'Random events off', k: 'random' });
   if (P.sc.dyn) out.push({ l: 'Reactive strategy on', k: 'dyn' });
+  if (P.sc.rndStart) out.push({ l: 'Random start tyres', k: 'rndStart' });
   return out;
 }
 function prScenarioHtml(c, P) {
@@ -249,11 +256,12 @@ Object.assign(actions, {
   'pr-flag'(el) { if (!PR) return; const lap = Math.min(PR.B.n, prLeadLap() + 1); prChange((sc) => sc.ev.push({ lap, kind: el.dataset.v, len: el.dataset.v === 'sc' ? 4 : el.dataset.v === 'vsc' ? 2 : 1 }), lap); toast({ sc: 'Safety car', vsc: 'Virtual safety car', red: 'Red flag' }[el.dataset.v] + ` from lap ${lap}`); },
   'pr-random'() { prChange((sc) => { sc.random = !sc.random; }); },
   'pr-dyn'() { prChange((sc) => { sc.dyn = !sc.dyn; }); },
+  'pr-rnd-start'() { prChange((sc) => { sc.rndStart = !sc.rndStart; }); },
   'pr-show-res'() { if (PR) { PR.showRes = true; render(); } },
   'pr-deb'(el) { if (PR) { PR.deb = PR.deb === el.dataset.d ? null : el.dataset.d; render(); } },
   'pr-undo'(el) {
     const k = el.dataset.k; prChange((sc) => {
-      const [a, b] = k.split(':'); if (a === 'grid') sc.grid = [...PR.B.grid]; else if (a === 'plan') delete sc.plan[b]; else if (a === 'pace') delete sc.pace[b]; else if (a === 'mode') delete sc.mode[b]; else if (a === 'wx') sc.weather.splice(+b, 1); else if (a === 'ev') sc.ev.splice(+b, 1); else if (a === 'random') sc.random = true; else if (a === 'dyn') sc.dyn = false;
+      const [a, b] = k.split(':'); if (a === 'grid') sc.grid = [...PR.B.grid]; else if (a === 'plan') delete sc.plan[b]; else if (a === 'pace') delete sc.pace[b]; else if (a === 'mode') delete sc.mode[b]; else if (a === 'wx') sc.weather.splice(+b, 1); else if (a === 'ev') sc.ev.splice(+b, 1); else if (a === 'random') sc.random = true; else if (a === 'dyn') sc.dyn = false; else if (a === 'rndStart') sc.rndStart = false;
     });
   },
   'pr-reset'() { if (!PR) return; PR.sc = prScenario(PR.B); PR.seed = 0; PR.fixFrom = 0; PR.odds = null; PR.oddsFor = null; PR.started = false; PR.shownEnd = false; prRace(career(), false); render(); prOddsLater(); },

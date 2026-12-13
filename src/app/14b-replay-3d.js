@@ -375,7 +375,7 @@ function r3Draw(dt) {
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
     fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2 + crewLift(c.i, t), p.z);
-    const D1 = S.drive?.(c.i, t); r3Tyres(c, S.tyre?.(c.i)); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); if (r3Wings(c, dt) && c.on) flap = true;
+    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); if (r3Wings(c, dt) && c.on) flap = true;
   }
   crewRace(S, W); crewDraw(W, S, t); if (scDraw(W, S, P, t, dt)) flap = true;
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }

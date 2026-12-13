@@ -1,6 +1,6 @@
 /*
-  ---- The safety car in the 3D replay, the game's own (f1_safetycar_package/safety_car). It isn't in a recording, so it's put where it would be: out ahead of the leader while the safety car is
-  out (sample.sc 1), the gap closing as the field bunches up behind it, then pulling away on its last lap to go in. Its
+  ---- The safety car in the 3D replay, the game's own (f1_safetycar_package/safety_car). It isn't in a recording, so it's put where it would be: out of the pit lane ahead of the leader when the
+  safety car comes out (sample.sc 1), the field bunching up behind it, and back into the pit lane on its last lap. Its
   amber lamps on its roof flash in turn the whole time. In the replays and the Race Prediction both.
 */
 const SC3 = { car: null, on: null };
@@ -32,19 +32,41 @@ function scPeriods(D) {
   if (SC3.D === D) return SC3.per; const out = []; let a = null; for (const s of D.samples) { if (s.sc === 1 && a == null) a = s.t; else if (s.sc !== 1 && a != null) { out.push([a, s.t]); a = null; } } if (a != null) out.push([a, D.samples[D.samples.length - 1].t]);
   SC3.D = D; SC3.per = out; return out;
 }
+/**
+ * How a safety car period goes, worked out once with hindsight (the replay knows where everyone will be): it waits at
+ * the end of the pit lane and pulls out just ahead of the leader as they come by (tJ, the gap then gJ); it holds 35 m
+ * ahead; and on its last lap it goes into the pit lane just ahead of the leader (tI, gI), and down it at the speed limit.
+ */
+function scPlan(W, S, D, q) {
+  const key = `${D.meta?.key}:${q[0]}:${W.len}`; if (SC3.plan?.key === key) return SC3.plan;
+  const pl = W.pits?.[0]; const plan = { key, pl: null }; SC3.plan = plan; if (!pl || pl.n < 2) return plan;
+  const len = pl.P[(pl.n - 1) * 5 + 4], m = (v) => ((v % W.len) + W.len) % W.len, sIn = m(pl.at[0]), sOut = m(pl.at[pl.n - 1]);
+  const smp = D.samples; const leadAt = (t) => { let lo = 0, hi = smp.length - 1; while (lo < hi) { const k = (lo + hi + 1) >> 1; if (smp[k].t <= t) lo = k; else hi = k - 1; } return smp[lo].f.find(x => x[1] === 1)?.[0]; };
+  const sOf = (t) => { const i = leadAt(t); const p = i == null ? null : S.poses(W, t).get(i); return p && p.line === W.lap ? p.s : null; }, ahead = (from, to) => m(to - from);
+  let tJ = null, gJ = 0; for (let t = q[0] + 4; t < Math.min(q[1] - 30, q[0] + 240); t += 0.5) { const s = sOf(t); if (s == null) continue; const g = ahead(s, sOut); if (g > 40 && g < 160) { tJ = t; gJ = g; break; } }
+  let tI = null, gI = 0; for (let t = q[1] - 1; t > (tJ ?? q[0]) + 30; t -= 0.5) { const s = sOf(t); if (s == null) continue; const g = ahead(s, sIn); if (g > 50 && g < 200) { tI = t; gI = g; break; } }
+  return Object.assign(plan, { pl, len, sIn, sOut, tJ, gJ, tI, gI });
+}
 function scDraw(W, S, P, t, dt) {
-  const D = RP?.data; const per = D ? scPeriods(D) : []; const q = per.find(([a, b]) => t >= a && t < b);
+  const D = RP?.data; const per = D ? scPeriods(D) : []; const q = per.find(([a, b]) => t >= a && t < b + 60);
   if (!q) { if (SC3.on?.g) SC3.on.g.visible = false; return false; }
   if (!SC3.on || SC3.on.W !== W) { if (SC3.on?.g) SC3.on.g.parent?.remove(SC3.on.g); SC3.on = { W, g: null }; const me = SC3.on; scModel().then((m) => { if (SC3.on !== me) return; Object.assign(me, scBuild(m)); W.S.add(me.g); R3.dirty = true; }).catch((e) => { console.warn('safety car', e); }); }
-  const C = SC3.on; if (!C.g) return false;
-  const lead = S.order().map(i => P.get(i)).find(p => p && p.line === W.lap); if (!lead) { C.g.visible = false; return false; }
-  // the gap: from 140 m (just out of the pit lane) closing to 35 m in the first half minute; on its last 25 s, away to 220 m
-  const into = t - q[0], left = q[1] - t; const gap = left < 25 ? 35 + (25 - left) / 25 * 185 : 35 + Math.max(0, 1 - into / 30) * 105;
-  const s = lead.s + gap, o = lead.o * 0.4, p = r3At(W, W.lap, s, o), on = { line: W.lap, s, o }; const a = r3Ground(W, on, 1.3, 0), b = r3Ground(W, on, -1.3, 0);
+  const C = SC3.on; if (!C.g) return false; const Q = scPlan(W, S, D, q);
+  let line = W.lap, s, o = 0;
+  if (Q.pl && Q.tJ != null && t < Q.tJ) { line = Q.pl; s = Q.len - 30 + 30 * Math.max(0, 1 - (Q.tJ - t) / 3); } // (waiting at the end of the pit lane, then out)
+  else if (Q.pl && Q.tI != null && t >= Q.tI) { line = Q.pl; s = Math.min(Q.len * 0.6, (t - Q.tI) * 22); } // (in, at the pit lane's speed limit; it stops part way down)
+  else if (t >= q[1]) { C.g.visible = false; return false; }
+  if (line === W.lap) {
+    const lead = S.order().map(i => P.get(i)).find(p => p && p.line === W.lap); if (!lead) { C.g.visible = false; return false; }
+    let gap = 35; if (Q.tJ != null) gap += Math.max(0, Q.gJ - 35) * Math.max(0, 1 - (t - Q.tJ) / 20); else gap += Math.max(0, 1 - (t - q[0]) / 30) * 105;
+    if (Q.tI != null && t > Q.tI - 10) gap = Math.max(gap, 35 + (Q.gI - 35) * (1 - (Q.tI - t) / 10)); else if (Q.tI == null && q[1] - t < 25) gap = 35 + (25 - (q[1] - t)) / 25 * 185;
+    s = lead.s + gap; o = lead.o * 0.4;
+  }
+  const p = r3At(W, line, s, o), on = { line, s, o }; const a = r3Ground(W, on, 1.3, 0), b = r3Ground(W, on, -1.3, 0);
   const fw = new THREE.Vector3(p.dx * 2.6, a - b, p.dz * 2.6).normalize(), up = new THREE.Vector3(0, 1, 0), rt = new THREE.Vector3().crossVectors(fw, up).normalize(); up.crossVectors(rt, fw);
-  C.g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rt.clone().negate(), up, fw)); C.g.position.set(p.x, (a + b) / 2, p.z); C.g.visible = true;
-  const moved = C.s == null ? 0 : Math.max(0, Math.min(30, ((s - C.s) % W.len + W.len) % W.len)); C.s = s; for (const w of C.spin) w.rotation.x += moved / C.r;
-  const lit = Math.floor(performance.now() / 300) % 2; C.lamps.forEach((q, k) => q.material.color.setHex(k === lit ? 0xffb01a : 0x3a2405)); // (the lamps on the roof, in turn)
+  C.g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rt.clone().negate(), up, fw)); const was = C.g.visible ? C.g.position.clone() : null; C.g.position.set(p.x, (a + b) / 2, p.z); C.g.visible = true;
+  const moved = was ? Math.min(30, was.distanceTo(C.g.position)) : 0; for (const w of C.spin) w.rotation.x += moved / C.r;
+  const lit = Math.floor(performance.now() / 300) % 2; C.lamps.forEach((x, k) => x.material.color.setHex(k === lit ? 0xffb01a : 0x3a2405)); // (the lamps on the roof, in turn)
   return true;
 }
 function scClear() { if (SC3.on?.g) SC3.on.g.parent?.remove(SC3.on.g); SC3.on = null; }

@@ -114,7 +114,7 @@ function prWeatherLaps(B, sc) {
 }
 
 /** A new scenario: as the forecast has it. */
-const prScenario = (B) => ({ grid: [...B.grid], plan: {}, pace: {}, mode: {}, weather: [], ev: [], random: true, dyn: false, hidden: [] });
+const prScenario = (B) => ({ grid: [...B.grid], plan: {}, pace: {}, mode: {}, weather: [], ev: [], random: true, dyn: false, rndStart: false, hidden: [] });
 /** A driver's plan in this scenario (theirs, or what the user set). */
 const prPlanOf = (B, sc, d) => sc.plan[d] || B.drivers[d].plan;
 
@@ -140,7 +140,10 @@ function prRun(B, sc, seed, fix = null) {
   const evAt = (l, d) => ev.filter(e => e.lap === l && (e.d == null || e.d === d));
   // each car's state
   const cars = sc.grid.filter(d => B.drivers[d]).map((d, k) => {
-    const P = prPlanOf(B, sc, d); const ends = []; let a = 0; for (let j = 0; j < P.lens.length - 1; j++) { a += P.lens[j]; ends.push({ lap: a, c: P.seq[j + 1] }); }
+    let P = prPlanOf(B, sc, d);
+    // random starting tyres: the same best plan, but starting on one of its tyres picked at random (this run's luck)
+    if (sc.rndStart && !sc.plan[d]) { const opts = [...new Set(P.seq.filter(c => DRY.includes(c)))]; const c0 = opts[Math.floor(prRand(seed, 'start', d) * opts.length)]; const j = P.seq.indexOf(c0); if (j > 0) P = { ...P, seq: [P.seq[j], ...P.seq.filter((_, i) => i !== j)], lens: [P.lens[j], ...P.lens.filter((_, i) => i !== j)] }; }
+    const ends = []; let a = 0; for (let j = 0; j < P.lens.length - 1; j++) { a += P.lens[j]; ends.push({ lap: a, c: P.seq[j + 1] }); }
     // a plan the user hasn't set: each stop a lap or two either way, as teams spread out (the same for this driver in every run)
     if (!sc.plan[d]) { let prev = 0; for (const [j, e] of ends.entries()) { const u = prRand(7, 'jit', d, j); let w = 0, dk = 0; for (const [k, p] of RIVAL_JITTER) { w += p; if (u < w) { dk = k; break; } } e.lap = Math.max(prev + 2, Math.min(n - 2, e.lap + dk)); prev = e.lap; } }
     // kn: the stop laps the others know of (its fastest plan, then, once it's stopped, what it has left)
@@ -221,7 +224,7 @@ function prRun(B, sc, seed, fix = null) {
         const loss = B.PL.green - 2400; stop = { lap: l, c: x.c, from: x.c, work: 0, pen: 0, kind: 'dt', dtOnly: true, loss }; ms += loss; x.dt = false; x.stops.push(stop);
       } else if (want) {
         let c2 = x.forcePit || plan?.c || x.ends.find(e => e.lap > l)?.c || x.c;
-        if (wetCall || (bestWet && DRY.includes(c2))) c2 = bestWet || c2; else if (!bestWet && !DRY.includes(c2)) c2 = left > lifeOf(x, 17) ? 18 : left > lifeOf(x, 16) ? 17 : 16;
+        if (bestWet && (wetCall || DRY.includes(c2))) c2 = bestWet; else if (!bestWet && !DRY.includes(c2)) c2 = left > lifeOf(x, 17) ? 18 : left > lifeOf(x, 16) ? 17 : 16; // (a drying track: back to slicks)
         if (left >= 1 || x.forcePit !== undefined) {
           const loss = fl === 1 || fl === 3 ? B.PL.sc : fl === 2 ? B.PL.vsc : B.PL.green; const slow = sc.random && R('slow', x.d, l) < PR_SLOW_STOP ? 2000 + R('slowk', x.d, l) * 4500 : 0;
           const work = 2300 + R('work', x.d, l) * 700 + slow + (x.fw ? 7000 : 0); const kind = x.fw ? 'wing' : slow > 1300 ? 'slow' : work > 2600 ? 'stop2' : 'stop';
@@ -306,7 +309,7 @@ function prRecording(B, sim, geo) {
       const t2 = next ? lapT(j + 1) + tOf(dOut / L) * next.ms : t1 + 15000; const box = geo.box(teams.indexOf(teamOf(B.s, d)?.id || d));
       const bD = box >= dIn ? D0 + box : D0 + L + box; const still = st.dtOnly ? 0 : st.work; const run = Math.max(1000, t2 - tIn - still);
       const a = (bD - (D0 + dIn)) / laneLen; const tB = tIn + run * a;
-      K.push([tIn, D0 + dIn, 1], [tB, bD, 2], [tB + still, bD, 1]); skipTo = [t2, D0 + L + dOut, 0];
+      K.push([tIn, D0 + dIn, 1], [tB, bD, 2], [tB + still, bD, 1]); st.at = { Ts: tB / 1000, Te: (tB + still) / 1000, D: bD }; // (for the crew: when it stands in its box) skipTo = [t2, D0 + L + dOut, 0];
     }
     if (skipTo) K.push(skipTo);
     const end = x.laps.length; if (x.out) { const t = lapT(end), D = end * L + Math.max(0.05, x.outAt * 0.9) * L; K.push([t, end * L, 0], [t + (x.laps[end - 1]?.ms || B.lapMs) * Math.max(0.05, x.outAt * 0.9) * 1.1, D, 2]); x.stopD = D; } else K.push([lapT(end), end * L, 3]);

@@ -166,7 +166,7 @@ function parseLapData(b, L) {
   for (let i = 0; i < L.cars; i++) {
     const o = HEADER + i * 57; if (o + 57 > b.length) break;
     out.push({ pos: b[o + 32], lap: b[o + 33], grid: b[o + 43], status: b[o + 45], pit: b[o + 34] > 0 || b[o + 46] > 0, dist: b.readFloatLE(o + 20), invalid: b[o + 37] > 0, lead: gap(b.readUInt16LE(o + 17), b[o + 19]), front: gap(b.readUInt16LE(o + 14), b[o + 16]),
-      last: b.readUInt32LE(o), cur: b.readUInt32LE(o + 4), s1: b.readUInt16LE(o + 8) + b[o + 10] * 60000, s2: b.readUInt16LE(o + 11) + b[o + 13] * 60000, sector: b[o + 36], stops: b[o + 35], ds: b[o + 44], pen: b[o + 38], warn: b[o + 39] });
+      last: b.readUInt32LE(o), cur: b.readUInt32LE(o + 4), s1: b.readUInt16LE(o + 8) + b[o + 10] * 60000, s2: b.readUInt16LE(o + 11) + b[o + 13] * 60000, sector: b[o + 36], stops: b[o + 35], ds: b[o + 44], pen: b[o + 38], warn: b[o + 39], stopMs: b.readUInt16LE(o + 49) });
   }
   return out;
 }
@@ -369,7 +369,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
     // the whole field: running order, gaps, tyres, sectors and each car's recent laps (from the lap history)
     const n = s.parts?.length ? Math.max(...s.parts.map(p => p.idx)) + 1 : 0;
     msg.parts = (s.parts || []).map(p => ({ idx: p.idx, name: p.name, number: p.number, team: p.team, driver: p.driver, myTeam: p.myTeam, ai: p.ai }));
-    msg.field = (s.field || []).slice(0, n).map((x, i) => ({ i, pos: x.pos, lap: x.lap, last: x.last, cur: x.cur, s1: x.s1, s2: x.s2, sector: x.sector, gapF: x.front, gapL: x.lead, pit: x.pit, st: x.status, stops: x.stops, fw: s.fwing?.[i] ?? null, dist: Math.round(x.dist),
+    msg.field = (s.field || []).slice(0, n).map((x, i) => ({ i, pos: x.pos, lap: x.lap, last: x.last, cur: x.cur, s1: x.s1, s2: x.s2, sector: x.sector, gapF: x.front, gapL: x.lead, pit: x.pit, st: x.status, stops: x.stops, stopMs: s.stopMs?.[i] || 0, fw: s.fwing?.[i] ?? null, dist: Math.round(x.dist),
       c: s.tyres?.[i]?.c ?? null, age: s.tyres?.[i]?.age ?? null, fuel: s.tyres?.[i]?.fuel != null ? Math.round(s.tyres[i].fuel * 10) / 10 : null, fuelLaps: (s.fuel[i] || []).slice(-8), fuelN: (s.fuel[i] || []).length, wear: s.wearNow?.[i] != null ? Math.round(s.wearNow[i] * 10) / 10 : null, laps: (s.laps[i] || []).slice(-6), nLaps: (s.laps[i] || []).length,
       stints: s.stints[i]?.length ? s.stints[i].map(t => [t.visual, t.end]) : null, ...bests(s.laps[i]), ds: x.ds, inv: !!x.invalid, pen: x.pen || 0, warn: x.warn || 0 }));
     // every car's place on the map and the way it's going (decimetres, decimetres a second), with the session's clock (ms): for the 3D replay
@@ -563,7 +563,7 @@ module.exports = function createTelemetry({ onResult, onStatus, onLive = () => {
       s.body = body;
     }
     else if (h.type === PACKET.LAP) {
-      const lap = parseLapData(b, L); s.field = lap;
+      const lap = parseLapData(b, L); s.field = lap; s.stopMs ||= []; lap.forEach((c, i) => { if (c.stopMs > 0) s.stopMs[i] = c.stopMs; }); // (how long each car's last stop had it standing: the game's own timer)
       const before = s.pos.slice();
       lap.forEach((c, i) => {
         // a new lap: note the tyre wear at the end of the one just finished
