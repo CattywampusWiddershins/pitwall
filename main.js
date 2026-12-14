@@ -186,12 +186,27 @@ async function checkUpdate() {
   try {
     const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Pitwall' } });
     if (res.status === 404) return { current, configured: true, latest: null };
-    if (!res.ok) return { current, configured: true, error: `GitHub said ${res.status}` };
+    if (!res.ok) return await checkUpdatePage(current, res.status);
     const r = await res.json(); const latest = String(r.tag_name || '').replace(/^v/, '');
     const exe = (r.assets || []).find(a => /setup.*\.exe$/i.test(a.name)) || (r.assets || []).find(a => /\.exe$/i.test(a.name));
     return { current, configured: true, latest, newer: newer(latest, current), notes: String(r.body || '').slice(0, 4000), page: r.html_url, download: exe?.browser_download_url || r.html_url, size: exe?.size || null,
       canInstall: installed() && !!exe && /setup/i.test(exe.name) };
   } catch (e) { return { current, configured: true, error: 'No connection to GitHub' }; }
+}
+/*
+  When GitHub's API won't answer (it allows 60 questions an hour from one internet connection, shared by everything on
+  it), the release page itself still says which version is the latest: it sends you on to that version's page. The
+  installer's address follows from the version, as every release names it the same way.
+*/
+async function checkUpdatePage(current, said) {
+  const busy = { current, configured: true, error: said === 403 || said === 429 ? 'GitHub is limiting checks from this connection for a while. Try again in an hour.' : `GitHub said ${said}` };
+  try {
+    const res = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest`, { redirect: 'manual', headers: { 'User-Agent': 'Pitwall' } });
+    const tag = ((res.headers.get('location') || '').match(/\/releases\/tag\/(v?[\d.]+)$/) || [])[1]; if (!tag) return busy;
+    const latest = tag.replace(/^v/, ''), page = `https://github.com/${UPDATE_REPO}/releases/tag/${tag}`, url = `https://github.com/${UPDATE_REPO}/releases/download/${tag}/Pitwall-Setup-${latest}.exe`;
+    let size = null; if (newer(latest, current)) { const h = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'Pitwall' } }).catch(() => null); size = h?.ok ? +h.headers.get('content-length') || null : null; if (!h?.ok) return { current, configured: true, latest, newer: true, notes: '', page, download: page, size: null, canInstall: false }; }
+    return { current, configured: true, latest, newer: newer(latest, current), notes: '', page, download: url, size, canInstall: installed() };
+  } catch { return busy; }
 }
 ipcMain.handle('update:check', () => checkUpdate());
 // The real season's results, from the Jolpica F1 API (the page itself may only talk to Pitwall): a path under
