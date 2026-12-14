@@ -48,6 +48,8 @@ function crewStops(smp, cars, game, idOf) {
       if (!r.from || r.from < 1 || !b || b[7] !== 2) continue; // (a start from the pit lane, or a car that stopped there for good)
       // (one stop can show as two, when the car shuffles a few centimetres in its box: the second carries the first on)
       const prev = L[L.length - 1]; if (prev && r.ta - prev.tb <= 1.6 && Math.abs(r.d - prev.d) < 4) { r.ta = prev.ta; r.k0 = prev.k0; L.pop(); last = prev.last; }
+      // (and a car that waited behind its team mate, then moved up into the box, only stopped in the box)
+      else if (prev && r.ta - prev.tb <= 3.5 && r.d - prev.d >= 4 && r.d - prev.d < 30) { L.pop(); last = prev.last; }
       let Ts = r.ta - 0.5, Te = r.tb + 0.5; if (r.tb - r.ta < 0.8) continue; // (a sample a second: the car stopped some time in the second before the first still one, and went in the second after)
       // from 8.6 the recording has the game's own time for the stop: the car stood for that long, round the middle of what the samples show
       let ms = 0; for (let k = r.k0; k <= Math.min(smp.length - 1, r.k1 + 3); k++) ms = Math.max(ms, at(k)?.[14] || 0); if (ms > 500 && ms < 60000) { const m = (r.ta + r.tb) / 2, w = Math.max(ms / 1000, r.tb - r.ta); Ts = m - w / 2; Te = m + w / 2; }
@@ -72,7 +74,13 @@ const CREW_INTO = 1.5, CREW_NEAR = 5, CREW_IN = 16, CREW_OUT = 14; // s the car 
  */
 function crewInBox(W, i, T, p) {
   if (!W.boxes) return p; const L = CREW.race?.W === W ? CREW.race.stops.get(i) : null, s = L?.find(x => T > x.Ts - CREW_NEAR && T < x.Te + CREW_NEAR); if (!s) return p;
-  if (s.box === undefined) s.box = (() => { const q = r3OnLine(W, r3Dist(W, s.d), 0, 1); if (!q.line2) return null; let best = null, bd = 15; for (const b of W.boxes) { const d = Math.hypot(b[0] - q.x, b[2] - q.z); if (d < bd) { bd = d; best = b; } } if (!best) return null; const n = r3Near(W, best[0], best[2], null, q.line2); return { line: q.line2, s: n.s, o: n.o, dx: best[3], dz: best[4] }; })();
+  if (s.box === undefined) s.box = (() => {
+    const q = r3OnLine(W, r3Dist(W, s.d), 0, 1); if (!q.line2) return null; let best = null, bd = 15; for (const b of W.boxes) { const d = Math.hypot(b[0] - q.x, b[2] - q.z); if (d < bd) { bd = d; best = b; } }
+    if (best) { const n = r3Near(W, best[0], best[2], null, q.line2); return { line: q.line2, s: n.s, o: n.o, dx: best[3], dz: best[4] }; }
+    // a team the track has no box for (the game's pit lanes have ten; a season can have more teams): one of its own where the car stopped, as far across as the others
+    const os = W.boxes.map(b => r3Near(W, b[0], b[2], null, q.line2)).filter(n => n.d < 40).map(n => n.o).sort((a, b) => a - b); if (!os.length) return null;
+    const o = os[os.length >> 1], a = r3At(W, q.line2, q.s2, o); return { line: q.line2, s: q.s2, o, dx: a.dx, dz: a.dz };
+  })();
   const B = s.box; if (!B || p.line2 !== B.line) return p; const e = (a, b) => Math.min(1, Math.max(0, (T - a) / (b - a))), u = Math.min(e(s.Ts - CREW_INTO, s.Ts), 1 - e(s.Te, s.Te + CREW_INTO)), w = u * u * (3 - 2 * u);
   // across into the box by how far it is from it, not by the clock, so the car turns in and out as a car would: pointing the way it goes
   const s2 = p.s2 + (B.s - p.s2) * w, ss = (x) => x * x * (3 - 2 * x), off = (q) => { const d = q - B.s; return B.o * ss(Math.min(1, Math.max(0, 1 - (d < 0 ? -d / CREW_IN : d / CREW_OUT)))); };
@@ -169,16 +177,32 @@ function crewRig(B) {
   }).filter(Boolean);
   return { g, people, things, kit, M: { ...M, steel, wgun, frame, hose }, stop: null, team: undefined };
 }
+/**
+ * Which way a carried tyre's axle points in its own model, from the game's moves: while it's on the hub (the old one
+ * before it comes off, the new one once it's home) it points as the car's axle does. (The tyre models are near enough
+ * as wide as they're tall, so their shape can't say.) null until a stop's main move is in.
+ */
+function crewAxle(year, name) {
+  const key = `${year}:${name}`, A = CREW.axle ||= {}; if (A[key]) return A[key];
+  for (const K of Object.values(CREW_KINDS)) {
+    const d = CREW.clips[`${year}:${K.go}`]?.v, T = d?.who[name], C = d?.who.f1_car; if (!T?.q?.length || !C?.q?.length) continue; const sw = crewSwap(d, K.go)[name.slice(-2)]; if (!sw) continue;
+    const f = Math.max(0, Math.min(d.n - 1, name.startsWith('tyreold') ? sw.off - 1 : sw.on)), q = (Q) => new THREE.Quaternion(Q[f * 4] / 32767, Q[f * 4 + 1] / 32767, Q[f * 4 + 2] / 32767, Q[f * 4 + 3] / 32767).normalize();
+    const v = new THREE.Vector3(1, 0, 0).applyQuaternion(q(C.q)).applyQuaternion(q(T.q).invert()).normalize(), a = [0, 1, 2].reduce((b, k) => (Math.abs(v.getComponent(k)) > Math.abs(v.getComponent(b)) ? k : b), 0);
+    return (A[key] = { v, ax: a }); // (the car's wheels turn on its x)
+  }
+  return null;
+}
 /** The tyres the crew carries are the car's own wheels, in the place of the clip's (which are rough), each with its compound. */
 function crewWheels(rig, x) {
-  const p = R3.drawn.find(d => d.i === x.c.i)?.model, mir = !!x.p.m;
-  if (p && (rig.wheelsOf !== p || rig.wheelsMir !== mir)) {
-    rig.wheelsOf = p; rig.wheelsMir = mir; for (const m of Object.values(rig.walls || {})) m.dispose(); rig.walls = { old: r3Wall(p.wall), nw: r3Wall(p.wall) };
+  const p = R3.drawn.find(d => d.i === x.c.i)?.model, mir = !!x.p.m, axes = rig.things.filter(th => th.tyre && crewAxle(rig.year, th.name)).length;
+  if (p && (rig.wheelsOf !== p || rig.wheelsMir !== mir || rig.wheelsAx !== axes)) {
+    rig.wheelsOf = p; rig.wheelsMir = mir; rig.wheelsAx = axes; for (const m of Object.values(rig.walls || {})) m.dispose(); rig.walls = { old: r3Wall(p.wall), nw: r3Wall(p.wall) };
     for (const th of rig.things) {
       if (!th.tyre) continue; if (th.real) th.x.remove(th.real); th.real = null; th.x.material = th.own;
       const cn = th.name.slice(-2), w = p.wheels[(mir ? crewSide(cn) : cn).replace(/^r/, 'b')], U = th.x.geometry.userData; if (!w) continue; // (the stop mirrored: the clip's left tyre is the car's right one)
       const g = new THREE.Group(); for (const [n, G] of Object.entries(w.parts)) { const m = new THREE.Mesh(G[0], n === 'tyre' ? rig.walls[th.tyre] : p.M[n]); m.castShadow = true; g.add(m); }
-      g.position.fromArray(U.mid); if (U.ax === 1) g.rotation.z = Math.PI / 2; else if (U.ax === 2) g.rotation.y = -Math.PI / 2; // (the car's wheels turn on x)
+      const A = crewAxle(rig.year, th.name); if (A && U.ax !== A.ax) { U.ax = A.ax; th.sym = null; } // (turned round on its axle when the stop's mirrored)
+      g.position.fromArray(U.mid); if (A) g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), A.v); else if (U.ax === 1) g.rotation.z = Math.PI / 2; else if (U.ax === 2) g.rotation.y = -Math.PI / 2;
       th.x.add(g); th.real = g; th.x.material = CREW.hide ||= new THREE.MeshBasicMaterial({ visible: false });
     }
   }

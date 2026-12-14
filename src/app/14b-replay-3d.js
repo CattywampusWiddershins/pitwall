@@ -208,7 +208,8 @@ function r3World(r, tid) {
   if (scn) scnBuild(scn, S, r, L, tex, ground, geo, bin);
   const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, grid: r.grid || null, boxes: r.boxes || null, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
-  for (const p of W.pits) { p.at = new Float32Array(p.n); let prev = null; for (let i = 0; i < p.n; i++) { let s = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2).s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; } }
+  // (and where it parts from the racing line and joins it again: more than a car's width off it)
+  for (const p of W.pits) { p.at = new Float32Array(p.n); p.split = null; let prev = null; for (let i = 0; i < p.n; i++) { const n = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2); let s = n.s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; if (Math.abs(n.o) > R3_APART) { if (!p.split) p.split = [s, s]; p.split[1] = s; } } p.split ||= [p.at[0], p.at[p.n - 1]]; }
   W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
 }
 /** A point on a line (the lap, or a pit lane): s metres along it and o metres to its right. { x, y, z, dx, dz (the way ahead) } */
@@ -470,6 +471,16 @@ function r3Race(c) {
     let line = W.lap, N = r3Near(W, x, z, s0); if (a[6] || b[6]) for (const p of W.pits) { const e = r3Near(W, x, z, null, p); if (Math.abs(e.o) < Math.abs(N.o) && e.d < 12) { N = e; line = p; } }
     const sp = Math.hypot(dx, dz); if (sp < 15) { const on = r3At(W, line, N.s, N.o); dx = on.dx; dz = on.dz; } else { dx /= sp; dz /= sp; } return { x, z, dx, dz, line, s: N.s, o: N.o, w: 0 }; // (near standstill: facing along the road)
   };
+  /*
+    How far into the pit lane a car is, for recordings with only its distance (0 to 1). The game only says a car is in
+    the pits from its entry line, after it's left the track; with hindsight each visit's whole way through is known, so
+    the car takes the pit lane from where the lane parts from the racing line to where it joins it again.
+  */
+  const visits = {}; const visitsOf = (i) => visits[i] ||= (() => { const L = []; let v = null; for (let j = 0; j < smp.length; j++) { const x = at[j].get(i); if (x?.[6]) { if (!v) L.push(v = { a: smp[j].t, b: smp[j].t }); v.b = smp[j].t; } else v = null; } return L; })();
+  const inPits = (W, i, T, s0) => {
+    if (!visitsOf(i).some(v => T > v.a - R3_PITWAY && T < v.b + R3_PITWAY)) return 0; const l = W.pits.find(q => r3PitAt(q, s0, W.len) != null); if (!l) return 0;
+    const q = [s0, s0 + W.len, s0 - W.len].find(x => x >= l.at[0] && x <= l.at[l.n - 1]), e = Math.min(1, Math.max(0, Math.min(q - l.split[0] + R3_PITIN, l.split[1] + R3_PITIN - q) / R3_PITIN)); return e * e * (3 - 2 * e);
+  };
   let stops = null; const game = s.weekends?.[RP.r?.id]?.sessions?.[RP.k]?.game || null;
   return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), pits: () => stops ||= D1.meta.lapByLap ? new Map() : crewStops(smp, cars, game, RP.idOf), pitsKey: D1.meta.key, get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return D1.meta.sim ? '' : !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'Active aero is worked out here: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
     time: () => RP.T, speed: () => RP.speed, playing: () => RP?.playing, play: () => actions['rp-play'](), seek: (t) => { RP.T = t; replayShow(true); },
@@ -488,12 +499,13 @@ function r3Race(c) {
         const box = W.grid && a[2] <= 1 && boxOf(W, i), run = box && d - box.d; if (box && run < R3_GRID) { // (in the grid box at the start, then onto the line)
           const e = Math.max(0, run) / R3_GRID, q = e * e * (3 - 2 * e); let ds = ((s0 - box.s - Math.max(0, run)) % W.len + W.len * 1.5) % W.len - W.len / 2; out.set(i, { ...r3OnLine(W, box.s + Math.max(0, run) + ds * q, box.o * (1 - q)), boxed: true }); continue;
         }
-        const w0 = a[6] ? 1 : 0, w1 = b[6] ? 1 : 0; out.set(i, r3OnLine(W, s0, 0, w0 + (w1 - w0) * u * u * (3 - 2 * u)));
+        out.set(i, r3OnLine(W, s0, 0, inPits(W, i, T, s0)));
       }
       if (!real) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); r3Aside(W, out, T); } return out;
     } };
 }
 const R3_GRID = 160; // metres from the grid box to the racing line
+const R3_APART = 2.5, R3_PITIN = 80, R3_PITWAY = 30; // m off the racing line where the pit lane has parted from it; m before that a car moves across to it; s either side of a visit to the pits the car can be on its way in or out
 /** A place by its distance alone: on the racing line, or in the pit lane (pit: 0 to 1, on its way in or out). */
 function r3OnLine(W, s, o, pit = 0) {
   const a = r3At(W, W.lap, s, o); const p = { ...a, line: W.lap, s, o, w: 0 }; if (!pit) return p; const l = W.pits.find(q => r3PitAt(q, s, W.len) != null); if (!l) return p;

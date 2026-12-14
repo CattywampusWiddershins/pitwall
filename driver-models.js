@@ -275,10 +275,10 @@ function build(game, spec) {
     const blank = /charname|template/.test(r.id); if (!out.mats[k] || (blanks.has(k) && !blank)) { out.mats[k] = t; blank ? blanks.add(k) : blanks.delete(k); }
   }
   const need = new Set(['male_arm_d', 'male_arm_n', ...(pattern ? [spec.design + '_livery_v2_m', spec.design + '_livery_v2_n'] : [])]);
-  for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if (/_(d|n|m|da)$/.test(t) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
+  for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if ((/_(d|n|m|da)$/.test(t) || (k === 'head_cutscene' && /_head_s$/.test(t))) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
   if (!helmet) for (const t of out.mats.eye_shadow || []) need.add(t);
   if (cup) { out.cup = {}; for (const [k, t] of Object.entries(out.mats)) if (k.startsWith('trophy_')) { out.cup[/_main_a$/.test(k) ? 'trophy' : /_detail_a$/.test(k) ? 'trophy_plate' : 'trophy_ribbon'] = t; for (const x of t) if (/_[dn]$/.test(x)) need.add(x); } }
-  for (const t of need) texture(t);
+  for (const t of need) texture(t, /_head_s$/.test(t) ? 1024 : 2048); // (how shiny the head is: needn't be sharp)
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
   out.bin = new Uint8Array(off); let o = 0; for (const b of bins) { out.bin.set(b, o); o += b.length; }
   return out;

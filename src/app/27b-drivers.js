@@ -17,7 +17,7 @@
   A driver the game has no face for wears a black helmet.
 */
 const DM = { opt: null, optWait: null, pics: new Map(), q: [], busy: false, R: null, env: null, tab: null, cur: null, wait: null, jobs: 0 };
-const DM_V = 4; // the look of the pictures: raised, they're made again
+const DM_V = 5; // the look of the pictures: raised, they're made again
 const dmApi = () => window.api?.drivers || window.__dmStub || null; // (__dmStub: the browser copy's stand-in, for testing)
 const dmCfg = () => state.driverModels || {};
 const dmSet = () => { const d = (state.driverModels ||= { on: false }); d.list ||= {}; return d; };
@@ -260,6 +260,11 @@ async function dmModel(sp) {
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular*=diffuseColor.rgb*2.5;reflectedLight.indirectSpecular*=diffuseColor.rgb*2.5;');
     }; return m;
   };
+  // the head: the hair the game paints on the scalp is matte (its shine map's second channel says how rough each part is; the skin keeps its own)
+  const head = (n) => {
+    const s = T(pick(n, '_head_s')), m = std({ map: T(pick(n, '_head_d'), true), normalMap: T(pick(n, '_head_n')), normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.62, envMapIntensity: 0.7, ...(s ? { roughnessMap: s } : {}) }); if (!s) return m;
+    m.customProgramCacheKey = () => 'head'; m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,1.,smoothstep(.8,.98,texture2D(roughnessMap,vUv).g));'); }; return m;
+  };
   // eyes: the iris (the middle of the texture) a little fuller
   const eyes = () => { const m = std({ map: T(pick('eye', '_d'), true), color: 0xf0ece8, roughness: 0.12, envMapIntensity: 0.18 }); m.customProgramCacheKey = () => 'eyes';
     m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat ir=1.-smoothstep(.115,.14,distance(vUv,vec2(.5)));vec3 ic=max(vec3(0.),mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.15));diffuseColor.rgb=mix(diffuseColor.rgb,ic,ir);'); }; return m; };
@@ -274,7 +279,7 @@ async function dmModel(sp) {
     : n === 'livery_v2_badge' ? badge && std({ map: badge, roughness: 0.7, ...decal })
     : /logo/.test(n) ? std({ map: T(pick('livery_v2_logo', '_d'), true), roughness: 0.7, ...decal })
     : n === 'livery_v2' ? (sp.suit ? std({ map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.8 }) : painted())
-    : n === 'head_cutscene' ? std({ map: T(pick(n, '_head_d'), true), normalMap: T(pick(n, '_head_n')), normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.62, envMapIntensity: 0.7 })
+    : n === 'head_cutscene' ? head(n)
     : n === 'hair' ? hair(false) : n === 'lashes' ? std({ color: 0x120c08, map: T('charname_lashes_v2_da', true), alphaTest: 0.3 })
     : n === 'eyes' ? eyes()
     : n === 'mouth' ? std({ map: T('charname_teeth_d', true), roughness: 0.3 })
