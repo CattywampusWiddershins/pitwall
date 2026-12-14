@@ -362,9 +362,12 @@ function car(dir, team, year) {
   // the wings that open: kept apart from the rest, each round its own hinge (at, and ax: the way the hinge runs)
   const moves = {}; const HG = c.tex?.wings || {}; J.wings = {}; if (HG.rear) moves.rearwingmoving_top = 'rear'; for (const k of ['fl', 'fr']) if (HG[k]) moves['frontwingmoving_' + k] = k;
   for (const [part, k] of Object.entries(moves)) { const at = k === 'rear' ? HG.rear : HG[k][0], d = k === 'rear' ? [1, 0, 0] : HG[k][1].map((v, a) => v - at[a]), n = Math.hypot(...d) * (d[0] < 0 ? -1 : 1); J.wings[k] = { at, ax: d.map(v => v / n), parts: {} }; }
+  // and the nose with the front wing, which the crew change at a stop (nose: where the model has it)
+  const NOSE = /^(nosecone|frontwing_f[lr]_\d+|frontspoiler_fm|frontflap_f[lr])$/;
   for (const k of ['liv', 'rest', 'glass', 'carbon', 'detail', 'number']) {
-    const g = c[k]; if (!g?.idx?.length) continue; let ix = whole(g.idx); const go = (g.parts || []).filter(p => moves[p.name]);
-    if (go.length) { g.ix = ix; for (const p of go) J.wings[moves[p.name]].parts[k] = cut(g, [[p.start, p.count]], J.wings[moves[p.name]].at); const keep = new Uint32Array(ix.length - go.reduce((a, p) => a + p.count, 0)); let o = 0, from = 0; for (const p of [...go.sort((a, b) => a.start - b.start), { start: ix.length, count: 0 }]) { keep.set(ix.subarray(from, p.start), o); o += p.start - from; from = p.start + p.count; } ix = keep; }
+    const g = c[k]; if (!g?.idx?.length) continue; let ix = whole(g.idx); const nose = k === 'number' ? [] : (g.parts || []).filter(p => !moves[p.name] && NOSE.test(p.name)), go = [...(g.parts || []).filter(p => moves[p.name]), ...nose];
+    if (nose.length) { g.ix = ix; (J.nose ||= { parts: {} }).parts[k] = cut(g, nose.map(p => [p.start, p.count]), [0, 0, 0]); }
+    if (go.length) { g.ix = ix; for (const p of go) if (moves[p.name]) J.wings[moves[p.name]].parts[k] = cut(g, [[p.start, p.count]], J.wings[moves[p.name]].at); const keep = new Uint32Array(ix.length - go.reduce((a, p) => a + p.count, 0)); let o = 0, from = 0; for (const p of [...go.sort((a, b) => a.start - b.start), { start: ix.length, count: 0 }]) { keep.set(ix.subarray(from, p.start), o); o += p.start - from; from = p.start + p.count; } ix = keep; }
     if (ix.length) J.parts[k] = put(floats(g.pos), ix, g.uv, g.uv2);
   }
   for (const k of ['tyre', 'tread', 'wheel', 'metal', 'steer']) if (c[k]?.idx?.length) c[k].ix = whole(c[k].idx);
@@ -431,6 +434,13 @@ function engine(game, name) {
 */
 const CREW_FILE = (year) => `animation_package/scenes/pitstops/f1/pitstop_${year >= 2026 ? 26 : year === 2025 ? 25 : 24}.erp`;
 const CREW_FPS = 15;
+const CREW_KIT = [ // [name, which scene (gen: the game's general one), its model, skinned, the actors in the stop's moves that use it]
+  ['swivjack', 'gen', 'character_package/equipment/pitstop_swiveljack/idf/pitstopkit_swiveljack_anim', false, ['swivjack_prop']],
+  ['rearjack', 'gen', 'character_package/equipment/pitstop_rearjack/idf/pitstopkit_rearjack_anim', false, ['rj_prop']],
+  ['remover', 'gen', 'character_package/equipment/pitstop_fwremover/idf/pitstopkit_fwremover_anim', false, ['fwa_l_remtool', 'fwa_r_remtool']],
+  ['winggun', 'own', 'environment_package/core_assets/objects/idf/pitlane/wing_adjuster_gun_a_rigged', false, ['fwa_l_gun', 'fwa_r_gun']],
+  ['gantry', 'own', 'environment_package/cinematics/objects/idf/props/pitlane/pitstopkit_gantry_sim_rigged', true, ['frontguns', 'rearguns']],
+];
 let crewAt = null; // (the last pit stop scene read: it's needed again for each part of a stop)
 function crewErp(game, year) {
   const f = path.join(game, '2025_asset_groups', CREW_FILE(year)); if (crewAt?.f === f) return crewAt; const { readErp } = require('./helmet-editor').lib;
@@ -466,20 +476,30 @@ function crew(game, year) {
   J.bones = N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })); J.ib = pack(new Float32Array(N.flatMap(x => x.ib)));
   J.parts = read('character_package/pitcrew/idf/pitcrew.idf', joint);
   for (const [k, f] of [['front', 'front_tyre_proxy/idf/front_tyre_proxy.idf'], ['back', 'back_tyre_proxy/idf/back_tyre_proxy.idf'], ['wing', 'front_wing_proxy_22.idf']]) { const r = E.res.find(x => x.type === 'GfxMeshRes' && x.id.includes('/' + f + '?lod=0')); if (r) J.props[k] = read(r.id.replace(/^eaid:\/\//, '').split('?')[0], null)[0]; }
-  // the jacks, from the game's other pit stop scene (each on a skeleton of its own, which the stop's moves name bone by bone)
-  try {
-    const f2 = path.join(game, '2025_asset_groups', 'animation_package/scenes/pitstops/pitstop.erp'), b2 = fs.readFileSync(f2), E2 = readErp(b2), read2 = readerOf(b2, E2);
-    for (const [k, nm] of [['swivjack_prop', 'pitstop_swiveljack/idf/pitstopkit_swiveljack_anim'], ['rj_prop', 'pitstop_rearjack/idf/pitstopkit_rearjack_anim']]) { // (not the side jack: it's for a wheel that won't come off, and stands up oddly the rest of the time)
-      const mr = E2.res.find(x => x.id.endsWith(nm + '.idf?model')); if (!mr) continue; const sk = skeleton(fragOf(b2, E2, mr.frags[0]));
-      J.kit[k] = { bones: sk.N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })), ib: pack(new Float32Array(sk.N.flatMap(x => x.ib))), parts: read2('character_package/equipment/' + nm + '.idf', null, true) };
-    }
-  } catch { /* no jacks */ }
+  // the kit the stop's moves use, each on a skeleton of its own that the moves name bone by bone: the jacks and the wing
+  // remover (from the game's other pit stop scene), the front wing guns, and the gantries that hold the wheel guns' hoses
+  // over each axle (their hoses bend: those parts are skinned; the rest each move whole with one bone). Not the side jack:
+  // it's for a wheel that won't come off, and stands up oddly the rest of the time.
+  J.kit = { models: {}, actors: {} };
+  let gen = null; try { const b2 = fs.readFileSync(path.join(game, '2025_asset_groups', 'animation_package/scenes/pitstops/pitstop.erp')), E2 = readErp(b2); gen = { b: b2, E: E2, read: readerOf(b2, E2) }; } catch { /* only this season's scene */ }
+  const own = { b, E, read };
+  for (const [k, from, nm, skin, actors] of CREW_KIT) {
+    const X = from === 'gen' ? gen : own; if (!X) continue;
+    try { const mr = X.E.res.find(x => x.id.endsWith(nm + '.idf?model')); if (!mr) continue; const sk = skeleton(fragOf(X.b, X.E, mr.frags[0]));
+      J.kit.models[k] = { bones: sk.N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })), ib: pack(new Float32Array(sk.N.flatMap(x => x.ib))), skin, parts: X.read(nm + '.idf', skin ? sk.joint : null, !skin) };
+      for (const a of actors) J.kit.actors[a] = k; } catch { /* without it */ }
+  }
   J.bin = done(); return J;
 }
 /** A team's crew kit: the pictures of their overalls and helmets. */
 function crewKit(game, dir, year, team) {
   const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); const { b, E } = crewErp(game, year); const yy = year >= 2026 ? 2026 : year === 2025 ? 2025 : 2024; const { pack, done } = packer(); const J = { tex: {} };
   for (const [k, nm] of [['body', 'pitcrew'], ['helmet', 'pitcrew_helmet']]) for (const who of [team && `${yy}-${team}`, 'noyear-custom-myteam'].filter(Boolean)) { const x = gameTexture(game, b, E, `${who}_${nm}_d`, 1024); if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)], own: who !== 'noyear-custom-myteam' }; break; } }
+  // the gantries in the team's colours (the plain ones where the game has none for them), and the wheel and wing guns
+  try { const { fragOf } = require('./helmet-editor').lib, r = team && E.res.find(x => x.id.endsWith(`pitstopkit_gantry_sim_rigged.emb?context=${yy}-${team}`)), nm = r ? (fragOf(b, E, r.frags[0]).toString('latin1').match(/pitlane\/(pitstop_gantry_\w+?_c)\.material/) || [])[1] : null;
+    let gen = null; const other = () => gen ||= (() => { const b2 = fs.readFileSync(path.join(game, '2025_asset_groups', 'animation_package/scenes/pitstops/pitstop.erp')); return { b: b2, E: readErp(b2) }; })(); // (the jacks' picture is in the game's general pit stop scene)
+    for (const [k, ns] of [['gantry', [nm && nm + '_d', 'pitstop_gantry_a_d']], ['gun', ['wheel_gun_a_d']], ['wgun', ['wing_adjuster_gun_a_d']], ['kit', ['pit_stop_kit_d']]]) for (const n of ns.filter(Boolean)) { let x = gameTexture(game, b, E, n, 512); if (!x && k === 'kit') { const o = other(); x = gameTexture(game, o.b, o.E, n, 512); } if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] }; break; } }
+  } catch { /* plain */ }
   J.bin = done(); return J;
 }
 /*
@@ -487,7 +507,7 @@ function crewKit(game, dir, year, team) {
   (n x 3), who: { name: { b: bones that turn, q: their turns (n x b x 4, in 1/32767), pb: bones that move, p: their
   places (n x pb x 3), pc: [bone, x, y, z] the rest of the places it sets } } }. A prop is one bone.
 */
-const CREW_PART = /^(streadyidle|fwreadyidle|stcomidle|ststptostcom_2point1_adj|ststptostcom_2point58_adj|stcomto20fststp_adjust|ststptostcom_tyofferr01_adj|fwstptofwcom|stcomtostfin|fwcomtofwfin)$/;
+const CREW_PART = /^(streadyidle|fwreadyidle|stcomidle|ststptostcom_2point1_adj|ststptostcom_2point58_adj|stcomto20fststp_adjust|ststptostcom_tyofferr01_adj|fwstptofwcom|stcomtostfin|fwcomtofwfin|ingatostready|ingatofwready|stfintoinga|fwfintoinga)$/;
 function crewClip(game, year, name) {
   if (!CREW_PART.test(name)) throw new Error('No such part of a stop'); const { fragOf } = require('./helmet-editor').lib, { stance, clipTime } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
   const N = crew.bonesOf ||= new Map(); if (!N.has(year)) { const { skeleton } = require('./driver-models').lib; N.set(year, skeleton(fr(E.res.find(x => x.id.endsWith('pitcrew/idf/pitcrew.idf?model')), 0)).N.map(x => x.name)); } const names = N.get(year), at = new Map(names.map((x, i) => [x, i]));

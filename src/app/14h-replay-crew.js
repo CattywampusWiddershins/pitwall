@@ -14,18 +14,21 @@ const CREW = { base: {}, kits: {}, clips: {}, rigs: [], race: null, off: new Map
 const CREW_PEOPLE = ['fl_tg', 'fl_tf', 'fl_tr', 'fr_tg', 'fr_tf', 'fr_tr', 'rl_tg', 'rl_tf', 'rl_tr', 'rr_tg', 'rr_tf', 'rr_tr', 'fj', 'rj', 'fwa_l', 'fwa_r'];
 const CREW_THINGS = { tyrenew_fl: 'front', tyrenew_fr: 'front', tyrenew_rl: 'back', tyrenew_rr: 'back', tyreold_fl: 'front', tyreold_fr: 'front', tyreold_rl: 'back', tyreold_rr: 'back', new_fw_prop: 'wing', old_fw_prop: 'wing' };
 /*
-  How each kind of stop runs, in the game's frames (30 a second): `wait` while the car comes down the pit lane, then
-  `go` (the car comes to a stop at frame `on`, and is let go at `off`), then `after` as it drives off (moving from
-  frame `leave`). A slow stop starts with `come` (the car stopping at its frame `comeOn`) and goes on with `go` from 0.
+  How each kind of stop runs, in the game's frames (30 a second): the crew come `out` of the garage (`outF` frames),
+  `wait` while the car comes down the pit lane, then `go` (the car comes to a stop at frame `on`, and is let go at
+  `off`), then `after` as it drives off (moving from frame `leave`; `afterF` frames), and walk `back` into the garage
+  (`backF` frames). A slow stop starts with `come` (the car stopping at its frame `comeOn`) and goes on with `go` from 0.
 */
 const CREW_KINDS = {
-  stop: { wait: 'streadyidle', go: 'ststptostcom_2point1_adj', on: 20, off: 76, after: 'stcomtostfin', leave: 6 },
-  stop2: { wait: 'streadyidle', go: 'ststptostcom_2point58_adj', on: 20, off: 100, after: 'stcomtostfin', leave: 6 },
-  slow: { wait: 'streadyidle', come: 'stcomto20fststp_adjust', comeOn: 86, go: 'ststptostcom_tyofferr01_adj', on: 0, off: 144, after: 'stcomtostfin', leave: 6 },
-  wing: { wait: 'fwreadyidle', go: 'fwstptofwcom', on: 22, off: 246, after: 'fwcomtofwfin', leave: 6 },
+  stop: { out: 'ingatostready', outF: 179, wait: 'streadyidle', go: 'ststptostcom_2point1_adj', on: 20, off: 76, after: 'stcomtostfin', leave: 6, afterF: 40, back: 'stfintoinga', backF: 471 },
+  stop2: { out: 'ingatostready', outF: 179, wait: 'streadyidle', go: 'ststptostcom_2point58_adj', on: 20, off: 100, after: 'stcomtostfin', leave: 6, afterF: 40, back: 'stfintoinga', backF: 471 },
+  slow: { out: 'ingatostready', outF: 179, wait: 'streadyidle', come: 'stcomto20fststp_adjust', comeOn: 86, go: 'ststptostcom_tyofferr01_adj', on: 0, off: 144, after: 'stcomtostfin', leave: 6, afterF: 40, back: 'stfintoinga', backF: 471 },
+  wing: { out: 'ingatofwready', outF: 179, wait: 'fwreadyidle', go: 'fwstptofwcom', on: 22, off: 246, after: 'fwcomtofwfin', leave: 6, afterF: 40, back: 'fwfintoinga', backF: 552 },
 };
 const CREW_SEE = 220; // metres: crews further from the camera than this aren't drawn
-const CREW_BEFORE = 30, CREW_BLEND = 0.3, CREW_LIFT = 0.05; // s before the stop the crew is out; s to change from one move to the next; m the jacks lift the car
+const CREW_BEFORE = 20, CREW_BLEND = 0.3, CREW_LIFT = 0.05; // s before the stop the crew come out; s to change from one move to the next; m the jacks lift the car (before the moves are in)
+/** When the crew are back in the garage after a stop. */
+const crewEnd = (s) => { const K = CREW_KINDS[s.kind]; return s.Te + (K.afterF - K.leave + K.backF) / 30; };
 
 /**
  * Every stop in a race recording, by car: [{ ta, tb (the first and last moments it was recorded standing still), Ts, Te
@@ -61,7 +64,7 @@ function crewStops(smp, cars, game, idOf) {
   return out;
 }
 /** The stop a car is in (or nearly in) at a moment, or null. */
-function crewStopAt(i, t, wide = true) { const L = CREW.race?.stops.get(i); if (!L) return null; for (const s of L) if (t >= s.Ts - (wide ? CREW_BEFORE : 0) && t <= s.Te + (wide ? 4 : 0)) return s; return null; }
+function crewStopAt(i, t, wide = true) { const L = CREW.race?.stops.get(i); if (!L) return null; for (const s of L) if (t >= s.Ts - (wide ? CREW_BEFORE : 0) && t <= (wide ? crewEnd(s) : s.Te)) return s; return null; }
 const CREW_INTO = 1.5, CREW_NEAR = 5, CREW_IN = 16, CREW_OUT = 14; // s the car takes to settle in its box; s round the stop it can be on its way in or out; m of pit lane it takes to turn in, and to turn out
 /**
  * Where a car is, for recordings that only have its distance (before 8.0): in the pit box nearest where it stopped, from
@@ -94,8 +97,13 @@ function crewTyrePaint(th, k) {
   if (th.k === k) return; th.k = k; const C = th.x.geometry.attributes.color, m = th.x.geometry.userData.mark, base = new THREE.Color(0x0a0a0b), band = R3_TYRE[k] ? base.clone().lerp(new THREE.Color(R3_TYRE[k]).convertSRGBToLinear(), 0.7) : base;
   for (let j = 0; j < m.length; j++) { const c = m[j] ? band : base; C.setXYZ(j, c.r, c.g, c.b); } C.needsUpdate = true;
 }
-/** How far the jacks have the car up (m). */
-function crewLift(i, t) { const s = crewStopAt(i, t, false); if (!s) return 0; const e = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))); return CREW_LIFT * Math.min(e(s.Ts + s.pen + 0.15, s.Ts + s.pen + 0.35, t), 1 - e(s.Te - 0.35, s.Te - 0.15, t)); }
+/** How far the jacks have the car up (m): as high as the game's own car is in the moves playing (above where it stands when it comes in), so it goes up and down with the jacks. */
+function crewLift(i, t) {
+  const s = crewStopAt(i, t, false) || crewStopAt(i, t); if (!s || t < s.Ts - 1 || t > s.Te + 1) return 0; const e = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const old = CREW_LIFT * Math.min(e(s.Ts + s.pen + 0.15, s.Ts + s.pen + 0.35, t), 1 - e(s.Te - 0.35, s.Te - 0.15, t)); if (s.y == null) return old;
+  let y = 0, w = 0; for (const q of crewWhere(s, t)) { const d = CREW.clips[`${s.y}:${q.c}`]?.v; if (!d) return old; if (!d.car) continue; /* (a move with no car in it: standing ready) */ const fr = Math.min(d.n - 1, q.f * d.fps / 30), k = Math.floor(fr), u = fr - k, a = d.car[k], b = d.car[Math.min(d.n - 1, k + 1)]; y += (a[1] + (b[1] - a[1]) * u - d.car[0][1]) * q.w; w += q.w; }
+  return w ? Math.max(0, y / w) : old;
+}
 
 // ---- what comes from the game: read once a season (the crew, and each part of a stop) or once a team (the kit)
 const crewYear = (y) => (+y >= 2026 ? 2026 : +y === 2025 ? 2025 : 2024);
@@ -105,18 +113,21 @@ function crewBase(year) {
     const geo = (p) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(L.f(p.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(L.f(p.nor), 3)); g.setAttribute('uv', new THREE.BufferAttribute(L.f(p.uv), 2)); if (p.sk) { g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(ab, o + p.sk[0], p.sk[1] / 2), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(L.u(p.wt), 4, true)); } g.setIndex(new THREE.BufferAttribute(L.i(p.idx), 1)); return g; };
     const parts = r.parts.map(p => ({ name: p.name, g: geo(p) })); const ibs = L.f(r.ib); const inv = r.bones.map((_, k) => new THREE.Matrix4().fromArray(ibs, k * 16));
     // the crew wear one of two bodies and one of the helmets (each with its visor, where it has one), with the boots and gloves (the game calls
-    // the boots a body and the gloves a helmet: they're told apart by where they are on a standing man)
+    // the boots a body and the gloves a helmet, as they're coloured from the suit's and the helmet's pictures: they're told apart by where
+    // they are on a standing man). One of the suits has a patch on its shoulder that's a part of its own (without it, there's a hole).
     const box = (p) => { p.g.computeBoundingBox(); return p.g.boundingBox; }, heads = [];
     const bodies = parts.filter(p => p.name === 'body' && box(p).max.y > 1).sort((a, b) => b.g.index.count - a.g.index.count).slice(0, 2), feet = parts.find(p => p.name === 'body' && box(p).max.y < 0.4), hands = parts.find(p => p.name === 'helmet' && box(p).min.y < 1.2);
     parts.forEach((p, k) => { if (p.name === 'helmet' && p !== hands) heads.push([p, parts[k + 1]?.name === 'visor' ? parts[k + 1] : null]); });
+    for (const p of bodies) { const k = parts.indexOf(p); p.logo = parts[k + 1]?.name === 'body_logo' ? parts[k + 1] : null; }
     const props = {}; for (const [k, p] of Object.entries(r.props || {})) { const g = geo(p); g.computeVertexNormals(); props[k] = g; }
-    const kit = {}; for (const [k, J] of Object.entries(r.kit || {})) { const ib = L.f(J.ib); kit[k] = { bones: J.bones, parts: J.parts.map(p => ({ g: geo(p), node: p.node })) }; void ib; } // (the jacks)
+    // the kit (jacks, wing tools, the gantries with the wheel guns): each model once, and which of the stop's actors uses it
+    const kit = { models: {}, actors: r.kit?.actors || {} }; for (const [k, J] of Object.entries(r.kit?.models || {})) { const ib = J.skin ? L.f(J.ib) : null; kit.models[k] = { bones: J.bones, skin: !!J.skin, inv: ib ? J.bones.map((_, n) => new THREE.Matrix4().fromArray(ib, n * 16)) : null, parts: J.parts.map(p => ({ g: geo(p), node: p.node, name: p.name })) }; }
     return { bones: r.bones, inv, bodies, heads, feet, hands, props, kit };
   })().catch((e) => { delete CREW.base[y]; throw e; });
 }
 function crewKit(year, team) {
   const y = crewYear(year), key = `${y}:${team || ''}`; return CREW.kits[key] ||= (async () => {
-    const r = await window.api.replay3d.crewKit(y, team || null); if (!r?.ok) throw new Error(r?.error || 'No kit'); const L = r3Read(r); return { body: r3Tex(L, r.tex.body), helmet: r3Tex(L, r.tex.helmet), own: !!r.tex.body?.own };
+    const r = await window.api.replay3d.crewKit(y, team || null); if (!r?.ok) throw new Error(r?.error || 'No kit'); const L = r3Read(r); return { body: r3Tex(L, r.tex.body), helmet: r3Tex(L, r.tex.helmet), own: !!r.tex.body?.own, gantry: r3Tex(L, r.tex.gantry), gun: r3Tex(L, r.tex.gun), wgun: r3Tex(L, r.tex.wgun), kit: r3Tex(L, r.tex.kit) };
   })().catch((e) => { delete CREW.kits[key]; throw e; });
 }
 function crewClip(year, name) {
@@ -124,7 +135,7 @@ function crewClip(year, name) {
   const job = (async () => {
     const r = await window.api.replay3d.crewClip(y, name); if (!r?.ok) throw new Error(r?.error || 'No clip'); const ab = r.bin.buffer, o = r.bin.byteOffset || 0, L = r3Read(r);
     const who = {}; for (const [k, w] of Object.entries(r.who)) who[k] = { b: w.b, q: new Int16Array(ab, o + w.q[0], w.q[1] / 2), pb: w.pb, p: L.f(w.p), pc: w.pc };
-    return (job.v = { n: r.n, fps: r.fps, len: r.len, who });
+    return (job.v = { n: r.n, fps: r.fps, len: r.len, who, car: r.car || null }); // (car: where the game's own car is, each picture: how high the jacks have it)
   })().catch((e) => { delete CREW.clips[key]; throw e; });
   CREW.clips[key] = job; return job;
 }
@@ -133,38 +144,52 @@ function crewClip(year, name) {
 function crewRig(B) {
   const g = new THREE.Group(), turn = new THREE.Group(), sc = new THREE.Group(); turn.rotation.y = Math.PI / 2; sc.position.set(-0.11, 0, -0.01); g.add(turn); turn.add(sc); g.visible = false;
   const std = (o) => new THREE.MeshStandardMaterial({ skinning: true, envMap: R3.env, roughness: 0.6, envMapIntensity: 0.6, ...o });
-  const M = { body: std({ color: 0xffffff }), helmet: std({ color: 0xffffff, roughness: 0.3 }), visor: std({ color: 0x07080a, roughness: 0.06, envMapIntensity: 1.2 }), gear: std({ color: 0x101114, roughness: 0.75, envMapIntensity: 0.3 }) };
+  const M = { body: std({ color: 0xffffff }), helmet: std({ color: 0xffffff, roughness: 0.3 }), visor: std({ color: 0x07080a, roughness: 0.06, envMapIntensity: 1.2 }) };
   const people = CREW_PEOPLE.map((name, n) => {
     const bones = B.bones.map((b) => { const x = new THREE.Bone(); x.position.fromArray(b.p); x.quaternion.fromArray(b.q); x.scale.fromArray(b.s); return x; });
     const holder = new THREE.Group(); B.bones.forEach((b, k) => { (b.up >= 0 && b.up < k ? bones[b.up] : holder).add(bones[k]); }); sc.add(holder);
     const sk = new THREE.Skeleton(bones, B.inv); const [helm, visor] = B.heads[(n * 5 + 3) % B.heads.length];
-    for (const [p, m] of [[B.bodies[n % B.bodies.length], M.body], [helm, M.helmet], [visor, M.visor], [B.feet, M.gear], [B.hands, M.gear]]) { if (!p) continue; const x = new THREE.SkinnedMesh(p.g, m); x.bind(sk, new THREE.Matrix4()); x.frustumCulled = false; x.castShadow = true; holder.add(x); }
+    const body = B.bodies[n % B.bodies.length];
+    for (const [p, m] of [[body, M.body], [body?.logo, M.body], [helm, M.helmet], [visor, M.visor], [B.feet, M.body], [B.hands, M.helmet]]) { if (!p) continue; const x = new THREE.SkinnedMesh(p.g, m); x.bind(sk, new THREE.Matrix4()); x.frustumCulled = false; x.castShadow = true; holder.add(x); }
     return { name, bones, rest: B.bones };
   });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.9, envMap: R3.env, envMapIntensity: 0.15 }), carbon = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.4, envMap: R3.env, envMapIntensity: 0.6 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, envMap: R3.env, envMapIntensity: 0.15 }); void dark;
-  const things = Object.entries(CREW_THINGS).filter(([, k]) => B.props[k]).map(([name, k]) => { const x = new THREE.Mesh(k === 'wing' ? B.props[k] : crewTyreGeo(B.props[k]), k === 'wing' ? carbon : rubber); x.castShadow = true; x.visible = false; sc.add(x); return { name, x, own: x.material, tyre: k !== 'wing' ? (name.startsWith('tyrenew') ? 'nw' : 'old') : null }; });
-  // the jacks: each on its own bones, which the stop's moves name (its top one where the scene's middle is, as the moves have it)
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.45, metalness: 0.6, envMap: R3.env, envMapIntensity: 0.7 });
-  const jacks = Object.entries(B.kit || {}).map(([name, K]) => {
-    const bones = K.bones.map((b) => { const x = new THREE.Bone(); if (b.up < 0) return x; x.position.fromArray(b.p); x.quaternion.fromArray(b.q); x.scale.fromArray(b.s); return x; }), holder = new THREE.Group(); K.bones.forEach((b, k) => { (b.up >= 0 && b.up < k ? bones[b.up] : holder).add(bones[k]); }); sc.add(holder);
-    for (const { g, node } of K.parts) { const x = new THREE.Mesh(g, steel); x.castShadow = true; (bones[node] || holder).add(x); } // (each part moves whole, with its bone)
-    return { name, holder, by: new Map(K.bones.map((b, k) => [b.n, bones[k]])) };
-  });
-  return { g, people, things, jacks, M: { ...M, steel }, stop: null, team: undefined };
+  const things = Object.entries(CREW_THINGS).filter(([, k]) => B.props[k]).map(([name, k]) => { const x = new THREE.Mesh(k === 'wing' ? B.props[k] : crewTyreGeo(B.props[k]), k === 'wing' ? carbon : rubber); x.castShadow = true; x.visible = false; sc.add(x); return { name, x, own: x.material, tyre: k !== 'wing' ? (name.startsWith('tyrenew') ? 'nw' : 'old') : null, wing: k === 'wing' ? (name.startsWith('new') ? 'nw' : 'old') : null }; });
+  // the kit: each piece on its own bones, which the stop's moves name. Most pieces move whole with a bone; the gantries' hoses bend (skinned)
+  // (each in its picture from the game, once the team's kit is in: until then a dark grey. Colours are given as the eye sees them, and turned to the light's own scale)
+  const lin = (h) => new THREE.Color(h).convertSRGBToLinear(), solid = (o) => new THREE.MeshStandardMaterial({ envMap: R3.env, envMapIntensity: 0.6, roughness: 0.5, ...o });
+  const steel = solid({ color: lin(0x4a4d55), metalness: 0.3 }), wgun = solid({ color: lin(0x4a4d55), metalness: 0.3 }), frame = std({ color: lin(0x4a4d55), roughness: 0.5, metalness: 0.2 }), hose = std({ color: lin(0x2a2b30), roughness: 0.55, metalness: 0.2 });
+  const kit = Object.entries(B.kit?.actors || {}).map(([name, k]) => {
+    const K = B.kit.models[k]; if (!K) return null;
+    const bones = K.bones.map((b) => { const x = new THREE.Bone(); if (b.up < 0) return x; x.position.fromArray(b.p); x.quaternion.fromArray(b.q); x.scale.fromArray(b.s); return x; }), holder = new THREE.Group(); K.bones.forEach((b, n) => { (b.up >= 0 && b.up < n ? bones[b.up] : holder).add(bones[n]); }); sc.add(holder); holder.visible = false;
+    if (K.skin) { const sk = new THREE.Skeleton(bones, K.inv); for (const { g, name: pn } of K.parts) { const x = new THREE.SkinnedMesh(g, pn === '01' ? frame : hose); x.bind(sk, new THREE.Matrix4()); x.frustumCulled = false; x.castShadow = true; holder.add(x); } }
+    else for (const { g, node } of K.parts) { const x = new THREE.Mesh(g, k === 'winggun' ? wgun : steel); x.castShadow = true; (bones[node] || holder).add(x); }
+    return { name, holder, bones: K.bones, by: new Map(K.bones.map((b, n) => [b.n, bones[n]])) };
+  }).filter(Boolean);
+  return { g, people, things, kit, M: { ...M, steel, wgun, frame, hose }, stop: null, team: undefined };
 }
 /** The tyres the crew carries are the car's own wheels, in the place of the clip's (which are rough), each with its compound. */
 function crewWheels(rig, x) {
-  const p = R3.drawn.find(d => d.i === x.c.i)?.model;
-  if (p && rig.wheelsOf !== p) {
-    rig.wheelsOf = p; for (const m of Object.values(rig.walls || {})) m.dispose(); rig.walls = { old: r3Wall(p.wall), nw: r3Wall(p.wall) };
+  const p = R3.drawn.find(d => d.i === x.c.i)?.model, mir = !!x.p.m;
+  if (p && (rig.wheelsOf !== p || rig.wheelsMir !== mir)) {
+    rig.wheelsOf = p; rig.wheelsMir = mir; for (const m of Object.values(rig.walls || {})) m.dispose(); rig.walls = { old: r3Wall(p.wall), nw: r3Wall(p.wall) };
     for (const th of rig.things) {
       if (!th.tyre) continue; if (th.real) th.x.remove(th.real); th.real = null; th.x.material = th.own;
-      const w = p.wheels[th.name.slice(-2).replace(/^r/, 'b')], U = th.x.geometry.userData; if (!w) continue;
+      const cn = th.name.slice(-2), w = p.wheels[(mir ? crewSide(cn) : cn).replace(/^r/, 'b')], U = th.x.geometry.userData; if (!w) continue; // (the stop mirrored: the clip's left tyre is the car's right one)
       const g = new THREE.Group(); for (const [n, G] of Object.entries(w.parts)) { const m = new THREE.Mesh(G[0], n === 'tyre' ? rig.walls[th.tyre] : p.M[n]); m.castShadow = true; g.add(m); }
       g.position.fromArray(U.mid); if (U.ax === 1) g.rotation.z = Math.PI / 2; else if (U.ax === 2) g.rotation.y = -Math.PI / 2; // (the car's wheels turn on x)
       th.x.add(g); th.real = g; th.x.material = CREW.hide ||= new THREE.MeshBasicMaterial({ visible: false });
     }
+  }
+  // the nose they carry is the car's own (once the moves that change it are in: they say where it sits)
+  if (p?.nose && rig.noseOf !== p) {
+    const d = CREW.clips[`${rig.year}:${CREW_KINDS.wing.go}`]?.v, O = d && crewNoseAt(d, p.low);
+    if (O) { rig.noseOf = p; for (const th of rig.things) {
+      if (!th.wing) continue; if (th.real) th.x.remove(th.real); const g = new THREE.Group(), add = (to, G, n) => { const m = new THREE.Mesh(G[0], p.M[n]); m.castShadow = true; to.add(m); };
+      for (const [n, G] of Object.entries(p.nose)) add(g, G, n); for (const [k, w] of Object.entries(p.wings || {})) { if (k === 'rear') continue; const f = new THREE.Group(); f.position.set(...w.at); for (const [n, G] of Object.entries(w.parts)) add(f, G, n); g.add(f); } // (and its flaps)
+      g.matrixAutoUpdate = false; g.matrix.copy(O); th.x.add(g); th.real = g; th.x.material = CREW.hide ||= new THREE.MeshBasicMaterial({ visible: false });
+    } }
   }
   for (const [k, m] of Object.entries(rig.walls || {})) { const c = x.s[k] ?? x.s.old, u = m.userData.u; u.uCol.value.set(R3_TYRE[c] || '#0d0d0e').convertSRGBToLinear(); u.uWet.value = c === 7 || c === 8 ? 1 : 0; }
 }
@@ -173,18 +198,19 @@ async function crewDress(rig, c) {
   const key = `${c.team}:${c.year}`; if (rig.team === key) return; rig.team = key; rig.dressed = false; let k = null; try { k = await crewKit(c.year, c.team); } catch { /* plain */ } if (rig.team !== key) return;
   const tint = k?.own ? 0xffffff : new THREE.Color(c.col).convertSRGBToLinear().getHex();
   for (const [n, m] of [['body', rig.M.body], ['helmet', rig.M.helmet]]) { m.map = k?.[n] || null; m.color.set(k?.[n] ? tint : c.col); if (!k?.[n]) m.color.convertSRGBToLinear(); m.needsUpdate = true; }
+  for (const [n, m] of [['gantry', rig.M.frame], ['gun', rig.M.hose], ['wgun', rig.M.wgun], ['kit', rig.M.steel]]) if (k?.[n]) { m.map = k[n]; m.color.set(0xffffff); m.needsUpdate = true; }
   rig.dressed = true; R3.dirty = true;
 }
 
 // ---- a crew's moves at a moment of its stop
-const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _s3 = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 /** Which parts of the stop are playing at t, and where in each: [{ clip name, frame (at 30 a second), weight }]. */
 function crewWhere(s, t) {
   const K = CREW_KINDS[s.kind], work = s.Te - s.Ts - s.pen, r = Math.min(1.6, Math.max(0.6, (K.off - K.on) / 30 / Math.max(0.3, work))), go0 = s.Ts + s.pen;
-  const seg = [{ at: -1e9, c: K.wait, f: () => 0 }];
+  const out0 = s.Ts - CREW_BEFORE, seg = [{ at: -1e9, c: K.out, f: (x) => (x - out0) * 30 }, { at: out0 + K.outF / 30, c: K.wait, f: () => 0 }];
   if (K.come && !s.pen) seg.push({ at: s.Ts - K.comeOn / 30, c: K.come, f: (x) => (x - (s.Ts - K.comeOn / 30)) * 30 });
   seg.push(s.pen || K.come ? { at: go0, c: K.go, f: (x) => K.on + (x - go0) * 30 * r } : { at: s.Ts - K.on / 30, c: K.go, f: (x) => x < s.Ts ? K.on + (x - s.Ts) * 30 : K.on + (x - s.Ts) * 30 * r });
-  seg.push({ at: s.Te - K.leave / 30, c: K.after, f: (x) => (x - (s.Te - K.leave / 30)) * 30 });
+  const a0 = s.Te - K.leave / 30, b0 = a0 + K.afterF / 30; seg.push({ at: a0, c: K.after, f: (x) => (x - a0) * 30 }, { at: b0, c: K.back, f: (x) => (x - b0) * 30 });
   let j = 0; while (j + 1 < seg.length && seg[j + 1].at <= t) j++; const now = seg[j], w = j ? Math.min(1, (t - now.at) / CREW_BLEND) : 1;
   const out = [{ c: now.c, f: Math.max(0, now.f(t)), w }]; if (w < 1) out.push({ c: seg[j - 1].c, f: Math.max(0, seg[j - 1].f(t)), w: 1 - w }); return out;
 }
@@ -203,27 +229,95 @@ function crewSwap(d, name) {
     const home = pos(N, d.n - 1); let at = d.n - 1; while (at > 0 && far(pos(N, at - 1), home) < 0.06) at--;
     if (off != null) S[k] = { off, on: Math.max(off + 1, at) };
   }
+  // the nose: the old one comes away from the car, and the new one is on it for good (measured from the car, as the jacks lift and tip it)
+  const O = d.who.old_fw_prop, N = d.who.new_fw_prop, C = d.who.f1_car; if (O?.pb.length && N?.pb.length && d.car && C?.q) {
+    const rel = (A, f) => new THREE.Vector3(...pos(A, f)).sub(new THREE.Vector3(...d.car[f])).applyQuaternion(new THREE.Quaternion(C.q[f * 4], C.q[f * 4 + 1], C.q[f * 4 + 2], C.q[f * 4 + 3]).normalize().invert()).toArray(), f0 = Math.min(d.n - 1, Math.round(on * d.fps / 30)), was = rel(O, f0); let off = null; for (let f = f0; f < d.n; f++) if (far(rel(O, f), was) > 0.04) { off = f; break; }
+    const home = rel(N, d.n - 1); let at = d.n - 1; while (at > 0 && far(rel(N, at - 1), home) < 0.04) at--; if (off != null) S.nose = { off, on: Math.max(off + 1, at) };
+  }
   return S;
 }
+/** Where the car's own nose sits in the game's wing, as it is on the car when the car stops (low: how far below the car's middle its wheels reach). */
+function crewNoseAt(d, low) {
+  const C = d.who.f1_car, O = d.who.old_fw_prop; if (!C?.q || !O?.q || !d.car) return null; const f = Math.min(d.n - 1, Math.round(CREW_KINDS.wing.on * d.fps / 30));
+  const q = (A) => new THREE.Quaternion(A.q[f * 4] / 32767, A.q[f * 4 + 1] / 32767, A.q[f * 4 + 2] / 32767, A.q[f * 4 + 3] / 32767).normalize(), at = (A) => (A.pb.length ? new THREE.Vector3(A.p[f * 3], A.p[f * 3 + 1], A.p[f * 3 + 2]) : new THREE.Vector3(...A.pc[0].slice(1)));
+  const car = new THREE.Matrix4().compose(new THREE.Vector3(d.car[f][0], -low, d.car[f][2]), q(C), _one); return new THREE.Matrix4().compose(at(O), q(O), _one).invert().multiply(car);
+}
+// ---- a stop played the other way round (pit lanes with the garages on the left)
+// Everything is reflected across the car's middle (z in the moves' own space), and then each piece across its own middle
+// (people: x, as they stand; the kit: z), which turns it the other way round rather than making it its own mirror image:
+// so a gantry stands on the other side as the same gantry, and writing on suits, kit and tyres reads the right way.
+const CREW_SZ = new THREE.Matrix4().makeScale(1, 1, -1), CREW_SX = new THREE.Matrix4().makeScale(-1, 1, 1);
+const crewTwin = (n) => String(n).replace(/(^|[ _])([LR])(?=[ _])/g, (m, a, c) => a + (c === 'L' ? 'R' : 'L')).replace(/^([LR])H_/, (m, c) => (c === 'L' ? 'R' : 'L') + 'H_');
+const crewSide = (k) => k[0] + (k[1] === 'l' ? 'r' : 'l'); // (a corner of the car, on the other side)
+/** What mirroring needs of a skeleton, once: each bone's twin (the same bone on the other side, or itself), and the fixed change from the twin's rest to its own (So: the skeleton's own middle). */
+function crewMirSkel(bones, So, kit) {
+  if (bones.mir) return bones.mir; const L = bones.map(b => (b.up < 0 && kit ? new THREE.Matrix4() : new THREE.Matrix4().compose(new THREE.Vector3(...b.p), new THREE.Quaternion(...b.q), new THREE.Vector3(1, 1, 1)))); // (the kit's roots stay where the model has them)
+  const R = []; bones.forEach((b, k) => { R[k] = b.up >= 0 && b.up < k ? new THREE.Matrix4().multiplyMatrices(R[b.up], L[k]) : L[k].clone(); });
+  const at = new Map(bones.map((b, k) => [b.n, k])), tw = bones.map((b, k) => at.get(crewTwin(b.n)) ?? k), C = bones.map((b, k) => new THREE.Matrix4().copy(R[tw[k]]).invert().multiply(So).multiply(R[k]));
+  return (bones.mir = { tw, C, at, L });
+}
+/**
+ * One actor of a part of a stop, the other way round, in the same shape as the part's own (b: bones that turn, q, pb:
+ * bones that move, p, pc), but holding only a few pictures (slot(f): where picture f is, worked out if it isn't there).
+ * Each bone does what its twin does, reflected. bones: the actor's skeleton; kit: a piece of kit (its bones named in the
+ * moves, rather than numbered). A person only moves as a whole: their other bones keep their places (the skeleton is
+ * the same on both sides, so mirrored they're where they were).
+ */
+const CREW_SLOTS = 4;
+function crewMirAct(d, name, bones, kit) {
+  const M = d.mirror ||= {}; if (M[name] !== undefined) return M[name]; const A = d.who[name]; if (!A) return (M[name] = null);
+  const K = crewMirSkel(bones, kit ? CREW_SZ : CREW_SX, kit), n = bones.length, id = (k) => (kit ? bones[k].n : k), idx = (x) => (kit ? K.at.get(x) : x);
+  const bAt = new Map(A.b.map((x, j) => [idx(x), j])), pAt = new Map(A.pb.map((x, j) => [idx(x), j])), pcAt = new Map(A.pc.map(c => [idx(c[0]), c])), all = [...Array(n).keys()];
+  const moved = (k) => pAt.has(k) || pcAt.has(k), place = all.filter(k => kit || bones[k].up < 0 || moved(k) || moved(K.tw[k])), np2 = place.length;
+  const nb = A.b.length, np = A.pb.length, out = { b: all.map(id), q: new Int16Array(CREW_SLOTS * n * 4), pb: place.map(id), p: new Float32Array(CREW_SLOTS * np2 * 3), pc: [], held: new Array(CREW_SLOTS).fill(-1), next: 0 };
+  const W = bones.map(() => new THREE.Matrix4()), Wm = bones.map(() => new THREE.Matrix4()), Lm = new THREE.Matrix4(), inv = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const fill = (f, sl) => {
+    for (let k = 0; k < n; k++) {
+      const b = bones[k], j = bAt.get(k), pj = pAt.get(k), c = pcAt.get(k);
+      if (j == null && pj == null && !c) Lm.copy(K.L[k]); else {
+        if (j != null) { const a = (f * nb + j) * 4; q.set(A.q[a], A.q[a + 1], A.q[a + 2], A.q[a + 3]).normalize(); } else K.L[k].decompose(v, q, sc);
+        if (pj != null) { const a = (f * np + pj) * 3; v.set(A.p[a], A.p[a + 1], A.p[a + 2]); } else if (c) v.set(c[1], c[2], c[3]); else v.setFromMatrixPosition(K.L[k]);
+        Lm.compose(v, q, one);
+      }
+      if (b.up >= 0 && b.up < k) W[k].multiplyMatrices(W[b.up], Lm); else W[k].copy(Lm);
+    }
+    for (let k = 0; k < n; k++) Wm[k].multiplyMatrices(CREW_SZ, W[K.tw[k]]).multiply(K.C[k]);
+    const pj = new Map(place.map((k, j) => [k, j]));
+    for (let k = 0; k < n; k++) {
+      const up = bones[k].up; if (up >= 0 && up < k) Lm.multiplyMatrices(inv.copy(Wm[up]).invert(), Wm[k]); else Lm.copy(Wm[k]); Lm.decompose(v, q, sc);
+      const a = (sl * n + k) * 4; out.q[a] = Math.round(q.x * 32767); out.q[a + 1] = Math.round(q.y * 32767); out.q[a + 2] = Math.round(q.z * 32767); out.q[a + 3] = Math.round(q.w * 32767); const j = pj.get(k); if (j != null) out.p.set([v.x, v.y, v.z], (sl * np2 + j) * 3);
+    }
+  };
+  out.slot = (f) => { let sl = out.held.indexOf(f); if (sl < 0) { sl = out.next; out.next = (sl + 1) % CREW_SLOTS; out.held[sl] = f; fill(f, sl); } return sl; };
+  return (M[name] = out);
+}
+/** How a carried thing is turned round on itself (its own middle: a tyre's across its axle, a wing's across its width). */
+function crewPropSym(th) {
+  const g = th.x.geometry, U = g.userData; let ax = U.ax, mid = U.mid; if (ax == null) { g.computeBoundingBox(); const b = g.boundingBox, e = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]; ax = e.indexOf(Math.max(...e)); mid = [(b.max.x + b.min.x) / 2, (b.max.y + b.min.y) / 2, (b.max.z + b.min.z) / 2]; }
+  const s = [1, 1, 1]; s[ax] = -1; return new THREE.Matrix4().makeTranslation(...mid).multiply(new THREE.Matrix4().makeScale(...s)).multiply(new THREE.Matrix4().makeTranslation(-mid[0], -mid[1], -mid[2]));
+}
 /** One bone's turn and place in a clip at a frame (30 a second), mixed into q and p by weight w. */
-function crewPose(rig, year, parts, gone = null) {
+function crewPose(rig, year, parts, gone = null, mir = false) {
   const C = parts.map(x => ({ ...x, d: crewClip(year, x.c).v })); if (C.some(x => !x.d)) return false;
   // the main move, if it's playing: which wheels are off the car now
   const G = C.find(x => CREW_GO[x.c] != null), sw = G ? crewSwap(G.d, G.c) : null, gf = G ? Math.min(G.d.n - 1, G.f * G.d.fps / 30) : 0;
-  if (sw && gone) for (const [k, w] of Object.entries(sw)) if (gf >= w.off && gf < w.on) gone.add(k);
+  if (sw && gone) for (const [k, w] of Object.entries(sw)) if (gf >= w.off && gf < w.on) gone.add(mir && k !== 'nose' ? crewSide(k) : k);
+  const wingStop = C.some(x => /fw/.test(x.c)); // (the spare nose stands by on a stand the game has and Pitwall hasn't: it's only out when it's changed)
+  const act = (d, name, bones, kit) => (mir && bones ? crewMirAct(d, name, bones, kit) : d.who[name]), at = (A, k) => (A.slot ? A.slot(k) : k); // (a mirrored move keeps a few pictures: where each is)
+  if (rig.mir !== !!mir) { rig.mir = !!mir; /* (the moves only move some bones: the rest go back to where they were) */ for (const per of rig.people) per.rest.forEach((b, k) => { per.bones[k].position.fromArray(b.p); per.bones[k].quaternion.fromArray(b.q); }); for (const J of rig.kit || []) J.bones.forEach((b, k) => { const x = J.by.get(b.n); if (!x) return; if (b.up < 0) { x.position.set(0, 0, 0); x.quaternion.identity(); } else { x.position.fromArray(b.p); x.quaternion.fromArray(b.q); } }); }
   for (const per of rig.people) {
     let any = false;
     for (const { d, f, w } of C) {
-      const A = d.who[per.name]; if (!A) continue; const fr = Math.min(d.n - 1, f * d.fps / 30), k0 = Math.floor(fr), k1 = Math.min(d.n - 1, k0 + 1), u = fr - k0, nb = A.b.length, first = !any; any = true;
+      const fr = Math.min(d.n - 1, f * d.fps / 30), A = act(d, per.name, per.rest, false); if (!A) continue; const f0 = Math.floor(fr), k0 = at(A, f0), k1 = at(A, Math.min(d.n - 1, f0 + 1)), u = fr - f0, nb = A.b.length, first = !any; any = true;
       A.b.forEach((bi, j) => { const q = A.q, a = (k0 * nb + j) * 4, b = (k1 * nb + j) * 4; _q.set(q[a] / 32767, q[a + 1] / 32767, q[a + 2] / 32767, q[a + 3] / 32767); if (u > 0) { _q2.set(q[b] / 32767, q[b + 1] / 32767, q[b + 2] / 32767, q[b + 3] / 32767); _q.slerp(_q2, u); } const x = per.bones[bi].quaternion; if (first) x.copy(_q); else x.slerp(_q, w); });
       for (const [bi, x, y, z] of A.pc) { _v.set(x, y, z); const P = per.bones[bi].position; if (first) P.copy(_v); else P.lerp(_v, w); }
       const np = A.pb.length; A.pb.forEach((bi, j) => { const p = A.p, a = (k0 * np + j) * 3, b = (k1 * np + j) * 3; _v.set(p[a], p[a + 1], p[a + 2]); if (u > 0) _v.lerp(_v2.set(p[b], p[b + 1], p[b + 2]), u); const P = per.bones[bi].position; if (first) P.copy(_v); else P.lerp(_v, w); });
     }
   }
-  for (const J of rig.jacks || []) {
+  for (const J of rig.kit || []) {
     let any = false;
     for (const { d, f, w } of C) {
-      const A = d.who[J.name]; if (!A || !A.b.length) continue; const fr = Math.min(d.n - 1, f * d.fps / 30), k0 = Math.floor(fr), k1 = Math.min(d.n - 1, k0 + 1), u = fr - k0, nb = A.b.length, first = !any; any = true;
+      const fr = Math.min(d.n - 1, f * d.fps / 30), A = act(d, J.name, J.bones, true); if (!A || !A.b.length) continue; const f0 = Math.floor(fr), k0 = at(A, f0), k1 = at(A, Math.min(d.n - 1, f0 + 1)), u = fr - f0, nb = A.b.length, first = !any; any = true;
       A.b.forEach((n, j) => { const x = J.by.get(n)?.quaternion; if (!x) return; const q = A.q, a = (k0 * nb + j) * 4, b = (k1 * nb + j) * 4; _q.set(q[a] / 32767, q[a + 1] / 32767, q[a + 2] / 32767, q[a + 3] / 32767); if (u > 0) { _q2.set(q[b] / 32767, q[b + 1] / 32767, q[b + 2] / 32767, q[b + 3] / 32767); _q.slerp(_q2, u); } if (first) x.copy(_q); else x.slerp(_q, w); });
       for (const [n, x, y, z] of A.pc) { const P = J.by.get(n)?.position; if (!P) continue; _v.set(x, y, z); if (first) P.copy(_v); else P.lerp(_v, w); }
       const np = A.pb.length; A.pb.forEach((n, j) => { const P = J.by.get(n)?.position; if (!P) return; const p = A.p, a = (k0 * np + j) * 3, b = (k1 * np + j) * 3; _v.set(p[a], p[a + 1], p[a + 2]); if (u > 0) _v.lerp(_v2.set(p[b], p[b + 1], p[b + 2]), u); if (first) P.copy(_v); else P.lerp(_v, w); });
@@ -233,15 +327,17 @@ function crewPose(rig, year, parts, gone = null) {
   for (const th of rig.things) {
     let any = false;
     for (const { d, f, w } of C) {
-      const A = d.who[th.name]; if (!A || !A.b.length) continue; const fr = Math.min(d.n - 1, f * d.fps / 30), k0 = Math.floor(fr), k1 = Math.min(d.n - 1, k0 + 1), u = fr - k0, q = A.q; const first = !any; any = true;
+      const fr = Math.min(d.n - 1, f * d.fps / 30), A = act(d, th.name, null, false); if (!A || !A.b.length) continue; const k0 = Math.floor(fr), k1 = Math.min(d.n - 1, k0 + 1), u = fr - k0, q = A.q; const first = !any; any = true;
       _q.set(q[k0 * 4] / 32767, q[k0 * 4 + 1] / 32767, q[k0 * 4 + 2] / 32767, q[k0 * 4 + 3] / 32767); if (u > 0) _q.slerp(_q2.set(q[k1 * 4] / 32767, q[k1 * 4 + 1] / 32767, q[k1 * 4 + 2] / 32767, q[k1 * 4 + 3] / 32767), u);
       if (A.pb.length) { const p = A.p; _v.set(p[k0 * 3], p[k0 * 3 + 1], p[k0 * 3 + 2]); if (u > 0) _v.lerp(_v2.set(p[k1 * 3], p[k1 * 3 + 1], p[k1 * 3 + 2]), u); } else if (A.pc[0]) _v.set(A.pc[0][1], A.pc[0][2], A.pc[0][3]);
+      if (mir) { _m4.compose(_v, _q, _one).premultiply(CREW_SZ).multiply(th.sym ||= crewPropSym(th)).decompose(_v, _q, _s3); }
       if (first) { th.x.quaternion.copy(_q); th.x.position.copy(_v); } else { th.x.quaternion.slerp(_q, w); th.x.position.lerp(_v, w); }
     }
     // a tyre is only carried while it's off the car: the old one from when it comes off, the new one until it's home
     const k = th.tyre ? th.name.slice(-2) : null, sk = k && sw?.[k];
-    if (th.tyre === 'old') any = any && (G && sk ? gf >= sk.off : /fin$/.test(C[0].c));
+    if (th.tyre === 'old') any = any && (G && sk ? gf >= sk.off : /fin$|inga$/.test(C[0].c));
     if (th.tyre === 'nw' && sk && G) any = any && gf < sk.on;
+    if (th.wing) { const sn = sw?.nose; any = any && wingStop && !!th.real; if (th.wing === 'old') any = any && (G && sn ? gf >= sn.off : /fin$|inga$/.test(C[0].c)); if (th.wing === 'nw' && sn && G) any = any && gf < sn.on; }
     th.x.visible = any;
   }
   return true;
@@ -251,7 +347,7 @@ function crewPose(rig, year, parts, gone = null) {
 function crewDraw(W, S, t) {
   CREW.off.clear(); const R = CREW.race; if (!R || R.key !== (S.pitsKey || S.key) || R.W !== W) { for (const rig of CREW.rigs) rig.g.visible = false; return; }
   const cam = R3.camera.position, want = [];
-  for (const c of S.cars) { const s = crewStopAt(c.i, t); if (!s) continue; const p = s.p ||= (() => { const q = S.poses(W, (s.ta + s.tb) / 2).get(c.i); return q ? { x: q.x, z: q.z, y: r3At(W, q.line, q.s, q.o).y, yaw: Math.atan2(q.dx, q.dz) } : null; })(); if (!p) continue; const far = Math.hypot(p.x - cam.x, p.z - cam.z); if (far < CREW_SEE) want.push({ s, c, p, far }); }
+  for (const c of S.cars) { const s = crewStopAt(c.i, t); if (!s) continue; s.y ??= crewYear(c.year); const p = s.p ||= (() => { const q = S.poses(W, (s.ta + s.tb) / 2).get(c.i); return q ? { x: q.x, z: q.z, y: r3At(W, q.line, q.s, q.o).y, yaw: Math.atan2(q.dx, q.dz), m: crewMirror(W, q) } : null; })(); if (!p) continue; const far = Math.hypot(p.x - cam.x, p.z - cam.z); if (far < CREW_SEE) want.push({ s, c, p, far }); }
   // a team has one crew: at a double stop, the stop going on (or the next one)
   const gap = (s) => t < s.Ts - 1 ? s.Ts - 1 - t : t > s.Te + 2 ? t - s.Te - 2 : 0; const one = new Map(); for (const x of want) { const k = x.c.team || x.c.i, o = one.get(k); if (!o || gap(x.s) < gap(o.s) || (gap(x.s) === gap(o.s) && x.s.Ts > o.s.Ts)) one.set(k, x); }
   want.length = 0; want.push(...one.values()); want.sort((a, b) => a.far - b.far); want.length = Math.min(want.length, 3);
@@ -260,8 +356,18 @@ function crewDraw(W, S, t) {
     let rig = CREW.rigs.find(r => r.stop === x.s); if (!rig) { rig = CREW.rigs.find(r => !r.stop); if (!rig) { const B = CREW.base[crewYear(x.c.year)]?.v; if (!B) { crewNeed(x.c.year); continue; } if (CREW.rigs.length >= 3) continue; rig = crewRig(B); rig.year = crewYear(x.c.year); W.S.add(rig.g); CREW.rigs.push(rig); } rig.stop = x.s; crewDress(rig, x.c); }
     const parts = crewWhere(x.s, t); for (const q of parts) crewClip(rig.year, q.c).then(() => { R3.dirty = true; }).catch(() => {});
     for (const th of rig.things) if (th.tyre) crewTyrePaint(th, x.s[th.tyre] ?? x.s.old); crewWheels(rig, x);
-    rig.g.position.set(x.p.x, x.p.y, x.p.z); rig.g.rotation.y = x.p.yaw; const gone = new Set(); rig.g.visible = !!rig.dressed && crewPose(rig, rig.year, parts, gone); if (rig.g.visible && gone.size) CREW.off.set(x.c.i, gone);
+    rig.g.position.set(x.p.x, x.p.y, x.p.z); rig.g.rotation.y = x.p.yaw; const gone = new Set(); rig.g.visible = !!rig.dressed && crewPose(rig, rig.year, parts, gone, !!x.p.m); if (rig.g.visible && gone.size) CREW.off.set(x.c.i, gone);
   }
+}
+/**
+ * Whether a stop is drawn the other way round. The game's has the garage on the car's right (where the crew come from
+ * and go back to, and where the gantries stand); in some pit lanes the garages are on the left. They're on the side the
+ * car's box is on, from the pit lane's line.
+ */
+function crewMirror(W, q) {
+  let best = null; for (const l of W.pits || []) { const n = r3Near(W, q.x, q.z, null, l); if (!best || n.d < best.n.d) best = { n, l }; } if (!best || Math.abs(best.n.o) < 1.5) return false;
+  const a = r3At(W, best.l, best.n.s, 0), b = r3At(W, best.l, best.n.s, 1), k = Math.sign(best.n.o), h = Math.hypot(q.dx, q.dz) || 1;
+  return ((b.x - a.x) * k) * (-q.dz / h) + ((b.z - a.z) * k) * (q.dx / h) < 0; // (the box's side, against the car's right)
 }
 /** Starts reading a season's crew (once), redrawing when it's in. */
 function crewNeed(year) { const y = crewYear(year); const j = crewBase(y); if (!j.watched) { j.watched = true; j.then((v) => { j.v = v; CREW.base[y].v = v; R3.dirty = true; }).catch((e) => console.warn('crew', e)); } }
@@ -269,6 +375,6 @@ function crewNeed(year) { const y = crewYear(year); const j = crewBase(y); if (!
 function crewRace(S, W) {
   const key = S?.pitsKey || S?.key; if (!S?.pits || (CREW.race?.key === key && CREW.race.W === W)) return; crewClear(); const stops = S.pits(); CREW.race = { key, W, stops };
   const years = new Set(), kinds = new Set(); for (const c of S.cars) if (stops.get(c.i)?.length) { years.add(crewYear(c.year)); for (const s of stops.get(c.i)) kinds.add(s.kind); }
-  for (const y of years) { crewNeed(y); for (const k of kinds) { const K = CREW_KINDS[k]; for (const n of [K.wait, K.come, K.go, K.after]) if (n) crewClip(y, n).catch((e) => console.warn('crew', e)); } }
+  for (const y of years) { crewNeed(y); for (const k of kinds) { const K = CREW_KINDS[k]; for (const n of [K.out, K.wait, K.come, K.go, K.after, K.back]) if (n) crewClip(y, n).catch((e) => console.warn('crew', e)); } }
 }
 function crewClear() { for (const rig of CREW.rigs) { rig.g.parent?.remove(rig.g); for (const m of [...Object.values(rig.M), ...Object.values(rig.walls || {})]) m.dispose(); } CREW.rigs = []; CREW.race = null; }

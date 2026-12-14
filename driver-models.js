@@ -90,8 +90,10 @@ function stance(d, D, frame = 0) {
   const dict = (o) => { o &= 0x7fffffff; const n = d.readUInt32LE(o + 4) & 0xffffff, R = {}; for (let i = 0; i < n; i++) R[S(d.readUInt32LE(o + 8 + i * 12))] = d.readUInt32LE(o + 12 + i * 12); return R; };
   const list = (o) => { o &= 0x7fffffff; return Array.from({ length: d.readUInt32LE(o + 4) }, (_, i) => d.readUInt32LE(o + 8 + i * 4)); };
   const P = {}, Q = {}; const s16 = (o) => D.readInt16LE(o) / 32767; const bits = (o, b, n) => { let g = 0; for (let j = 0; j < n; j++) g |= ((D[o + ((b + j) >> 3)] >> ((b + j) & 7)) & 1) << j; return g; };
-  /** A track's key at this frame: the last one before it. */
-  const keyAt = (x, n, at) => { let i = 0; if (frame) while (i + 1 < n && at(i + 1) <= frame) i++; return i; };
+  /** A track at this frame: the keys either side of it, and how far it is from the first to the second (the game blends between keys). */
+  const keyAt = (n, at) => { if (!frame || n < 2) return [0, 0, 0]; let i = 0; while (i + 1 < n && at(i + 1) <= frame) i++; if (i + 1 >= n) return [i, i, 0]; const a = at(i), b = at(i + 1); return [i, i + 1, b > a ? Math.min(1, Math.max(0, (frame - a) / (b - a))) : 0]; };
+  /** Two keys blended: a place in a straight line, a turn the short way round (kept a unit turn). */
+  const mix = (A, B, u, turn) => { if (!u) return A; let s = 1; if (turn && A[0] * B[0] + A[1] * B[1] + A[2] * B[2] + A[3] * B[3] < 0) s = -1; const r = A.map((v, c) => v + (B[c] * s - v) * u); if (!turn) return r; const l = Math.hypot(...r) || 1; return r.map(v => v / l); };
   for (const pk of list(dict(0x10).packets)) {
     const q = dict(pk), how = val(q.interpolator);
     for (const ch of list(q.channels)) {
@@ -99,12 +101,15 @@ function stance(d, D, frame = 0) {
       if ((how === 5 || how === 8 || how === 10) && (val(x.misc)[2] & 31) !== 3) continue; // a size, not a place
       if (how === 10) P[name] ||= [0, 1, 2].map(i => s16(k + i * 2));
       else if (how === 11) Q[name] = [0, 1, 2, 3].map(i => s16(k + i * 2));
-      else if ((how === 5 && frame) || how === 2) { const m = val(x.misc), t = val(x.timesptr), n = m.readUInt16LE(0), i = keyAt(x, n, (j) => D.readFloatLE(t + j * 4) * 30 + 0.01), w = how === 2 ? 4 : 3; (how === 2 ? Q : P)[name] = Array.from({ length: w }, (_, c) => D.readFloatLE(k + (i * w + c) * 4)); }
+      else if ((how === 5 && frame) || how === 2) { const m = val(x.misc), t = val(x.timesptr), n = m.readUInt16LE(0), [i, j, u] = keyAt(n, (j) => D.readFloatLE(t + j * 4) * 30), w = how === 2 ? 4 : 3, key = (i) => Array.from({ length: w }, (_, c) => D.readFloatLE(k + (i * w + c) * 4)); (how === 2 ? Q : P)[name] = mix(key(i), key(j), u, how === 2); }
       else if ((how === 8 && frame) || how === 9) {
-        const m = val(x.misc), u = m.readUInt32LE(2), mins = val(x.mins), nt = Math.floor(m.readUIntLE(2, 6) / 2 ** 30) & 31, t = val(x.timesptr), B = [0, 1, 2, 3].map(i => (u >>> (5 + i * 5)) & 31);
-        let b = keyAt(x, m.readUInt16LE(0), (j) => bits(t, j * nt, nt)) * (B[0] + B[1] + B[2] + B[3]);
-        const v = B.map((nb, i) => { const g = bits(k, b, nb); b += nb; return (mins.readInt16LE(i * 2) + g) / 2048; });
-        if (how === 9) Q[name] = [v[3], v[2], v[1], v[0]]; else P[name] = [v[3] / 4, v[2] / 4, v[1] / 4];
+        // the misc word, from its third byte, in fives of bits: the kind, how many bits each of the four numbers has, the
+        // scale (a number is its least, plus its bits, as a signed 16-bit whole, over 2^(15 - scale) for a turn and
+        // 2^(17 - scale) for a place) and how many bits each key's time has. Each key holds its four numbers last first.
+        const m = val(x.misc), w48 = m.readUIntLE(2, 6), f5 = (i) => Math.floor(w48 / 2 ** (i * 5)) % 32, mins = val(x.mins), t = val(x.timesptr), nt = f5(6), B = [1, 2, 3, 4].map(f5), all = B[0] + B[1] + B[2] + B[3], sc = 2 ** ((how === 9 ? 15 : 17) - f5(5));
+        const key = (i) => { const v = [0, 0, 0, 0]; let b = i * all; for (const c of [3, 2, 1, 0]) { v[c] = (((mins.readInt16LE(c * 2) + bits(k, b, B[c])) << 16) >> 16) / sc; b += B[c]; } return v; };
+        const [i, j, u] = keyAt(m.readUInt16LE(0), (j) => bits(t, j * nt, nt)), v = mix(key(i), key(j), u, how === 9);
+        if (how === 9) Q[name] = [v[3], v[2], v[1], v[0]]; else P[name] = [v[3], v[2], v[1]];
       }
     }
   }

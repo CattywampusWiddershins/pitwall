@@ -254,7 +254,7 @@ async function r3Car(team, year, col, design) {
       return p.idx.map((ix) => { const g = new THREE.BufferGeometry(); for (const n in at) g.setAttribute(n, at[n]); g.setIndex(new THREE.BufferAttribute(L.i(ix), 1)); if (!at.normal) { g.computeVertexNormals(); at.normal = g.attributes.normal; } return g; });
     };
     const all = (P) => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, shapes(p)]));
-    return { M, low: r.low, wall: T.tyre, parts: all(r.parts), wheels: Object.fromEntries(Object.entries(r.wheels).map(([k, w]) => [k, { at: w.at, r: w.r, parts: all(w.parts) }]).map(([k, w]) => { const U = w.at[0] < 0 && w.parts.tyre?.[0].attributes.uv?.array; if (U) for (let i = 0; i < U.length; i += 2) U[i] = 1 - U[i]; /* (the right-hand wheels are the left ones mirrored: their lettering turned round again) */ return [k, w]; })), steer: r.steer ? { at: r.steer.at, g: shapes(r.steer.part) } : null, wings: Object.fromEntries(Object.entries(r.wings || {}).filter(([, w]) => Object.keys(w.parts).length).map(([k, w]) => [k, { at: w.at, ax: new THREE.Vector3(...w.ax), parts: all(w.parts) }])) };
+    return { M, low: r.low, wall: T.tyre, parts: all(r.parts), wheels: Object.fromEntries(Object.entries(r.wheels).map(([k, w]) => [k, { at: w.at, r: w.r, parts: all(w.parts) }]).map(([k, w]) => { const U = w.at[0] < 0 && w.parts.tyre?.[0].attributes.uv?.array; if (U) for (let i = 0; i < U.length; i += 2) U[i] = 1 - U[i]; /* (the right-hand wheels are the left ones mirrored: their lettering turned round again) */ return [k, w]; })), steer: r.steer ? { at: r.steer.at, g: shapes(r.steer.part) } : null, wings: Object.fromEntries(Object.entries(r.wings || {}).filter(([, w]) => Object.keys(w.parts).length).map(([k, w]) => [k, { at: w.at, ax: new THREE.Vector3(...w.ax), parts: all(w.parts) }])), nose: r.nose ? all(r.nose.parts) : null };
   })().catch((e) => { R3.cars.delete(key); throw e; });
   R3.cars.set(key, job); return job;
 }
@@ -306,11 +306,12 @@ function r3Contact() {
 }
 /** One car to stand in the scene: { lod, wheels (what rolls, and what steers), steer (the steering wheels), wall (the tyres' sides), heads (where the helmet goes) }. */
 function r3Build(p) {
-  const lod = new THREE.LOD(), wall = r3Wall(p.wall), out = { lod, wheels: [], wings: [], steers: [], heads: [], nums: [], wall }; const mesh = (g, k) => { const x = new THREE.Mesh(g, k === 'tyre' ? wall : p.M[k]); x.castShadow = k !== 'glass' && k !== 'steer'; x.receiveShadow = true; return x; };
+  const lod = new THREE.LOD(), wall = r3Wall(p.wall), out = { lod, wheels: [], wings: [], steers: [], heads: [], nums: [], noses: [], wall }; const mesh = (g, k) => { const x = new THREE.Mesh(g, k === 'tyre' ? wall : p.M[k]); x.castShadow = k !== 'glass' && k !== 'steer'; x.receiveShadow = true; return x; };
   for (let i = 0; i < 3; i++) {
     const q = new THREE.Group(); for (const [k, g] of Object.entries(p.parts)) { if (k === 'number') { out.nums.push([q, g[i]]); continue; } q.add(mesh(g[i], k)); }
     for (const [k, w] of Object.entries(p.wheels)) { const turn = new THREE.Group(), roll = new THREE.Group(); turn.position.set(...w.at); turn.add(roll); for (const [n, g] of Object.entries(w.parts)) roll.add(mesh(g[i], n)); q.add(turn); out.wheels.push({ turn, roll, r: w.r, front: k[0] === 'f', key: k }); }
     for (const [k, w] of Object.entries(p.wings)) { const x = new THREE.Group(); x.position.set(...w.at); for (const [n, g] of Object.entries(w.parts)) x.add(mesh(g[i], n)); q.add(x); out.wings.push({ x, ax: w.ax, rear: k === 'rear' }); }
+    if (p.nose) { const x = new THREE.Group(); for (const [n, g] of Object.entries(p.nose)) x.add(mesh(g[i], n)); q.add(x); out.noses.push(x); } // (the nose and front wing: off the car while the crew change it)
     if (p.steer && i < 2) { const x = new THREE.Group(); x.position.set(...p.steer.at); x.add(mesh(p.steer.g[i], 'steer')); q.add(x); out.steers.push(x); }
     if (i < 2) { const h = new THREE.Group(); h.position.set(0, 0.4, 0.13); q.add(h); out.heads.push(h); } // (the helmets are modelled on a standing driver: their middle is 1.61 m up)
     q.position.y = -p.low; lod.addLevel(q, [0, 28, 110][i]);
@@ -375,7 +376,7 @@ function r3Draw(dt) {
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
     fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2 + crewLift(c.i, t), p.z);
-    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); } /* (a wheel the crew has taken off: the car's back wheels are bl, br) */ if (r3Wings(c, dt) && c.on) flap = true;
+    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); const nose = !off?.has('nose'); for (const x of c.b.noses) x.visible = nose; for (const w of c.b.wings) if (!w.rear) w.x.visible = nose; } /* (a wheel the crew has taken off, or the nose: the car's back wheels are bl, br) */ if (r3Wings(c, dt) && c.on) flap = true;
   }
   crewRace(S, W); crewDraw(W, S, t); if (scDraw(W, S, P, t, dt)) flap = true;
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
