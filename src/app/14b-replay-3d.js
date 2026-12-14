@@ -154,7 +154,7 @@ function r3Kind(n, fx = '') {
 function r3World(r, tid) {
   const L = r3Read(r); const S = new THREE.Scene(); S.background = new THREE.Color(R3_BG); S.fog = new THREE.Fog(R3_BG, 500, 1800); const bin = [];
   const hemi = new THREE.HemisphereLight(0xdbe6f7, 0x2c2e33, 0.3); S.add(hemi); const scn = scnStart(r, L, bin, tid); const sun = new THREE.DirectionalLight(0xfff4e4, 2.1), rim = new THREE.DirectionalLight(0xa9c4ff, 0.55); rim.position.set(...R3_SUN).multiplyScalar(-1).setY(R3_SUN[1] * 0.6); S.add(rim); // (one strong light with shadows, and a cool one from the other side)
-  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { near: 1, far: 320 }); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 1.6; S.add(sun, sun.target);
+  sun.castShadow = true; sun.shadow.camera.layers.enable(R3_SHADOW_LAYER); sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { near: 1, far: 320 }); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 1.6; S.add(sun, sun.target);
   const M = r.mask, mask = new THREE.DataTexture(L.u(M.d), M.w, M.h, THREE.LuminanceFormat); mask.unpackAlignment = 1; mask.minFilter = mask.magFilter = THREE.LinearFilter; mask.needsUpdate = true; bin.push(mask);
   const rub = r3Rubber(M, r.lap, L.f(r.lap.pts)); bin.push(rub);
   const rect = new THREE.Vector4(M.x, M.z, 1 / (M.w * M.cell), 1 / (M.h * M.cell));
@@ -306,18 +306,60 @@ function r3Contact() {
     const t = new THREE.CanvasTexture(cv), q = new THREE.PlaneGeometry(3.2, 6.4); q.rotateX(-Math.PI / 2); q.rotateY(Math.PI); return { q, m: new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10, toneMapped: false }) };
   })(); const x = new THREE.Mesh(C.q, C.m); x.position.y = 0.012; x.renderOrder = 1; return x;
 }
-/** One car to stand in the scene: { lod, wheels (what rolls, and what steers), steer (the steering wheels), wall (the tyres' sides), heads (where the helmet goes) }. */
+/*
+  Fewer, bigger draws. Each piece of a car is drawn on its own, and it's the number of those (not their size) that costs the
+  processor: 22 cars of about 37 pieces, then again for the shadows. So past the nearest level of detail the parts that stay
+  put there (body, wheels, nose, the steering wheel) are joined into one piece for each material (the wheels' turning can't be
+  seen from 28 m), the wings kept apart as they still open, and each car's shadow is cast by one joined shape of its far
+  level that isn't drawn itself (layer 1, which only the sun's shadow camera sees).
+*/
+const R3_SHADOW_LAYER = 1;
+/** Geometries joined into one: [geometry, Matrix4 or null]. Only the points their triangles use are kept; they all have the same attributes. */
+function r3Join(list) {
+  const names = Object.keys(list[0][0].attributes), maps = []; let n = 0, ni = 0;
+  for (const [g] of list) { const ix = g.index.array, map = new Int32Array(g.attributes.position.count).fill(-1); for (let k = 0; k < ix.length; k++) if (map[ix[k]] < 0) map[ix[k]] = n++; maps.push(map); ni += ix.length; }
+  const out = new THREE.BufferGeometry(), A = Object.fromEntries(names.map((k) => [k, new Float32Array(n * list[0][0].attributes[k].itemSize)])), I = n > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), v = new THREE.Vector3(), nm = new THREE.Matrix3(); let o = 0;
+  list.forEach(([g, M], j) => {
+    const map = maps[j], ix = g.index.array; if (M) nm.getNormalMatrix(M);
+    for (const k of names) { const src = g.attributes[k], s = src.itemSize, dst = A[k]; for (let q = 0; q < map.length; q++) { const t = map[q]; if (t < 0) continue; if (M && (k === 'position' || k === 'normal')) { v.fromBufferAttribute(src, q); if (k === 'position') v.applyMatrix4(M); else v.applyMatrix3(nm).normalize(); dst[t * 3] = v.x; dst[t * 3 + 1] = v.y; dst[t * 3 + 2] = v.z; } else for (let e = 0; e < s; e++) dst[t * s + e] = src.array[q * s + e]; } }
+    for (let k = 0; k < ix.length; k++) I[o++] = map[ix[k]];
+  });
+  for (const k of names) out.setAttribute(k, new THREE.BufferAttribute(A[k], list[0][0].attributes[k].itemSize)); out.setIndex(new THREE.BufferAttribute(I, 1)); out.computeBoundingSphere(); return out;
+}
+/** A car model's level i, its still parts joined by material (kept with the model, shared by both cars of a team): [[geometry, material key]]. */
+function r3Joined(p, i) {
+  const J = (p.joined ||= [])[i]; if (J) return J; const by = new Map(), add = (g, k, M) => { const sig = k + '|' + Object.keys(g.attributes).sort().join(); if (!by.has(sig)) by.set(sig, { k, L: [] }); by.get(sig).L.push([g, M]); }, at = (x) => new THREE.Matrix4().makeTranslation(...x);
+  for (const [k, g] of Object.entries(p.parts)) if (k !== 'number') add(g[i], k);
+  for (const w of Object.values(p.wheels)) for (const [k, g] of Object.entries(w.parts)) add(g[i], k, at(w.at));
+  if (p.nose) for (const [k, g] of Object.entries(p.nose)) add(g[i], k);
+  if (p.steer && i < 2) { const M = at(p.steer.at); add(p.steer.g[i], 'steer', M); for (const [k, g] of Object.entries(p.steer.more)) add(g[i], k === 'carbon' ? 'carbonW' : k, M); }
+  return (p.joined[i] = [...by.values()].map(({ k, L }) => [r3Join(L), k]));
+}
+/** The one shape a car's shadow is cast by: its far level, everything joined, the wings shut. */
+function r3ShadowGeo(p) {
+  if (p.shadowGeo) return p.shadowGeo; const L = [], at = (x) => new THREE.Matrix4().makeTranslation(...x), pos = (g) => { const h = new THREE.BufferGeometry(); h.setAttribute('position', g.attributes.position); h.setIndex(g.index); return h; };
+  for (const [k, g] of Object.entries(p.parts)) if (k !== 'number') L.push([pos(g[2]), null]);
+  for (const w of Object.values(p.wheels)) for (const g of Object.values(w.parts)) L.push([pos(g[2]), at(w.at)]);
+  for (const w of Object.values(p.wings)) for (const g of Object.values(w.parts)) L.push([pos(g[2]), at(w.at)]);
+  if (p.nose) for (const g of Object.values(p.nose)) L.push([pos(g[2]), null]);
+  return (p.shadowGeo = r3Join(L));
+}
+const R3_SHADOW_MAT = new THREE.MeshBasicMaterial({ colorWrite: false });
+/** One car to stand in the scene: { lod, wheels (what rolls, and what steers), steer (the steering wheels), wall (the tyres' sides), heads (where the helmet goes) }. Only the nearest level moves its wheels and steering wheel. */
 function r3Build(p) {
-  const lod = new THREE.LOD(), wall = r3Wall(p.wall), out = { lod, wheels: [], wings: [], steers: [], screens: [], heads: [], nums: [], noses: [], wall }; const mesh = (g, k) => { const x = new THREE.Mesh(g, k === 'tyre' ? wall : p.M[k]); x.castShadow = !/^(glass|steer|carbonW|screen|lights)$/.test(k); x.receiveShadow = true; return x; };
+  const lod = new THREE.LOD(), wall = r3Wall(p.wall), out = { lod, wheels: [], wings: [], steers: [], screens: [], heads: [], nums: [], noses: [], wall }; const mesh = (g, k) => { const x = new THREE.Mesh(g, k === 'tyre' ? wall : p.M[k]); x.receiveShadow = true; if (k === 'screen') out.screens.push(x); return x; };
   for (let i = 0; i < 3; i++) {
-    const q = new THREE.Group(); for (const [k, g] of Object.entries(p.parts)) { if (k === 'number') { out.nums.push([q, g[i]]); continue; } q.add(mesh(g[i], k)); }
-    for (const [k, w] of Object.entries(p.wheels)) { const turn = new THREE.Group(), roll = new THREE.Group(); turn.position.set(...w.at); turn.add(roll); for (const [n, g] of Object.entries(w.parts)) roll.add(mesh(g[i], n)); q.add(turn); out.wheels.push({ turn, roll, r: w.r, front: k[0] === 'f', key: k }); }
+    const q = new THREE.Group(); for (const [k, g] of Object.entries(p.parts)) if (k === 'number') out.nums.push([q, g[i]]); else if (i === 0) q.add(mesh(g[i], k));
+    if (i === 0) {
+      for (const [k, w] of Object.entries(p.wheels)) { const turn = new THREE.Group(), roll = new THREE.Group(); turn.position.set(...w.at); turn.add(roll); for (const [n, g] of Object.entries(w.parts)) roll.add(mesh(g[i], n)); q.add(turn); out.wheels.push({ turn, roll, r: w.r, front: k[0] === 'f', key: k }); }
+      if (p.nose) { const x = new THREE.Group(); for (const [n, g] of Object.entries(p.nose)) x.add(mesh(g[i], n)); q.add(x); out.noses.push(x); } // (the nose and front wing: off the car while the crew change it)
+      if (p.steer) { const x = new THREE.Group(); x.position.set(...p.steer.at); x.add(mesh(p.steer.g[i], 'steer')); for (const [k, g] of Object.entries(p.steer.more)) x.add(mesh(g[i], k === 'carbon' ? 'carbonW' : k)); q.add(x); out.steers.push(x); }
+    } else for (const [g, k] of r3Joined(p, i)) q.add(mesh(g, k));
     for (const [k, w] of Object.entries(p.wings)) { const x = new THREE.Group(); x.position.set(...w.at); for (const [n, g] of Object.entries(w.parts)) x.add(mesh(g[i], n)); q.add(x); out.wings.push({ x, ax: w.ax, rear: k === 'rear' }); }
-    if (p.nose) { const x = new THREE.Group(); for (const [n, g] of Object.entries(p.nose)) x.add(mesh(g[i], n)); q.add(x); out.noses.push(x); } // (the nose and front wing: off the car while the crew change it)
-    if (p.steer && i < 2) { const x = new THREE.Group(); x.position.set(...p.steer.at); x.add(mesh(p.steer.g[i], 'steer')); for (const [k, g] of Object.entries(p.steer.more)) { const m = mesh(g[i], k === 'carbon' ? 'carbonW' : k); x.add(m); if (k === 'screen') out.screens.push(m); } q.add(x); out.steers.push(x); }
     if (i < 2) { const h = new THREE.Group(); h.position.set(0, 0.4, 0.13); q.add(h); out.heads.push(h); } // (the helmets are modelled on a standing driver: their middle is 1.61 m up)
     q.position.y = -p.low; lod.addLevel(q, [0, 28, 110][i]);
   }
+  const sh = new THREE.Mesh(r3ShadowGeo(p), R3_SHADOW_MAT); sh.castShadow = true; sh.layers.set(R3_SHADOW_LAYER); sh.position.y = -p.low; out.shadow = sh; lod.add(sh);
   return out;
 }
 const R3_TYRE = { 16: '#E8002D', 17: '#F5C518', 18: '#F2F3F5', 7: '#2FB560', 8: '#2E7BEA' };
@@ -357,7 +399,7 @@ async function r3Cars(S, W) {
     const tag = document.createElement('button'); tag.className = 'r3-tag'; tag.style.setProperty('--c', c.col); tag.innerHTML = `<i></i><b>${esc(c.abbr)}</b><small></small>`; tag.addEventListener('click', () => r3Focus(c.i)); tag.addEventListener('contextmenu', (e) => { e.preventDefault(); r3Hide(c.i); }); tags.appendChild(tag);
     const trail = r3Trail(c.col); W.S.add(trail); const me = { i: c.i, c, g, b, model: p, tag, trail, on: false }; R3.drawn.push(me); R3.dirty = true;
     r3Number(c.team, c.num, c.year).then((m) => { if (!m || !R3.drawn.includes(me)) return; for (const [q, a] of b.nums) q.add(new THREE.Mesh(a, m)); R3.dirty = true; });
-    r3Helmet(c).then((H) => { if (!R3.drawn.includes(me)) return; b.heads.forEach((h, k) => { for (const x of H) { const q = new THREE.Mesh(x.g[k], x.m); q.position.y = -1.61; q.castShadow = true; h.add(q); } }); R3.dirty = true; }).catch((e) => console.warn('helmet', e));
+    r3Helmet(c).then((H) => { if (!R3.drawn.includes(me)) return; b.heads.forEach((h, k) => { for (const x of H) { const q = new THREE.Mesh(x.g[k], x.m); q.position.y = -1.61; h.add(q); } }); R3.dirty = true; }).catch((e) => console.warn('helmet', e));
   }));
 }
 
@@ -378,7 +420,7 @@ function r3Draw(dt) {
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
     fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2 + crewLift(c.i, t), p.z);
-    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); const nose = !off?.has('nose'); for (const x of c.b.noses) x.visible = nose; for (const w of c.b.wings) if (!w.rear) w.x.visible = nose; } /* (a wheel the crew has taken off, or the nose: the car's back wheels are bl, br) */ if (r3Wings(c, dt) && c.on) flap = true;
+    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); const nose = !off?.has('nose'); for (const x of c.b.noses) x.visible = nose; for (const w of c.b.wings) if (!w.rear) w.x.visible = nose; const busy = !!off?.size; c.b.lod.autoUpdate = !busy; if (busy) c.b.lod.levels.forEach((l, k) => { l.object.visible = k === 0; }); } /* (in a stop the nearest level is drawn, whatever the distance: only it has wheels and a nose that come off) */ /* (a wheel the crew has taken off, or the nose: the car's back wheels are bl, br) */ if (r3Wings(c, dt) && c.on) flap = true;
   }
   crewRace(S, W); crewDraw(W, S, t); if (scDraw(W, S, P, t, dt)) flap = true;
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
