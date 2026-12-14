@@ -20,6 +20,7 @@
   pit (c), wing, pen (s: 5|10|'dt'), retire, sc (len), vsc (len), red, mode (v), pace (v).
 */
 const PR_STEP = 1; // s between the samples of a simulated race
+const PR_BRAKE = 15; // m a car takes to brake into its pit box (and to pull away from it)
 const PR_HOLD = 4; // s on the grid before the lights go out
 const PR_SC_SLOW = 1.42, PR_VSC_SLOW = 1.32; // a lap behind the safety car, and under a VSC, against a racing lap
 const PR_NOISE = 140; // ms: a lap's spread
@@ -297,7 +298,7 @@ function prRecording(B, sim, geo) {
   const [dIn, dOut] = geo.lane; const laneLen = (L - dIn) + dOut;
   const teams = [...new Set(ids.map(d => teamOf(B.s, d)?.id || d))];
   const hold = PR_HOLD * 1000;
-  // each car's way round: knots [t (ms), D (m from the line at the start), kind (0 driving the lap, 1 at a steady speed, 2 still)]
+  // each car's way round: knots [t (ms), D (m from the line at the start), kind (0 driving the lap, 1 at a steady speed, 2 still, 4 braking to a stop, 5 pulling away)]
   const way = {};
   for (const d of ids) {
     const x = sim.cars[d]; const K = []; const slot = 8 + 8 * x.start; K.push([0, -slot, 2], [hold, -slot, 1], [hold + Math.sqrt(2 * slot / 9) * 1000, 0, 0]); // (off the grid box to the line, then the lap)
@@ -313,7 +314,9 @@ function prRecording(B, sim, geo) {
       const t2 = next ? lapT(j + 1) + tOf(dOut / L) * next.ms : t1 + 15000; const box = geo.box(teams.indexOf(teamOf(B.s, d)?.id || d));
       const bD = box >= dIn ? D0 + box : D0 + L + box; const still = st.dtOnly ? 0 : st.work; const run = Math.max(1000, t2 - tIn - still);
       const a = (bD - (D0 + dIn)) / laneLen; const tB = tIn + run * a;
-      K.push([tIn, D0 + dIn, 1], [tB, bD, 2], [tB + still, bD, 1]); st.at = { Ts: tB / 1000, Te: (tB + still) / 1000, D: bD }; /* (for the crew: when it stands in its box) */ skipTo = [t2, D0 + L + dOut, 0];
+      // it brakes into its box over the last metres and pulls away from it, instead of arriving and leaving at the lane's speed
+      const v = (bD - (D0 + dIn)) / Math.max(1, tB - tIn), br = Math.min(PR_BRAKE, (bD - (D0 + dIn)) * 0.45), go = Math.min(PR_BRAKE, (D0 + L + dOut - bD) * 0.45), tBr = 2 * br / v, tGo = 2 * go / v;
+      K.push([tIn, D0 + dIn, 1], [tB - tBr, bD - br, 4], [tB, bD, 2], [tB + still, bD, 5], [tB + still + tGo, bD + go, 1]); st.at = { Ts: tB / 1000, Te: (tB + still) / 1000, D: bD }; /* (for the crew: when it stands in its box) */ skipTo = [t2, D0 + L + dOut, 0];
     }
     if (skipTo) K.push(skipTo);
     const end = x.laps.length; if (x.out) { const t = lapT(end), D = end * L + Math.max(0.05, x.outAt * 0.9) * L; K.push([t, end * L, 0], [t + (x.laps[end - 1]?.ms || B.lapMs) * Math.max(0.05, x.outAt * 0.9) * 1.1, D, 2]); x.stopD = D; } else K.push([lapT(end), end * L, 3]);
@@ -323,18 +326,18 @@ function prRecording(B, sim, geo) {
   const at = (d, T) => {
     const { K } = way[d]; let a = 0, b = K.length - 1; if (T <= K[0][0]) return K[0][1]; if (T >= K[b][0]) return K[b][1] + (K[b][2] === 3 ? (T - K[b][0]) / 1000 * 45 : 0);
     while (a < b) { const m = (a + b + 1) >> 1; if (K[m][0] <= T) a = m; else b = m - 1; } const p = K[a], q = K[a + 1]; const u = (T - p[0]) / Math.max(1, q[0] - p[0]);
-    if (p[2] === 2) return p[1]; if (p[2] === 1) return p[1] + (q[1] - p[1]) * u;
+    if (p[2] === 2) return p[1]; if (p[2] === 1) return p[1] + (q[1] - p[1]) * u; if (p[2] === 4) return p[1] + (q[1] - p[1]) * (1 - (1 - u) * (1 - u)); if (p[2] === 5) return p[1] + (q[1] - p[1]) * u * u;
     // driving: the part of the lap this stretch covers, at the lap's own pace
     const lapNo = Math.floor(p[1] / L + 1e-7), f0 = Math.max(0, Math.min(1, (p[1] - lapNo * L) / L)), f1 = q[1] - lapNo * L >= L - 0.01 ? 1 : (q[1] - lapNo * L) / L; const s0 = tOf(f0), s1 = tOf(f1); return lapNo * L + pace(s0 + (s1 - s0) * u) * L;
   };
-  const inLane = (d, T) => { const { K } = way[d]; let a = 0; while (a < K.length - 1 && K[a + 1][0] <= T) a++; return K[a][2] === 1 || K[a][2] === 2 && a > 1 && K[a - 1][2] === 1; };
+  const inLane = (d, T) => { const { K } = way[d]; let a = 0; while (a < K.length - 1 && K[a + 1][0] <= T) a++; return K[a][2] === 1 || K[a][2] >= 4 || K[a][2] === 2 && a > 1 && K[a - 1][2] === 4; };
   // when a car (the leader, the car ahead) was at a distance: for the gaps
   const when = (d, D) => { let lo = 0, hi = (way[d].K[way[d].K.length - 1][0]) + 60000; if (at(d, hi) < D) return null; for (let k = 0; k < 32; k++) { const m = (lo + hi) / 2; if (at(d, m) < D) lo = m; else hi = m; } return hi; };
   const end = Math.max(...ids.map(d => way[d].K[way[d].K.length - 1][0])) + 20000; const samples = [];
   const flagAt = (lap) => { const p = sim.periods.find(q => lap >= q.from && lap <= q.to); return p ? (p.kind === 'vsc' ? 2 : 1) : 0; };
   let lastW = -1;
-  // a sample a second, and one at the moments a car stops in its box and is let go (so it stands there for just the stop)
-  const times = [...new Set([...Array.from({ length: Math.floor(end / (PR_STEP * 1000)) + 1 }, (_, k) => k * PR_STEP * 1000), ...ids.flatMap(d => sim.cars[d].stops.filter(q => q.at).flatMap(q => [Math.round(q.at.Ts * 1000), Math.round(q.at.Te * 1000)]))])].filter(T => T >= 0 && T <= end).sort((x, y) => x - y);
+  // a sample a second, and more round the moments a car stops in its box and is let go (so it slows into it, stands there for just the stop, and pulls away)
+  const times = [...new Set([...Array.from({ length: Math.floor(end / (PR_STEP * 1000)) + 1 }, (_, k) => k * PR_STEP * 1000), ...ids.flatMap(d => sim.cars[d].stops.filter(q => q.at).flatMap(q => [...[-2, -1.5, -1, -0.5, -0.25, 0].map(k => Math.round((q.at.Ts + k) * 1000)), ...[0, 0.25, 0.5, 1, 1.5, 2].map(k => Math.round((q.at.Te + k) * 1000))]))])].filter(T => T >= 0 && T <= end).sort((x, y) => x - y);
   for (const T of times) {
     const P = ids.map(d => ({ d, D: at(d, T) }));
     P.sort((a, b) => b.D - a.D || sim.cars[a.d].start - sim.cars[b.d].start);

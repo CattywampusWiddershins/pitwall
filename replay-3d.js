@@ -239,9 +239,9 @@ function build(game, id, name, wide) {
     for (let z = Math.floor(Math.min(t[2], t[5], t[8]) / Q); z <= Math.floor(Math.max(t[2], t[5], t[8]) / Q); z++) for (let x = Math.floor(Math.min(t[0], t[3], t[6]) / Q); x <= Math.floor(Math.max(t[0], t[3], t[6]) / Q); x++) { const k = z * 100003 + x; let s = hash.get(k); if (!s) hash.set(k, s = []); s.push(n); } }
   const high = (x, y, z) => { let best = null, bd = 3.5; for (const n of hash.get(Math.floor(z / Q) * 100003 + Math.floor(x / Q)) || []) { const t = tris[n], d = (t[5] - t[8]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[2] - t[8]); if (!d) continue; const u = ((t[5] - t[8]) * (x - t[6]) + (t[6] - t[3]) * (z - t[8])) / d, v = ((t[8] - t[2]) * (x - t[6]) + (t[0] - t[6]) * (z - t[8])) / d; if (u < -0.001 || v < -0.001 || u + v > 1.001) continue; const h = u * t[1] + v * t[4] + (1 - u - v) * t[7], e = Math.abs(h - y); if (e < bd || best !== null && e < 1.2 && h > best && h - best < 0.3) { best = h; bd = Math.min(bd, e); } } return best; };
   const ACROSS = 25, GAP = 1.5; const line = (L) => {
-    const n = L.length, a = new Float32Array(n * 5), h = new Float32Array(n * ACROSS); let s = 0;
-    L.forEach((p, i) => { if (i) s += Math.hypot(p[0] - L[i - 1][0], p[2] - L[i - 1][2]); a.set([p[0], p[2], p[3], p[5], s], i * 5); const y0 = high(p[0], p[1], p[2]) ?? p[1]; let l = y0; h[i * ACROSS + 12] = y0; for (const g of [1, -1]) { l = y0; for (let k = 1; k <= 12; k++) { const d = k * g * GAP; const v = high(p[0] + p[3] * d, l, p[2] + p[5] * d); if (v != null && Math.abs(v - l) < 1) l = v; h[i * ACROSS + 12 + k * g] = l; } } });
-    return { n, pts: pack(a), h: pack(h) };
+    const n = L.length, a = new Float32Array(n * 5), h = new Float32Array(n * ACROSS), lim = new Float32Array(n * 2); let s = 0;
+    L.forEach((p, i) => { if (i) s += Math.hypot(p[0] - L[i - 1][0], p[2] - L[i - 1][2]); a.set([p[0], p[2], p[3], p[5], s], i * 5); lim.set([p[6], p[7]], i * 2); const y0 = high(p[0], p[1], p[2]) ?? p[1]; let l = y0; h[i * ACROSS + 12] = y0; for (const g of [1, -1]) { l = y0; for (let k = 1; k <= 12; k++) { const d = k * g * GAP; const v = high(p[0] + p[3] * d, l, p[2] + p[5] * d); if (v != null && Math.abs(v - l) < 1) l = v; h[i * ACROSS + 12 + k * g] = l; } } });
+    return { n, pts: pack(a), h: pack(h), lim: pack(lim) }; // (lim: how far the road goes to the left and right of the line, m)
   };
   /*
     The trackside cameras of the broadcast view: the places the game's own replay cameras stand, and for each the stretches
@@ -439,8 +439,8 @@ function crewErp(game, year) {
 /** The crew's model and skeleton, and the props: { bones: [{ n, up, p, q, s }], ib, parts: [{ name, pos, nor, uv, sk, wt, idx }], props: { front, back, wing } }. */
 function crew(game, year) {
   const { fragOf, half2float } = require('./helmet-editor').lib, { skeleton } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
-  const get = (id) => E.res.find(x => x.id.endsWith(id)); const { pack, done } = packer(); const J = { parts: [], props: {} };
-  function read(idf, skin) {
+  const { pack, done } = packer(); const J = { parts: [], props: {}, kit: {} };
+  const readerOf = (b, E) => { const fr = (r, i) => fragOf(b, E, r.frags[i]), get = (id) => E.res.find(x => x.id.endsWith(id)); return function read(idf, skin, rigid = false) {
     const m = fr(get(idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
     const vbs = {}, vb = (k) => vbs[k] ||= (() => { const r = get(idf + '?lod=all&vb=' + k); return { st: fr(r, 0).readUInt32LE(4), d: fr(r, 1) }; })(); const ir = get(idf + '?lod=all&ib=0'), ib = fr(ir, 1), i4 = fr(ir, 0).readUInt32LE(4) === 4; const out = [];
     for (let k = 0; k < n; k++) {
@@ -458,14 +458,22 @@ function crew(game, year) {
         }
         idx[i] = j;
       }
-      const o = { name, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(idx) }; if (skin) { o.sk = pack(new Uint16Array(sk)); o.wt = pack(new Uint8Array(wt)); } out.push(o);
+      const o = { name, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(idx) }; if (rigid) o.node = m.readUInt32LE(76 + n * 88 + k * 92 + 68); /* (a part that moves whole, with one node of the model: after the parts, a 92-byte record each, its node 68 bytes in) */ if (skin) { o.sk = pack(new Uint16Array(sk)); o.wt = pack(new Uint8Array(wt)); } out.push(o);
     }
     return out;
-  }
-  const md = fr(get('pitcrew/idf/pitcrew.idf?model'), 0), { N, joint } = skeleton(md);
+  }; };
+  const read = readerOf(b, E), get = (id) => E.res.find(x => x.id.endsWith(id)); const md = fr(get('pitcrew/idf/pitcrew.idf?model'), 0), { N, joint } = skeleton(md);
   J.bones = N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })); J.ib = pack(new Float32Array(N.flatMap(x => x.ib)));
   J.parts = read('character_package/pitcrew/idf/pitcrew.idf', joint);
   for (const [k, f] of [['front', 'front_tyre_proxy/idf/front_tyre_proxy.idf'], ['back', 'back_tyre_proxy/idf/back_tyre_proxy.idf'], ['wing', 'front_wing_proxy_22.idf']]) { const r = E.res.find(x => x.type === 'GfxMeshRes' && x.id.includes('/' + f + '?lod=0')); if (r) J.props[k] = read(r.id.replace(/^eaid:\/\//, '').split('?')[0], null)[0]; }
+  // the jacks, from the game's other pit stop scene (each on a skeleton of its own, which the stop's moves name bone by bone)
+  try {
+    const f2 = path.join(game, '2025_asset_groups', 'animation_package/scenes/pitstops/pitstop.erp'), b2 = fs.readFileSync(f2), E2 = readErp(b2), read2 = readerOf(b2, E2);
+    for (const [k, nm] of [['swivjack_prop', 'pitstop_swiveljack/idf/pitstopkit_swiveljack_anim'], ['rj_prop', 'pitstop_rearjack/idf/pitstopkit_rearjack_anim']]) { // (not the side jack: it's for a wheel that won't come off, and stands up oddly the rest of the time)
+      const mr = E2.res.find(x => x.id.endsWith(nm + '.idf?model')); if (!mr) continue; const sk = skeleton(fragOf(b2, E2, mr.frags[0]));
+      J.kit[k] = { bones: sk.N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })), ib: pack(new Float32Array(sk.N.flatMap(x => x.ib))), parts: read2('character_package/equipment/' + nm + '.idf', null, true) };
+    }
+  } catch { /* no jacks */ }
   J.bin = done(); return J;
 }
 /** A team's crew kit: the pictures of their overalls and helmets. */
@@ -487,12 +495,12 @@ function crewClip(game, year, name) {
   const len = Math.max(...rs.map(r => clipTime(fr(r, 0)))), n = Math.max(1, Math.round(len * CREW_FPS) + 1); const { pack, done } = packer(); const J = { len, fps: CREW_FPS, n, who: {} };
   for (const r of rs) {
     const who = r.id.slice(r.id.indexOf(pre) + pre.length).replace(/^pits_/, '').replace(/^new_fwprop$|^fwnew_prop$/, 'new_fw_prop').replace(/^fw_([lr])remtool$/, 'fwa_$1_remtool'); const d = fr(r, 0), D = fr(r, 1);
-    const S = Array.from({ length: n }, (_, k) => stance(d, D, k * 30 / CREW_FPS || 0.001)); const one = !at.has(Object.keys(S[0].Q)[0]) && Object.keys(S[0].Q).length === 1; // (a prop)
-    const keys = one ? Object.keys(S[0].Q) : Object.keys(S[0].Q).filter(k => at.has(k)), pk = one ? Object.keys(S[0].P) : Object.keys(S[0].P).filter(k => k === 'Bip01'); // (of a person only the root moves: the other bones only turn, and some of their places read wrongly)
+    const S = Array.from({ length: n }, (_, k) => stance(d, D, k * 30 / CREW_FPS || 0.001)); const one = !at.has(Object.keys(S[0].Q)[0]) && Object.keys(S[0].Q).length === 1, rig = !one && !Object.keys(S[0].Q).some(k => at.has(k)); // (a prop; or a jack, on bones of its own, named)
+    const keys = one || rig ? Object.keys(S[0].Q) : Object.keys(S[0].Q).filter(k => at.has(k)), pk = one || rig ? Object.keys(S[0].P) : Object.keys(S[0].P).filter(k => k === 'Bip01'); // (of a person only the root moves: the other bones only turn, and some of their places read wrongly)
     const moves = pk.filter(k => S.some(s => s.P[k] && Math.hypot(...s.P[k].map((v, c) => v - S[0].P[k][c])) > 0.001)), still = pk.filter(k => !moves.includes(k));
     const q = new Int16Array(n * keys.length * 4), p = new Float32Array(n * moves.length * 3);
     S.forEach((s, k) => { keys.forEach((x, j) => { const v = s.Q[x] || S[0].Q[x], l = Math.hypot(...v) || 1; for (let c = 0; c < 4; c++) q[(k * keys.length + j) * 4 + c] = Math.round(v[c] / l * 32767); }); moves.forEach((x, j) => { const v = s.P[x] || S[0].P[x]; for (let c = 0; c < 3; c++) p[(k * moves.length + j) * 3 + c] = v[c]; }); });
-    const id = (x) => one ? 0 : at.get(x); J.who[who] = { b: keys.map(id), q: pack(q), pb: moves.map(id), p: pack(p), pc: still.map(x => [id(x), ...S[0].P[x]]) };
+    const id = (x) => one ? 0 : rig ? x : at.get(x); J.who[who] = { b: keys.map(id), q: pack(q), pb: moves.map(id), p: pack(p), pc: still.map(x => [id(x), ...S[0].P[x]]) };
     if (who === 'f1_car') J.car = Array.from({ length: n }, (_, k) => S[k].P[keys[0]] || S[0].P[keys[0]]);
   }
   J.bin = done(); return J;

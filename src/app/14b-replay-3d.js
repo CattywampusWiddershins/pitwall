@@ -204,7 +204,7 @@ function r3World(r, tid) {
       const b = box.getBoundingSphere(new THREE.Sphere()); for (const [g, k] of G) { const x = new THREE.InstancedMesh(g, k, ix.length); own.forEach((m, j) => x.setMatrixAt(j, m)); x.frustumCulled = false; x.receiveShadow = true; x.castShadow = !k.transparent; S.add(x); groups.push({ x, b }); bin.push(x); }
     }
   }
-  const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h) });
+  const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h), lim: l.lim ? L.f(l.lim) : null });
   if (scn) scnBuild(scn, S, r, L, tex, ground, geo, bin);
   const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, grid: r.grid || null, boxes: r.boxes || null, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
@@ -352,7 +352,7 @@ async function r3Cars(S, W) {
     let p = null; try { p = await r3Car(c.team, c.year, c.col, c.design); } catch { try { p = await r3Car(null, c.year, c.col); } catch (e) { R3.err = e.message; return; } } if (R3.carRun !== run || R3.world !== W) return;
     const g = new THREE.Group(), b = r3Build(p); g.add(b.lod, r3Contact()); g.visible = false; W.S.add(g);
     const tag = document.createElement('button'); tag.className = 'r3-tag'; tag.style.setProperty('--c', c.col); tag.innerHTML = `<i></i><b>${esc(c.abbr)}</b><small></small>`; tag.addEventListener('click', () => r3Focus(c.i)); tag.addEventListener('contextmenu', (e) => { e.preventDefault(); r3Hide(c.i); }); tags.appendChild(tag);
-    const trail = r3Trail(c.col); W.S.add(trail); const me = { i: c.i, c, g, b, tag, trail, on: false }; R3.drawn.push(me); R3.dirty = true;
+    const trail = r3Trail(c.col); W.S.add(trail); const me = { i: c.i, c, g, b, model: p, tag, trail, on: false }; R3.drawn.push(me); R3.dirty = true;
     r3Number(c.team, c.num, c.year).then((m) => { if (!m || !R3.drawn.includes(me)) return; for (const [q, a] of b.nums) q.add(new THREE.Mesh(a, m)); R3.dirty = true; });
     r3Helmet(c).then((H) => { if (!R3.drawn.includes(me)) return; b.heads.forEach((h, k) => { for (const x of H) { const q = new THREE.Mesh(x.g[k], x.m); q.position.y = -1.61; q.castShadow = true; h.add(q); } }); R3.dirty = true; }).catch((e) => console.warn('helmet', e));
   }));
@@ -375,7 +375,7 @@ function r3Draw(dt) {
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);
     fw.set(p.dx * 3.4, a - b, p.dz * 3.4).normalize(); rt.set(-p.dz * 1.6, r - l, p.dx * 1.6).normalize(); up.crossVectors(rt, fw).normalize(); rt.crossVectors(fw, up); m.makeBasis(rt.clone().negate(), up, fw); c.g.quaternion.setFromRotationMatrix(m); c.g.position.set(p.x, (a + b) / 2 + crewLift(c.i, t), p.z);
-    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); } // (a wheel the crew has taken off: the car's back wheels are bl, br) if (r3Wings(c, dt) && c.on) flap = true;
+    const D1 = S.drive?.(c.i, t); r3Tyres(c, crewTyre(c.i, t, S.tyre?.(c.i))); r3Wheels(c, p, soon.get(c.i), dt, D1?.steer); { const off = CREW.off.get(c.i); for (const w of c.b.wheels) w.turn.visible = !off?.has(w.key.replace(/^b/, 'r')); } /* (a wheel the crew has taken off: the car's back wheels are bl, br) */ if (r3Wings(c, dt) && c.on) flap = true;
   }
   crewRace(S, W); crewDraw(W, S, t); if (scDraw(W, S, P, t, dt)) flap = true;
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
@@ -489,7 +489,7 @@ function r3Race(c) {
         }
         const w0 = a[6] ? 1 : 0, w1 = b[6] ? 1 : 0; out.set(i, r3OnLine(W, s0, 0, w0 + (w1 - w0) * u * u * (3 - 2 * u)));
       }
-      if (!real) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); r3Aside(W, out); } return out;
+      if (!real) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); r3Aside(W, out, T); } return out;
     } };
 }
 const R3_GRID = 160; // metres from the grid box to the racing line
@@ -502,11 +502,33 @@ function r3OnLine(W, s, o, pit = 0) {
 function r3PitAt(l, s, len) {
   const n = l.n; for (const q of [s, s + len, s - len]) { if (q < l.at[0] || q > l.at[n - 1]) continue; let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l.at[m] <= q) a = m; else b = m - 1; } const j = Math.min(n - 1, a + 1), u = j > a ? (q - l.at[a]) / (l.at[j] - l.at[a]) : 0; return l.P[a * 5 + 4] + (l.P[j * 5 + 4] - l.P[a * 5 + 4]) * u; } return null;
 }
-/** Cars level with each other on the same line move aside, one each way, so they're side by side and not one in the other. */
-function r3Aside(W, out) {
-  const A = [...out.entries()].filter(([, p]) => !p.w && !p.boxed).sort((a, b) => a[0] - b[0]); const push = new Map();
-  for (let a = 0; a < A.length; a++) for (let b = a + 1; b < A.length; b++) { let d = Math.abs(((A[a][1].s - A[b][1].s) % W.len + W.len) % W.len); d = Math.min(d, W.len - d); if (d > 11) continue; const v = (Math.cos(d / 11 * Math.PI) + 1) / 2 * 1.15; push.set(A[a][0], (push.get(A[a][0]) || 0) - v); push.set(A[b][0], (push.get(A[b][0]) || 0) + v); }
-  for (const [i, v] of push) out.set(i, r3OnLine(W, out.get(i).s, Math.max(-3.6, Math.min(3.6, v))));
+/** Cars close to each other on the racing line move aside so none is in another, keeping on the road (within its track limits) and to the side each took. */
+function r3Aside(W, out, T) {
+  const A = [...out.entries()].filter(([, p]) => !p.w && !p.boxed).map(([i, p]) => ({ i, s: p.s, o: p.o || 0 })); if (!A.length) return;
+  // what each car had a moment ago: a car keeps to the side it took, and moves across at a car's pace (a jump in time starts afresh)
+  const was = R3.aside && Math.abs(T - R3.aside.T) < 1 ? R3.aside : null, dt = was ? Math.abs(T - was.T) : 0; R3.aside = { T, o: new Map() };
+  const gap = (a, b) => { let d = ((a.s - b.s) % W.len + W.len) % W.len; return d > W.len / 2 ? d - W.len : d; }; // (how far a is ahead of b)
+  // the cars from the front: each takes the place nearest where it was (and the line) that's clear of those ahead of it and on the road
+  A.sort((a, b) => gap(b, a)); const done = [];
+  for (const c of A) {
+    const [lo, hi] = r3Lim(W, c.s), prev = was?.o.get(c.i) ?? 0; const near = done.map(d => { const g = Math.abs(gap(d, c)); return { d, need: g < R3_CAR_L ? R3_CAR_W : g < R3_CAR_L + 14 ? R3_CAR_W * (1 - (g - R3_CAR_L) / 14) : 0 }; }).filter(x => x.need > 0);
+    const clear = (o) => near.every(x => Math.abs(o - x.d.o) >= x.need - 1e-6), step = was ? R3_ACROSS * dt : 99, reach = (o) => Math.max(lo, Math.min(hi, prev + Math.max(-step, Math.min(step, o - prev)))); // (where it can get to by now: across at a car's pace, never off the road)
+    const cand = [0, prev, prev - step, prev + step, ...near.flatMap(x => [x.d.o - x.need, x.d.o + x.need])].map(reach);
+    const cost = (o) => Math.abs(o - prev) + Math.abs(o) * 0.3; let best = cand.filter(clear).sort((a, b) => cost(a) - cost(b))[0];
+    if (best == null) best = cand.sort((a, b) => near.reduce((m, x) => m + Math.max(0, x.need - Math.abs(a - x.d.o)), 0) - near.reduce((m, x) => m + Math.max(0, x.need - Math.abs(b - x.d.o)), 0))[0]; // (no room: the least overlap)
+    // where there's no room beside (the road too narrow for two), it waits a few metres behind instead
+    let back = 0; for (const x of near) { const g = gap(x.d, c); if (Math.abs(best - x.d.o) < R3_CAR_W - 0.05 && g > -R3_CAR_L && g < R3_CAR_L) back = Math.max(back, Math.min(R3_CAR_L, R3_CAR_L - g)); }
+    if (back) { const [l2, h2] = r3Lim(W, c.s - back); best = Math.max(l2, Math.min(h2, best)); }
+    c.o = best; c.s -= back; done.push(c); R3.aside.o.set(c.i, best); if (Math.abs(best) > 0.01 || back) out.set(c.i, r3OnLine(W, c.s, best));
+  }
+}
+const R3_CAR_L = 6, R3_CAR_W = 2.3, R3_ACROSS = 6; // m a car takes up along the road and across it (with a little room); m/s a car moves across
+/** How far the road goes to the left and right of the racing line here and for the next stretch (m), less half a car. */
+function r3Lim(W, s) {
+  const l = W.lap, P = l.P; if (!l.lim) return [-3.6, 3.6]; s = ((s % W.len) + W.len) % W.len; let a = 0, b = l.n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (P[m * 5 + 4] <= s) a = m; else b = m - 1; }
+  // (and ahead: where it narrows, a car's back in by then, coming across a little for every metre it goes)
+  let lo = -99, hi = 99; for (let k = 0; k < 14; k++) { const j = (a + k) % l.n, d = Math.max(0, ((P[j * 5 + 4] - s) % W.len + W.len) % W.len) * 0.15; lo = Math.max(lo, l.lim[j * 2] + 1.15 - d); hi = Math.min(hi, l.lim[j * 2 + 1] - 1.15 + d); }
+  return [Math.min(-0.5, lo), Math.max(0.5, hi)];
 }
 /** How far round the lap a car is for how much of its time has gone, from the quickest lap recorded at this track (a race rebuilt from its lap times only says when each lap began). */
 function r3Pace(c, s, r) {
