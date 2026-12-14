@@ -70,8 +70,8 @@ function drvSet(year, team, grip) {
  * it sits on the wheel (x out to the side; the left one's at +x). Null for a car without a wheel.
  */
 function drvGrip(c) {
-  const m = c.model; if (m.drvGrip !== undefined) return m.drvGrip; const g = c.b.steers[0], x = g?.children.find(k => k.isMesh); if (!x) return (m.drvGrip = null);
-  const P = x.geometry.attributes.position.array; let far = 0; for (let i = 0; i < P.length; i += 3) far = Math.max(far, Math.abs(P[i]));
+  const m = c.model; if (m.drvGrip !== undefined) return m.drvGrip; const g = c.b.steers[0], X = g?.children.filter(k => k.isMesh) || []; if (!X.length) return (m.drvGrip = null);
+  const P = X.length === 1 ? X[0].geometry.attributes.position.array : Float32Array.from(X.flatMap(x => Array.from(x.geometry.attributes.position.array))); /* (all the wheel's pieces: the carbon too) */ let far = 0; for (let i = 0; i < P.length; i += 3) far = Math.max(far, Math.abs(P[i]));
   const side = (sg) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < P.length; i += 3) { if (P[i] * sg < far * 0.75) continue; for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], P[i + j]); hi[j] = Math.max(hi[j], P[i + j]); } } return lo.map((v, j) => (v + hi[j]) / 2); };
   const at = g.position.toArray(), L = side(1), R = side(-1); return (m.drvGrip = { at, L, R, key: [...at, ...L, ...R].map(v => Math.round(v * 1000)).join(',') });
 }

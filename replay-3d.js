@@ -370,14 +370,14 @@ function car(dir, team, year) {
     if (go.length) { g.ix = ix; for (const p of go) if (moves[p.name]) J.wings[moves[p.name]].parts[k] = cut(g, [[p.start, p.count]], J.wings[moves[p.name]].at); const keep = new Uint32Array(ix.length - go.reduce((a, p) => a + p.count, 0)); let o = 0, from = 0; for (const p of [...go.sort((a, b) => a.start - b.start), { start: ix.length, count: 0 }]) { keep.set(ix.subarray(from, p.start), o); o += p.start - from; from = p.start + p.count; } ix = keep; }
     if (ix.length) J.parts[k] = put(floats(g.pos), ix, g.uv, g.uv2);
   }
-  for (const k of ['tyre', 'tread', 'wheel', 'metal', 'steer']) if (c[k]?.idx?.length) c[k].ix = whole(c[k].idx);
+  for (const k of ['tyre', 'tread', 'wheel', 'metal', 'steer', 'steerC', 'screen', 'steerL']) if (c[k]?.idx?.length) c[k].ix = whole(c[k].idx);
   for (const w of ['fl', 'fr', 'bl', 'br']) {
     const t = c.tyre?.parts?.find(p => p.name === 'wheel_' + w); if (!t) continue; const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const g of [c.tyre, c.tread]) { const q = g?.parts?.find(p => p.name === 'wheel_' + w); if (!q) continue; const P = floats(g.pos); for (let i = q.start; i < q.start + q.count; i++) for (let a = 0; a < 3; a++) { const v = P[g.ix[i] * 3 + a]; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); } }
     const at = lo.map((v, a) => (v + hi[a]) / 2); J.low = Math.min(J.low, lo[1]); const W = J.wheels[w] = { at, r: (hi[1] - lo[1]) / 2, parts: {} };
     for (const k of ['tyre', 'tread', 'wheel', 'metal']) { const run = (c[k]?.parts || []).filter(p => new RegExp(`_${w}$`).test(p.name)).map(p => [p.start, p.count]); if (run.length) W.parts[k] = cut(c[k], run, at); }
   }
   for (const k of ['wheel', 'metal']) { const run = (c[k]?.parts || []).filter(p => !/_(fl|fr|bl|br)$/.test(p.name)).map(p => [p.start, p.count]); if (run.length) J.parts[k] = cut(c[k], run, [0, 0, 0]); } // (anything else made of the same)
-  if (c.steer?.ix?.length && c.tex?.steerAt) J.steer = { at: c.tex.steerAt.p, q: c.tex.steerAt.q, part: cut(c.steer, [[0, c.steer.ix.length]], c.tex.steerAt.p) };
+  if (c.steer?.ix?.length && c.tex?.steerAt) J.steer = { at: c.tex.steerAt.p, q: c.tex.steerAt.q, part: cut(c.steer, [[0, c.steer.ix.length]], c.tex.steerAt.p), more: Object.fromEntries([['steerC', 'carbon'], ['screen', 'screen'], ['steerL', 'lights']].filter(([k]) => c[k]?.ix?.length).map(([k, n]) => [n, cut(c[k], [[0, c[k].ix.length]], c.tex.steerAt.p)])) }; // (the wheel's carbon, its screen and its lights, each drawn as such)
   for (const [k, t] of Object.entries(c.tex || {})) if (t?.data) J.tex[k] = { fmt: t.fmt, w: t.w, h: t.h, lv: [pack(t.data)] };
   J.bin = done(); return J;
 }

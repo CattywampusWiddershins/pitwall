@@ -539,8 +539,8 @@ module.exports = function createHelmetEditor({ dataDir }) {
         return (x, y, z) => [m[0] * x + m[1] * y + m[2] * z + px, m[3] * x + m[4] * y + m[5] * z + py, m[6] * x + m[7] * y + m[8] * z + pz]; };
       // (parts: each part's run of the index list, for showing one part alone; the rest of the car by what it's made of:
       // the tyres, the metal brake discs, glass and screens, and the carbon and details, each shown as such)
-      const liv = { pos: [], uv: [], uv2: [], idx: [], parts: [] }; const bare = Object.fromEntries(['rest', 'tyre', 'metal', 'glass', ...(team ? ['carbon', 'detail', 'wheel'] : []), ...(full ? ['number', 'steer', 'tread'] : [])].map(k => [k, { pos: [], idx: [], uv: [], uv2: [], parts: [] }]));
-      const TEAM_UV = { liv: [[3, 0], [3, 1]], carbon: [null, [3, 1]], detail: [[3, 0], null], wheel: [[3, 0], null], number: [[3, 1], null], steer: [[3, 0], null] }; const extra = (nm, part) => full && (/^number(_|$)/.test(nm) ? 'number' : nm === 'steering wheel' || part === 'steering_wheel' ? 'steer' : null); const kindT = (nm) => /^carbon_tile/.test(nm) ? 'carbon' : nm === 'detail' ? 'detail' : nm === 'wheel' ? 'wheel' : edBareKind(nm);
+      const liv = { pos: [], uv: [], uv2: [], idx: [], parts: [] }; const bare = Object.fromEntries(['rest', 'tyre', 'metal', 'glass', ...(team ? ['carbon', 'detail', 'wheel'] : []), ...(full ? ['number', 'steer', 'steerC', 'screen', 'steerL', 'tread'] : [])].map(k => [k, { pos: [], idx: [], uv: [], uv2: [], parts: [] }]));
+      const TEAM_UV = { liv: [[3, 0], [3, 1]], carbon: [null, [3, 1]], detail: [[3, 0], null], wheel: [[3, 0], null], number: [[3, 1], null], steer: [[3, 0], [3, 1]], screen: [[3, 0], null], steerL: [[3, 0], null] }; const extra = (nm, part) => full && (/^number(_|$)/.test(nm) ? 'number' : part === 'steering_wheel' ? (/carbon/.test(nm) ? 'steerC' : nm === 'lcd' ? 'screen' : /digi|flag/.test(nm) ? 'steerL' : 'steer') : nm === 'steering wheel' ? 'steer' : null); /* (the wheel's pieces, as every team names them: its body, the carbon, the screen, the rev and flag lights) */ const kindT = (nm) => /^carbon_tile/.test(nm) ? 'carbon' : nm === 'detail' ? 'detail' : nm === 'wheel' ? 'wheel' : edBareKind(nm);
       // (the unnamed lod 0 mesh is every part again, unplaced: the parts made round their own middle, like the sidepods,
       // the cockpit tub, the mirrors and the wheels, came out piled up at the car's origin, inside the cockpit. Some part
       // names are cut short of their node's: "driver_surroun" sits at "driver_surround", "hal" at "halo".)
@@ -578,7 +578,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
         }
         if (full) more.tyre = gameTexture(game, tb, TE, 'sidewall_logo_surface', 2048, '.texarray'); // (what's printed on the wall: P ZERO in the red, Cinturato in the green)
       } catch { } // (no tyres: the rims alone, as before)
-      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(game, b, E, `${f}_steering_wheel_d`, 512); more.steerAt = place.steer_master || null;
+      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(game, b, E, `${f}_steering_wheel_d`, 512); more.steerLogo = gameTexture(game, b, E, `${f}_steering_wheel_decals_da`, 512) || gameTexture(game, b, E, `${f}_steering_wheel_decal_da`, 512); /* (the writing on it: most teams' are "decals", Alpine's "decal") */ more.steerAt = place.steer_master || null;
         // the wings that move, and the line each turns round: the rear flap on its back edge, the front flaps along the game's own two markers (or, in 2025, where they sit; those don't move)
         more.wings = { rear: place.rearwingmoving_top?.p || null, ...Object.fromEntries(['fl', 'fr'].map(k => [k, ['1', '2'].map(n => place[`x0_frontwingmoving${n}_fixed_${k}`]?.p)]).filter(([, q]) => q[0] && q[1])) }; }
       const out = (B) => ({ pos: f32(B.pos), idx: u32(B.idx), parts: B.parts, ...(B.uv.length ? { uv: f32(B.uv) } : {}), ...(B.uv2.length ? { uv2: f32(B.uv2) } : {}) });
@@ -587,7 +587,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
         return { ok: true, year, team, liv: out(liv), ...Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, out(B)])),
           tex: { paint: tex(materialMap(b, E, `${team}_paint`) || `${team}_paint_d`), decal: tex(`${team}_decal_da`), detail: tex(`${team}_details_d`), wheel: tex(`${team}_wheel_d`), ...more } };
       }
-      return { ok: true, year, ...(full ? { tex: more, number: out(bare.number), steer: out(bare.steer), tread: out(bare.tread) } : {}), liv: { pos: f32(liv.pos), uv: f32(liv.uv), idx: u32(liv.idx), parts: liv.parts }, rest: out(bare.rest), tyre: out(bare.tyre), metal: out(bare.metal), glass: out(bare.glass) };
+      return { ok: true, year, ...(full ? { tex: more, number: out(bare.number), steer: out(bare.steer), steerC: out(bare.steerC), screen: out(bare.screen), steerL: out(bare.steerL), tread: out(bare.tread) } : {}), liv: { pos: f32(liv.pos), uv: f32(liv.uv), idx: u32(liv.idx), parts: liv.parts }, rest: out(bare.rest), tyre: out(bare.tyre), metal: out(bare.metal), glass: out(bare.glass) };
     } catch (e) { return { ok: false, error: 'Couldn’t read the car from F1 25: ' + e.message }; }
   }
   /** An archive holding resources copied from another, their fragments replaced: for SWOFTY's overlay. [{ R, payloads }] */

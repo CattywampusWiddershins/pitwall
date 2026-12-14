@@ -391,3 +391,36 @@ function r3HudDraw(g, S, f) {
     const near = gap > 0 && gap < 1000 && Math.abs(k - row) === 1; txt(x.pit ? 'PIT' : `${k < row ? '+' : '−'}${(gap / 1000).toFixed(1)}`, nx + bw - 16, y, 36, !near || x.pit ? 'rgba(255,255,255,.85)' : k < row ? '#1FE06A' : '#FFB01F', 'right', 800); // (within a second: green ahead, amber behind)
   });
 }
+
+/* ---- the steering wheel's screen ----
+   Every team's screen is the same shape of picture: the whole width, the middle of the height (top at about 0.2). The car
+   being followed shows its own: speed, gear, the rev lights, its place and lap, the battery; a dash for what the
+   recording didn't keep. Every other car's shows the same screen without its numbers. */
+const R3_SCR = { idle: null, live: null, g: null, tex: null, car: null, key: '' };
+function r3ScreenMats() {
+  const S = R3_SCR; if (S.idle) return S;
+  const make = () => { const cv = document.createElement('canvas'); cv.width = cv.height = 512; const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4; return { cv, tex, g: cv.getContext('2d'), m: new THREE.MeshBasicMaterial({ map: tex, color: 0xd8d8d8 }) }; };
+  const a = make(), b = make(); r3ScreenDraw(a.g, null, null, 0); a.tex.needsUpdate = true; S.idle = a.m; S.live = b.m; S.g = b.g; S.tex = b.tex; return S;
+}
+function r3ScreenDraw(g, d, me, laps) {
+  const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', on = !!d;
+  const txt = (s, x, y, size, col = '#fff', wt = 800) => { g.font = `${wt} ${size}px ${FONT}`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, x, y); };
+  g.fillStyle = '#020304'; g.fillRect(0, 0, 512, 512); g.fillStyle = '#07090c'; g.fillRect(8, 112, 496, 288);
+  // the rev lights: green, red, blue, as the revs climb to the limiter
+  const lit = d?.rpm != null ? Math.round(Math.max(0, Math.min(1, (d.rpm - 9500) / 3300)) * 15) : 0;
+  for (let k = 0; k < 15; k++) { g.beginPath(); g.arc(39 + k * 31, 138, 10, 0, 7); g.fillStyle = k < lit ? (k < 5 ? '#19d65c' : k < 10 ? '#ff2b2b' : '#2f7dff') : 'rgba(255,255,255,.08)'; g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(150, 172, 2, 176); g.fillRect(360, 172, 2, 176); g.fillRect(24, 352, 464, 2);
+  const dim = '#8e97a6', none = on ? '–' : '';
+  txt(d?.gear == null ? none : d.gear < 0 ? 'R' : d.gear ? String(d.gear) : 'N', 256, 262, 168);
+  txt(on ? String(Math.round(d.spd)) : '', 80, 238, 62); txt('KM/H', 80, 290, 24, dim, 700);
+  txt(me ? 'P' + me.pos : none, 432, 238, 62); txt(me ? `LAP ${Math.max(1, me.lap)}${laps ? '/' + laps : ''}` : 'LAP', 432, 290, 24, dim, 700);
+  // the battery along the bottom
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.4)'; g.strokeRect(96, 366, 380, 22); txt('ERS', 58, 378, 22, dim, 700);
+  if (d?.ers != null) { g.fillStyle = d.ers > 25 ? '#ffd21f' : '#d9480f'; g.fillRect(100, 370, 372 * Math.max(0, Math.min(1, d.ers / 100)), 14); } else if (on) txt('–', 286, 377, 26, dim);
+}
+/** Each picture: the screen of the car being followed (f) is its own; the one before goes back to the plain one. */
+function r3Screen(S, f) {
+  const L = r3ScreenMats(); if (L.car !== f) { for (const m of L.car?.b?.screens || []) m.material = L.idle; L.car = f; L.key = ''; for (const m of f?.b?.screens || []) m.material = L.live; }
+  if (!f?.b?.screens?.length) return; const d = r3Doing(f.i), me = S.laps ? null : (RP.L.field || []).find(x => x.i === f.i);
+  const key = d ? [Math.round(d.spd), d.gear, d.rpm == null ? '' : Math.round(d.rpm / 150), d.ers == null ? '' : Math.round(d.ers), me?.pos, me?.lap].join() : 'x'; if (key === L.key) return; L.key = key; r3ScreenDraw(L.g, d, me, S.laps ? 0 : RP.L.totalLaps); L.tex.needsUpdate = true;
+}
