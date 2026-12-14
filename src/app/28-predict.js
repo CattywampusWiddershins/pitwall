@@ -116,7 +116,13 @@ function prWeatherLaps(B, sc) {
 /** A new scenario: as the forecast has it. */
 const prScenario = (B) => ({ grid: [...B.grid], plan: {}, pace: {}, mode: {}, weather: [], ev: [], random: true, dyn: false, rndStart: false, hidden: [] });
 /** A driver's plan in this scenario (theirs, or what the user set). */
-const prPlanOf = (B, sc, d) => sc.plan[d] || B.drivers[d].plan;
+/** A driver's plan: the one set for them, else their best. With random starting tyres (and a run's seed), the same best
+ *  plan starting on one of its dry tyres picked at random for that run, so the plans table, the grid and the race agree. */
+function prPlanOf(B, sc, d, seed = 0) {
+  const P = sc.plan[d] || B.drivers[d].plan; if (!sc.rndStart || sc.plan[d] || !seed) return P;
+  const opts = [...new Set(P.seq.filter(c => DRY.includes(c)))]; if (opts.length < 2) return P; const c0 = opts[Math.floor(prRand(seed, 'start', d) * opts.length)], j = P.seq.indexOf(c0);
+  return j > 0 ? { ...P, seq: [P.seq[j], ...P.seq.filter((_, i) => i !== j)], lens: [P.lens[j], ...P.lens.filter((_, i) => i !== j)] } : P;
+}
 
 /**
  * One race: every car's laps. { laps: { d: [{ ms, t (crossed the line), c, age, wear, fuel, pos, pit?, stop? }] },
@@ -140,9 +146,7 @@ function prRun(B, sc, seed, fix = null) {
   const evAt = (l, d) => ev.filter(e => e.lap === l && (e.d == null || e.d === d));
   // each car's state
   const cars = sc.grid.filter(d => B.drivers[d]).map((d, k) => {
-    let P = prPlanOf(B, sc, d);
-    // random starting tyres: the same best plan, but starting on one of its tyres picked at random (this run's luck)
-    if (sc.rndStart && !sc.plan[d]) { const opts = [...new Set(P.seq.filter(c => DRY.includes(c)))]; const c0 = opts[Math.floor(prRand(seed, 'start', d) * opts.length)]; const j = P.seq.indexOf(c0); if (j > 0) P = { ...P, seq: [P.seq[j], ...P.seq.filter((_, i) => i !== j)], lens: [P.lens[j], ...P.lens.filter((_, i) => i !== j)] }; }
+    const P = prPlanOf(B, sc, d, seed);
     const ends = []; let a = 0; for (let j = 0; j < P.lens.length - 1; j++) { a += P.lens[j]; ends.push({ lap: a, c: P.seq[j + 1] }); }
     // a plan the user hasn't set: each stop a lap or two either way, as teams spread out (the same for this driver in every run)
     if (!sc.plan[d]) { let prev = 0; for (const [j, e] of ends.entries()) { const u = prRand(7, 'jit', d, j); let w = 0, dk = 0; for (const [k, p] of RIVAL_JITTER) { w += p; if (u < w) { dk = k; break; } } e.lap = Math.max(prev + 2, Math.min(n - 2, e.lap + dk)); prev = e.lap; } }
@@ -287,7 +291,7 @@ function prOdds(B, sc, runs = SIM_RUNS, from = 1, fix = null) {
   lap's share of time to its share of distance), lane: [into, out of] (m round the lap), box: (team index) → m round the lap }.
 */
 function prRecording(B, sim, geo) {
-  const { L, pace } = geo; const ids = B.s ? Object.keys(sim.cars) : []; const idx = Object.fromEntries(ids.map((d, i) => [d, i]));
+  const { L, pace } = geo; const ids = B.s ? [...B.ids.filter(d => sim.cars[d]), ...Object.keys(sim.cars).filter(d => !B.ids.includes(d))] : []; /* (in a fixed order, not the grid's: the 3D keeps each car's model by its number, so a changed grid mustn't renumber them) */ const idx = Object.fromEntries(ids.map((d, i) => [d, i]));
   const inv = (f) => { let a = 0, b = 1; for (let k = 0; k < 30; k++) { const m = (a + b) / 2; if (pace(m) < f) a = m; else b = m; } return (a + b) / 2; }; // a share of the distance to the share of the lap's time
   const inT = new Float64Array(201); for (let k = 0; k <= 200; k++) inT[k] = inv(k / 200); const tOf = (f) => { const x = Math.max(0, Math.min(200, f * 200)), k = Math.min(199, Math.floor(x)); return inT[k] + (inT[k + 1] - inT[k]) * (x - k); };
   const [dIn, dOut] = geo.lane; const laneLen = (L - dIn) + dOut;
@@ -309,7 +313,7 @@ function prRecording(B, sim, geo) {
       const t2 = next ? lapT(j + 1) + tOf(dOut / L) * next.ms : t1 + 15000; const box = geo.box(teams.indexOf(teamOf(B.s, d)?.id || d));
       const bD = box >= dIn ? D0 + box : D0 + L + box; const still = st.dtOnly ? 0 : st.work; const run = Math.max(1000, t2 - tIn - still);
       const a = (bD - (D0 + dIn)) / laneLen; const tB = tIn + run * a;
-      K.push([tIn, D0 + dIn, 1], [tB, bD, 2], [tB + still, bD, 1]); st.at = { Ts: tB / 1000, Te: (tB + still) / 1000, D: bD }; // (for the crew: when it stands in its box) skipTo = [t2, D0 + L + dOut, 0];
+      K.push([tIn, D0 + dIn, 1], [tB, bD, 2], [tB + still, bD, 1]); st.at = { Ts: tB / 1000, Te: (tB + still) / 1000, D: bD }; /* (for the crew: when it stands in its box) */ skipTo = [t2, D0 + L + dOut, 0];
     }
     if (skipTo) K.push(skipTo);
     const end = x.laps.length; if (x.out) { const t = lapT(end), D = end * L + Math.max(0.05, x.outAt * 0.9) * L; K.push([t, end * L, 0], [t + (x.laps[end - 1]?.ms || B.lapMs) * Math.max(0.05, x.outAt * 0.9) * 1.1, D, 2]); x.stopD = D; } else K.push([lapT(end), end * L, 3]);
@@ -329,7 +333,9 @@ function prRecording(B, sim, geo) {
   const end = Math.max(...ids.map(d => way[d].K[way[d].K.length - 1][0])) + 20000; const samples = [];
   const flagAt = (lap) => { const p = sim.periods.find(q => lap >= q.from && lap <= q.to); return p ? (p.kind === 'vsc' ? 2 : 1) : 0; };
   let lastW = -1;
-  for (let T = 0; T <= end; T += PR_STEP * 1000) {
+  // a sample a second, and one at the moments a car stops in its box and is let go (so it stands there for just the stop)
+  const times = [...new Set([...Array.from({ length: Math.floor(end / (PR_STEP * 1000)) + 1 }, (_, k) => k * PR_STEP * 1000), ...ids.flatMap(d => sim.cars[d].stops.filter(q => q.at).flatMap(q => [Math.round(q.at.Ts * 1000), Math.round(q.at.Te * 1000)]))])].filter(T => T >= 0 && T <= end).sort((x, y) => x - y);
+  for (const T of times) {
     const P = ids.map(d => ({ d, D: at(d, T) }));
     P.sort((a, b) => b.D - a.D || sim.cars[a.d].start - sim.cars[b.d].start);
     const lead = P[0]; const leadLap = Math.max(1, Math.floor(lead.D / L) + 1);
@@ -358,7 +364,9 @@ function prGeo(c, B) {
   if (W?.pits?.length) {
     const toD = (s) => { if (!W.dist) return ((s % L) + L) % L; let a = 0, b = L; for (let k = 0; k < 30; k++) { const m = (a + b) / 2; const v = ((r3Dist(W, m) - s) % W.len + W.len * 1.5) % W.len - W.len / 2; if (v < 0) a = m; else b = m; } return (a + b) / 2; };
     const p = W.pits[0]; const s0 = p.at[0], s1 = p.at[p.n - 1]; lane = [toD(s0 + 15), toD(s1 - 15)];
-    if (W.boxes?.length) { const along = W.boxes.map(b => { const n = r3Near(W, b[0], b[2], null, p); return toD(n.s); }).sort((a, b) => ((a - lane[0] + L) % L) - ((b - lane[0] + L) % L)); box = (k) => along[k % along.length]; }
+    // (a box's place along the pit lane, as the lap's distance where the pit lane runs beside it)
+    const lapS = (ps) => { let k = 0; while (k < p.n - 2 && p.P[(k + 1) * 5 + 4] < ps) k++; const a0 = p.P[k * 5 + 4], a1 = p.P[(k + 1) * 5 + 4], u = Math.max(0, Math.min(1, (ps - a0) / ((a1 - a0) || 1))); return p.at[k] + (p.at[k + 1] - p.at[k]) * u; };
+    if (W.boxes?.length) { const along = W.boxes.map(b => { const n = r3Near(W, b[0], b[2], null, p); return toD(lapS(n.s)); }).sort((a, b) => ((a - lane[0] + L) % L) - ((b - lane[0] + L) % L)); box = (k) => along[k % along.length]; }
   }
   return { L, pace, lane, box, from3d: !!W };
 }

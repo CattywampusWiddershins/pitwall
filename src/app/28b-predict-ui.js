@@ -111,7 +111,6 @@ function renderPredict() {
       <span style="flex:1"></span>
       ${flagBtn('sc', 'Safety Car', 'y')}${flagBtn('vsc', 'VSC', 'y')}${flagBtn('red', 'Red flag', 'r')}
       <button class="btn sm ${P.sc.random ? '' : 'ghost'}" data-act="pr-random">Random events: <b class="${P.sc.random ? 'pos' : 'muted'}">${P.sc.random ? 'On' : 'Off'}</b></button>
-      <button class="btn sm ${P.sc.rndStart ? '' : 'ghost'}" data-act="pr-rnd-start" title="Off: everyone starts on the first tyre of their best plan. On: each driver starts on one of that plan's tyres, picked at random, and runs the plan from there">Random start tyres: <b class="${P.sc.rndStart ? 'pos' : 'muted'}">${P.sc.rndStart ? 'On' : 'Off'}</b></button>
       <button class="btn sm ${P.sc.dyn ? '' : 'ghost'}" data-act="pr-dyn" title="Off: every driver keeps to their plan. On: they only know each other's fastest plan, and react: undercuts, covering a stop, the overcut">Reactive strategy: <b class="${P.sc.dyn ? 'pos' : 'muted'}">${P.sc.dyn ? 'On' : 'Off'}</b></button>
     </div></div>
     ${r3Box('pred')}
@@ -124,7 +123,7 @@ function renderPredict() {
       <div class="panel"><div class="panel-h"><h2>Starting grid</h2><span class="muted" style="font-size:12px">${B.gridFrom === 'qualifying' ? 'From qualifying' : 'Predicted (qualifying not logged)'} · drag to change · <a href="#" data-act="pr-grid-reset">reset</a></span></div><div class="panel-b tight">${prGridHtml(c, P)}</div></div>
       <div class="panel"><div class="panel-h"><h2>Weather</h2><span class="muted" style="font-size:12px">${B.fc?.length ? 'The game’s forecast for the race, from practice' : 'No forecast for the race in this weekend’s recordings: dry'} · <a href="#" data-act="pr-wx-reset">reset</a></span></div><div class="panel-b">${prWeatherHtml(c, P)}</div></div>
     </div>
-    <div class="panel"><div class="panel-h"><h2>Strategies and pace</h2><span class="muted" style="font-size:12px">Each driver’s best plan from practice unless you change it · every lap from their pace, fuel, tyre wear and drop-off, traffic and the weather · <a href="#" data-act="pr-plans-reset">reset all</a></span></div><div class="panel-b tight table-wrap">${prPlansHtml(c, P)}</div></div>
+    <div class="panel"><div class="panel-h"><h2>Strategies and pace</h2><span class="muted" style="font-size:12px">Each driver’s best plan from practice unless you change it · every lap from their pace, fuel, tyre wear and drop-off, traffic and the weather · <a href="#" data-act="pr-plans-reset">reset all</a></span><span style="flex:1"></span><button class="btn sm ${P.sc.rndStart ? '' : 'ghost'}" data-act="pr-rnd-start" title="Off: everyone starts on the first tyre of their best plan. On: each driver starts on one of that plan's tyres, picked at random, and runs the plan from there">Random start tyres: <b class="${P.sc.rndStart ? 'pos' : 'muted'}">${P.sc.rndStart ? 'On' : 'Off'}</b></button></div><div class="panel-b tight table-wrap">${prPlansHtml(c, P)}</div></div>
     <p class="muted" style="font-size:12px">Pace from practice long runs (${Object.entries(B.G).map(([k, g]) => `${PR_COMP[k]} ${fmtLap(Math.round(g.base))}${g.guess ? ' est.' : ''}`).join(' · ')}), fuel ${B.fuelBurn.toFixed(2)} kg a lap, pit loss ${(B.PL.green / 1000).toFixed(1)} s, overtaking difficulty ${Math.round((1 - B.pass) * 100)}%, a safety car in ${Math.round(B.rates.sc * 100)}% of races here and a VSC in ${Math.round(B.rates.vsc * 100)}%${B.rates.races ? ` (from ${plural(B.rates.races, 'race')} logged here)` : ''}. Simulations don’t change your career.</p>
   </div>`;
 }
@@ -179,7 +178,7 @@ function prOddsHtml(c, P) {
     <div class="muted" style="font-size:12px;padding:8px 12px">The 3D plays the most typical of the runs (closest to the average order) unless you pick another above. Worked out again after every change${P.fixFrom > 1 ? ', from the lap it was made on' : ''}.</div>`;
 }
 function prGridHtml(c, P) {
-  const s = P.B.s; return `<table class="pr-t" id="pr-grid">${P.sc.grid.map((d, k) => { const was = P.B.grid.indexOf(d) + 1; return `<tr draggable="true" data-d="${d}" class="${d === PLAYER ? 'me' : ''}"><td class="pr-grab">⋮⋮</td><td class="num">${k + 1}</td><td><span class="pr-tc" style="background:${teamColor(s, d) || '#888'}"></span>${prName(s, d)}</td><td class="muted">${was !== k + 1 ? `<span class="pr-ed">from P${was}</span>` : B_from(P)}</td><td>${prTyre(prPlanOf(P.B, P.sc, d).seq[0])}</td><td style="text-align:right"><a href="#" data-act="pr-grid-mv" data-d="${d}" data-v="-1">▲</a> <a href="#" data-act="pr-grid-mv" data-d="${d}" data-v="1">▼</a></td></tr>`; }).join('')}</table>`;
+  const s = P.B.s; return `<table class="pr-t" id="pr-grid">${P.sc.grid.map((d, k) => { const was = P.B.grid.indexOf(d) + 1; return `<tr draggable="true" data-d="${d}" class="${d === PLAYER ? 'me' : ''}"><td class="pr-grab">⋮⋮</td><td class="num">${k + 1}</td><td><span class="pr-tc" style="background:${teamColor(s, d) || '#888'}"></span>${prName(s, d)}</td><td class="muted">${was !== k + 1 ? `<span class="pr-ed">from P${was}</span>` : B_from(P)}</td><td>${prTyre(prPlanOf(P.B, P.sc, d, P.seed).seq[0])}</td><td style="text-align:right"><a href="#" data-act="pr-grid-mv" data-d="${d}" data-v="-1">▲</a> <a href="#" data-act="pr-grid-mv" data-d="${d}" data-v="1">▼</a></td></tr>`; }).join('')}</table>`;
 }
 const B_from = (P) => P.B.gridFrom === 'qualifying' ? 'Qualifying' : 'Forecast';
 function prWeatherHtml(c, P) {
@@ -196,7 +195,7 @@ function prPlansHtml(c, P) {
   const modeSel = (d) => `<select data-ch="pr-mode" data-d="${d}">${[['', 'Normal'], ['push', 'Push'], ['save', 'Save tyres']].map(([v, l]) => `<option value="${v}" ${(P.sc.mode[d] || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const edit = P.editPlan;
   return `<table class="pr-t"><tr><th>Driver</th><th style="width:44%">Plan (${n} laps)</th><th>Race pace</th><th>Change</th><th>Mode</th><th></th></tr>${P.sc.grid.map(d => {
-    const p = prPlanOf(B, P.sc, d), x = B.drivers[d]; const pace = Math.round((B.G[p.seq[0]]?.base ?? B.lapMs) + x.off + (P.sc.pace[d] || 0) + B.fuel0 / 2 * FUEL_MS);
+    const p = prPlanOf(B, P.sc, d, P.seed), x = B.drivers[d]; const pace = Math.round((B.G[p.seq[0]]?.base ?? B.lapMs) + x.off + (P.sc.pace[d] || 0) + B.fuel0 / 2 * FUEL_MS);
     return `<tr class="${d === PLAYER ? 'me' : ''}"><td><span class="pr-tc" style="background:${teamColor(s, d) || '#888'}"></span>${prName(s, d)}${x.est ? ' <span class="muted" style="font-size:11px">est.</span>' : ''}</td><td>${bar(p)}</td><td class="num">${fmtLap(pace)}</td><td>${paceSel(d)}</td><td>${modeSel(d)}</td><td style="text-align:right">${P.sc.plan[d] ? '<span class="pr-ed">changed</span> ' : ''}<a href="#" data-act="pr-plan-edit" data-d="${d}">edit</a></td></tr>${edit === d ? `<tr><td colspan="6">${prPlanEditor(B, p, d)}</td></tr>` : ''}`;
   }).join('')}</table>`;
 }
@@ -243,7 +242,7 @@ function prMenu(i, e) {
   const P = PR; if (!P || !RP?.pred) return; const d = RP.data.meta.ids[i]; if (!d) return; prMenuClose(false);
   P.menu = { d, i, was: RP.playing }; RP.playing = false;
   const x = RP.L.field?.find(q => q.i === i), s = P.B.s; const lap = Math.min(P.B.n, x?.lap || 1); const past = (x?.dist || 0) > (P.geo?.lane?.[0] ?? 1e9) - 60; const at = Math.min(P.B.n, lap + (past ? 1 : 0)); P.menu.lap = at;
-  const plan = prPlanOf(P.B, P.sc, d); const nextStop = (P.sim.cars[d].stops.find(q => q.lap >= lap && !q.dtOnly) || null);
+  const plan = prPlanOf(P.B, P.sc, d, P.seed); const nextStop = (P.sim.cars[d].stops.find(q => q.lap >= lap && !q.dtOnly) || null);
   const el = document.createElement('div'); el.className = 'pr-menu'; el.id = 'pr-menu';
   const tyre = (k) => `<button data-pm="pit" data-c="${k}">${prTyre(k)} ${{ 16: 'Soft', 17: 'Medium', 18: 'Hard', 7: 'Intermediate', 8: 'Wet' }[k]}</button>`;
   el.innerHTML = `<div class="pm-h"><i style="background:${teamColor(s, d) || '#888'}"></i><div><b>${prName(s, d)} · P${x?.pos || '?'}</b><span>${PR_COMP[x?.c] ? `${{ S: 'Soft', M: 'Medium', H: 'Hard', I: 'Inter', W: 'Wet' }[PR_COMP[x.c]]}, ${plural(x.age || 0, 'lap')} old` : ''}${nextStop ? ` · stop planned on lap ${nextStop.lap}` : ' · no more stops planned'}</span></div></div>

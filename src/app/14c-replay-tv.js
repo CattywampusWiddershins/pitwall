@@ -338,7 +338,7 @@ function r3Mini(W, S, t) {
 function r3Last(S, W, i, t) { for (let k = 0; k < 30; k++) { const p = S.poses(W, Math.max(0, t - k * 0.5)).get(i); if (p) return p; } return null; }
 /** The cameras on a car. A camera where the one by the driver's head is: on the car's shoulder, a little to the left of the middle (the car's left is +x). */
 function r3Onboard(cam, c, yaw, pitch, back = false) {
-  const q = c.g.quaternion; if (back) { const e = new THREE.Vector3(0, 1.17, -0.42).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(-Math.sin(yaw), -pitch, -Math.cos(yaw)).applyQuaternion(q))); return; } // (back: from the top of the airbox, over the engine cover and the rear wing)
+  const q = c.g.quaternion; if (back) { const e = new THREE.Vector3(0.13, 1.17, -0.42).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(-Math.sin(yaw), -pitch, -Math.cos(yaw)).applyQuaternion(q))); return; } // (back: from the top of the airbox, a little to the left like the front one, over the engine cover and the rear wing)
   const e = new THREE.Vector3(0.13, 1.1, -0.14).applyQuaternion(q).add(c.g.position); cam.position.copy(e); cam.up.set(0, 1, 0).applyQuaternion(q); cam.lookAt(e.add(new THREE.Vector3(Math.sin(yaw - 0.09), -pitch, Math.cos(yaw - 0.09)).applyQuaternion(q))); }
 
 /* ---- the display on the halo ---- */
