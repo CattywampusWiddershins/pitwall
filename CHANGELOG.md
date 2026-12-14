@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.6.0
+
+- **The safety car uses the pit lane.** In the 3D replay the safety car now waits at the end of the pit lane, pulls out just ahead of the leader, and goes back down the pit lane at the end of its last lap.
+- **Pit stops take their real time.** The crew now works at a normal pace, and the car stays in its box for as long as it really did. A stop where the car shuffled in its box no longer shows as two stops. Races recorded from now on keep the game's own time for each stop.
+- **Tyres are changed at the stop.** The car leaves on its new tyres, and the tyres the crew carries have their compound's colour.
+- **Tracks added by SWOFTY add-ons in 3D.** Tracks that aren't in F1 25 but come with a SWOFTY add-on, such as Kyalami, now show in the 3D replay.
+- Race Prediction is still being tested. It isn't switched on yet.
+
 ## 8.5.0
 
 - **The safety car in the 3D replay.** When the safety car is out, the game's own safety car now drives ahead of the leader, with its lamps flashing. It comes out ahead of the field, the cars close up behind it, and it pulls away on its last lap.
