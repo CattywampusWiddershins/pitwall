@@ -346,7 +346,7 @@ function r3Trail(col) {
     vertexShader: 'attribute float fade; varying float a; void main(){ a = fade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform vec3 uC; varying float a; void main(){ gl_FragColor = vec4(uC, min(0.85, a * 1.4)); }' });
   const t = new THREE.Mesh(g, m); t.frustumCulled = false; t.visible = false; return t;
 }
-function r3ClearCars() { crewClear(); scClear(); for (const c of R3.drawn) { c.g.parent?.remove(c.g); c.b.wall.dispose(); c.trail.parent?.remove(c.trail); c.trail.geometry.dispose(); c.trail.material.dispose(); c.tag.remove(); } R3.drawn = []; }
+function r3ClearCars() { crewClear(); scClear(); drvClear(); for (const c of R3.drawn) { c.g.parent?.remove(c.g); c.b.wall.dispose(); c.trail.parent?.remove(c.trail); c.trail.geometry.dispose(); c.trail.material.dispose(); c.tag.remove(); } R3.drawn = []; }
 /** Puts the cars of what's shown into the scene. */
 async function r3Cars(S, W) {
   const run = R3.carRun = {}; r3ClearCars(); const tags = R3.el.querySelector('.r3-tags');
@@ -394,7 +394,7 @@ function r3Draw(dt) {
   const zoom = onb ? 5 : cast ? cast.far : C.dist || 1500; cam.near = cast && !onb ? Math.max(0.3, Math.min(8, zoom * 0.15)) : Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
   const sh = onb ? 60 : cast ? 80 : Math.max(45, Math.min(140, zoom * 2.5)); r3Light(W, onb ? seat.g.position.clone().add(new THREE.Vector3(seat.p.dx, 0, seat.p.dz).multiplyScalar(back ? -45 : 45)) : T, sh); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
   const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach; if (W.scn) scnDraw(W, cam, fr, zoom, sh);
-  r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb && !back, t); R3.R.render(W.S, cam); sndDraw(dt); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
+  drvDraw(W, S, t, seat); r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb && !back, t); R3.R.render(W.S, cam); sndDraw(dt); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
   return moving || flap;
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
@@ -482,7 +482,7 @@ function r3Race(c) {
     const q = [s0, s0 + W.len, s0 - W.len].find(x => x >= l.at[0] && x <= l.at[l.n - 1]), e = Math.min(1, Math.max(0, Math.min(q - l.split[0] + R3_PITIN, l.split[1] + R3_PITIN - q) / R3_PITIN)); return e * e * (3 - 2 * e);
   };
   let stops = null; const game = s.weekends?.[RP.r?.id]?.sessions?.[RP.k]?.game || null;
-  return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), pits: () => stops ||= D1.meta.lapByLap ? new Map() : crewStops(smp, cars, game, RP.idOf), pitsKey: D1.meta.key, get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return D1.meta.sim ? '' : !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'Active aero is worked out here: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
+  return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), pits: () => stops ||= D1.meta.lapByLap ? new Map() : crewStops(smp, cars, game, RP.idOf), pitsKey: D1.meta.key, life: () => D1.meta.lapByLap ? new Map() : drvLife(smp, cars, game, RP.idOf), get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return D1.meta.sim ? '' : !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'Active aero is worked out here: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
     time: () => RP.T, speed: () => RP.speed, playing: () => RP?.playing, play: () => actions['rp-play'](), seek: (t) => { RP.T = t; replayShow(true); },
     setSpeed(v) { RP.speed = v; const b = document.getElementById('rp-speed'), r = document.querySelector('[data-ch="rp-speed"]'); if (b) b.textContent = v + 'x'; if (r) r.value = v; },
     order: () => live().filter(x => x.pos > 0 && x.st === 2).sort((a, b) => a.pos - b.pos).map(x => x.i), tag: (i) => { const x = live().find(q => q.i === i); return x?.pos ? 'P' + x.pos : ''; },

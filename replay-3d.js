@@ -446,15 +446,13 @@ function crewErp(game, year) {
   const f = path.join(game, '2025_asset_groups', CREW_FILE(year)); if (crewAt?.f === f) return crewAt; const { readErp } = require('./helmet-editor').lib;
   let b; try { b = fs.readFileSync(f); } catch { throw new Error('F1 25 has no pit crew for this season'); } return (crewAt = { f, b, E: readErp(b) });
 }
-/** The crew's model and skeleton, and the props: { bones: [{ n, up, p, q, s }], ib, parts: [{ name, pos, nor, uv, sk, wt, idx }], props: { front, back, wing } }. */
-function crew(game, year) {
-  const { fragOf, half2float } = require('./helmet-editor').lib, { skeleton } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
-  const { pack, done } = packer(); const J = { parts: [], props: {}, kit: {} };
-  const readerOf = (b, E) => { const fr = (r, i) => fragOf(b, E, r.frags[i]), get = (id) => E.res.find(x => x.id.endsWith(id)); return function read(idf, skin, rigid = false) {
-    const m = fr(get(idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
+/** Reads models' parts from an archive: read(idf, skin (a vertex joint to a bone), rigid, lod) gives [{ name, pos, nor, uv, idx, sk, wt, node }], packed with pack. */
+function meshReader(b, E, pack) {
+  const fr = (r, i) => fragOf(b, E, r.frags[i]), get = (id) => E.res.find(x => x.id.endsWith(id)); return function read(idf, skin, rigid = false, lod = 0, want = null) {
+    const m = fr(get(`${idf}?lod=${lod}&mesh`), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
     const vbs = {}, vb = (k) => vbs[k] ||= (() => { const r = get(idf + '?lod=all&vb=' + k); return { st: fr(r, 0).readUInt32LE(4), d: fr(r, 1) }; })(); const ir = get(idf + '?lod=all&ib=0'), ib = fr(ir, 1), i4 = fr(ir, 0).readUInt32LE(4) === 4; const out = [];
     for (let k = 0; k < n; k++) {
-      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s0 = nb + u(12), name = txt.slice(s0, txt.indexOf('\0', s0)); const B = Array.from({ length: u(0) }, (_, i) => vb(list[u(14 + i)])); const [P, No, , U] = B, jw = []; if (!P || P.st !== 12) continue;
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s0 = nb + u(12), name = txt.slice(s0, txt.indexOf('\0', s0)); const B = Array.from({ length: u(0) }, (_, i) => vb(list[u(14 + i)])); const [P, No, , U] = B, jw = []; if (!P || P.st !== 12 || (want && !want.has(name))) continue;
       for (let i = 4; i + 1 < B.length; i += 2) if (B[i + 1].st === 4) jw.push([B[i], B[i + 1]]);
       const map = new Map(), pos = [], nor = [], uv = [], sk = [], wt = [], idx = new Uint32Array(u(4));
       for (let i = 0; i < idx.length; i++) {
@@ -471,7 +469,12 @@ function crew(game, year) {
       const o = { name, pos: pack(new Float32Array(pos)), nor: pack(new Float32Array(nor)), uv: pack(new Float32Array(uv)), idx: pack(idx) }; if (rigid) o.node = m.readUInt32LE(76 + n * 88 + k * 92 + 68); /* (a part that moves whole, with one node of the model: after the parts, a 92-byte record each, its node 68 bytes in) */ if (skin) { o.sk = pack(new Uint16Array(sk)); o.wt = pack(new Uint8Array(wt)); } out.push(o);
     }
     return out;
-  }; };
+  }; }
+/** The crew's model and skeleton, and the props: { bones: [{ n, up, p, q, s }], ib, parts: [{ name, pos, nor, uv, sk, wt, idx }], props: { front, back, wing } }. */
+function crew(game, year) {
+  const { fragOf, half2float } = require('./helmet-editor').lib, { skeleton } = require('./driver-models').lib; const { b, E } = crewErp(game, year); const fr = (r, i) => fragOf(b, E, r.frags[i]);
+  const { pack, done } = packer(); const J = { parts: [], props: {}, kit: {} };
+  const readerOf = (b, E) => meshReader(b, E, pack);
   const read = readerOf(b, E), get = (id) => E.res.find(x => x.id.endsWith(id)); const md = fr(get('pitcrew/idf/pitcrew.idf?model'), 0), { N, joint } = skeleton(md);
   J.bones = N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })); J.ib = pack(new Float32Array(N.flatMap(x => x.ib)));
   J.parts = read('character_package/pitcrew/idf/pitcrew.idf', joint);
@@ -552,6 +555,69 @@ function safetyCar(game, dir) {
   J.bin = done(); return J;
 }
 
+/*
+  ---- The drivers in the cars, from the game's own driver in the cockpit. Their body, on the skeleton every driver shares
+  (Bip01), from a team's suit archive (every one has it): the in-car suit, the HANS device, the
+  harness and the gloves, at the game's two finest levels of detail. A team's suit is the pictures from its own archive
+  (character_package/team_livery/<year>-<team>); the plain one is painted in the team's colour. Their moves are in
+  animation_package/scenes/incardriver/<year>/incardriver_f1.erp: each team's steering (a clip that turns the wheel from
+  lock to lock, 30 pictures a second, with the hands on it), the buttons on the wheel, and the gestures every driver has
+  (the winner's celebrations, the angry ones).
+*/
+const DRV_WEAR = new Set(['incar_livery_v2', 'harness', 'hans_device']);
+function driver(game) {
+  const { skeleton } = require('./driver-models').lib, root = path.join(game, '2025_asset_groups', 'character_package', 'team_livery'); let L = []; try { L = fs.readdirSync(root).filter(x => /^20\d\d-[a-z]+$/.test(x) && !/-f2-/.test(x)).sort().reverse(); } catch { /* none */ }
+  // (the body and gloves are the same in every team's archive: the newest season's first one that has them)
+  let b = null, E = null; for (const x of L) { try { b = fs.readFileSync(path.join(root, x, x + '.erp')); E = readErp(b); } catch { continue; } if (E.res.some(r => r.id.endsWith('/driver_gloves.idf?model'))) break; b = null; } if (!b) throw new Error('F1 25 has no driver model'); const { pack, done } = packer();
+  const model = (idf) => { const r = E.res.find(x => x.type === 'GfxModelRes' && x.id.endsWith('/' + idf + '?model')); if (!r) throw new Error('F1 25 has no driver model'); return skeleton(fragOf(b, E, r.frags[0])); };
+  const body = model('driver_body_v2_male.idf'), gl = model('driver_gloves.idf'), at = new Map(body.N.map((x, i) => [x.name, i])), read = meshReader(b, E, pack);
+  const hand = (j) => at.get(gl.N[gl.joint(j)]?.name) ?? 0; // (the gloves have a skeleton of their own: the same bones, numbered their own way)
+  const J = { bones: body.N.map(x => ({ n: x.name, up: x.parent, p: x.p, q: x.q, s: x.s })), ib: pack(new Float32Array(body.N.flatMap(x => x.ib))), lods: [] };
+  for (const lod of [0, 1]) { const had = new Set(); J.lods.push([...read('/driver_body_v2_male.idf', body.joint, false, lod, DRV_WEAR), ...read('/driver_gloves.idf', hand, false, lod, new Set(['gloves']))].filter(p => !had.has(p.name) && had.add(p.name))); } // (the harness comes twice: once is enough)
+  J.bin = done(); return J;
+}
+/** A team's suit, gloves and harness (and the HANS device everyone has): own, if they're the team's own pictures (else the plain ones, to paint). */
+function driverKit(game, dir, suit) {
+  const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }), root = path.join(game, '2025_asset_groups');
+  let f = suit && /^20\d\d-\w+$/.test(suit) ? path.join(root, 'character_package', 'team_livery', suit, suit + '.erp') : null; if (f && !fs.existsSync(f)) f = null; const own = !!f; f ||= path.join(root, 'livery_package', 'tier_common_suit.erp');
+  const b = fs.readFileSync(f), E = readErp(b), { pack, done } = packer(), J = { own, tex: {} }, pre = own ? suit : 'charname';
+  for (const [k, ns, most] of [['suit', [pre + '_livery_v2_d', 'charname_livery_v2_d'], 1024], ['gloves', [pre + '_glove_d', 'charname_glove_d'], 512], ['harness', [pre + '_harness_v2_d', 'charname_harness_v2_d'], 512], ['hans', ['charname_hans_device_v2_d'], 512]])
+    for (const n of ns) { const x = gameTexture(game, b, E, n, most); if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] }; break; } }
+  J.bin = done(); return J;
+}
+const DRV_FILE = (y) => `animation_package/scenes/incardriver/${y >= 2026 ? 2026 : y === 2025 ? 2025 : 2024}/incardriver_f1.erp`;
+const DRV_BUTTONS = ['drs_activated', 'radio', 'pit_limiter_activate', 'brake_bias_up', 'brake_bias_down', 'ers_activated', 'tyre_mix_dial_change'];
+const DRV_SHOWS = ['1st_place_celebration_01', '1st_place_celebration_02', '1st_place_celebration_03', '1st_place_celebration_04', '1st_place_celebration_05', '1st_place_celebration_06', 'gesture_l_angry', 'gesture_r_angry', 'gesture02_l_angry', 'gesture02_r_angry', 'gesture03_l_angry', 'gesture03_r_angry'];
+let drvAt = null; // (the last moves archive read)
+/**
+ * The moves of a team's driver (team: Pitwall's team, or null for the plain car), or with team '*' the gestures every
+ * driver has. Each: { n, fps, b: bone names, q: their turns (n x b x 4, in 1/32767) }; the steering also has root (the
+ * body's place, n x 3) and wheel (how far the wheel's turned in each picture, radians, from lock to lock).
+ */
+function driverClips(game, year, team) {
+  const { stance, clipTime } = require('./driver-models').lib, { NUM_TEAMS } = require('./helmet-editor').lib; const f = path.join(game, '2025_asset_groups', DRV_FILE(year));
+  if (drvAt?.f !== f) { let b; try { b = fs.readFileSync(f); } catch { throw new Error('F1 25 has no drivers’ moves for this season'); } drvAt = { f, b, E: readErp(b) }; } const { b, E } = drvAt;
+  const clip = (end) => { const r = E.res.find(x => x.type === 'AnimClip' && x.id.endsWith(end)); return r ? { d: fragOf(b, E, r.frags[0]), D: fragOf(b, E, r.frags[1]) } : null; };
+  const { pack, done } = packer();
+  const take = (c, fps) => {
+    const n = Math.max(1, Math.round(clipTime(c.d) * fps) + 1), S = Array.from({ length: n }, (_, k) => stance(c.d, c.D, k * 30 / fps || 0.001)), keys = Object.keys(S[0].Q), q = new Int16Array(n * keys.length * 4);
+    S.forEach((s, k) => keys.forEach((x, j) => { const v = s.Q[x] || S[0].Q[x], l = Math.hypot(...v) || 1; for (let c4 = 0; c4 < 4; c4++) q[(k * keys.length + j) * 4 + c4] = Math.round(v[c4] / l * 32767); }));
+    return { n, fps, b: keys, q: pack(q), S };
+  };
+  const J = { moves: {} };
+  if (team === '*') { for (const k of DRV_SHOWS) { const c = clip('clip=driver_' + k); if (c) { const { S, ...o } = take(c, 15); void S; J.moves[k] = o; } } J.bin = done(); return J; }
+  const sets = [...new Set(E.res.filter(x => x.type === 'AnimClip' && x.id.includes('/driver_steering_anims/')).map(x => (x.id.match(/driver_in_car_(\w+?)\.idf/) || [])[1]).filter(Boolean))];
+  const yy = String(year >= 2026 ? 2026 : year === 2025 ? 2025 : 2024).slice(2), want = String(NUM_TEAMS[team] || '').replace(/_/g, '');
+  const set = (want && sets.find(s => s.replace(/^\d{4}_/, '').replace(/_/g, '') === want)) || sets.find(s => s === 'fom_' + yy) || 'generic'; J.set = set;
+  const pre = `driver_in_car_${set}.idf?context=animation&clip=`, st = clip(pre + 'driver_steer'), wh = clip(pre + 'steering_steer'); if (!st || !wh) throw new Error('F1 25 has no steering for this car');
+  const T = take(st, 30), root = new Float32Array(T.n * 3), wheel = new Float32Array(T.n); let was = null;
+  T.S.forEach((s, k) => { const p = s.P.Bip01 || T.S[0].P.Bip01 || [0, 0, 0]; root.set(p, k * 3); const w = stance(wh.d, wh.D, k || 0.001).Q.steering_wheel || [0, 0, 0, 1]; let a = 2 * Math.atan2(w[3] < 0 ? -w[2] : w[2], Math.abs(w[3])); if (was != null) a = was + ((a - was + Math.PI * 3) % (Math.PI * 2) - Math.PI); wheel[k] = was = a; });
+  { const mid = Math.round(wheel[T.n >> 1] / (Math.PI * 2)) * Math.PI * 2; for (let k = 0; k < T.n; k++) wheel[k] -= mid; } // (unwound, from one lock to the other, straight ahead near 0)
+  const { S, ...steer } = T; void S; J.steer = { ...steer, root: pack(root), wheel: Array.from(wheel) };
+  for (const k of DRV_BUTTONS) { const c = clip(pre + 'driver_' + k); if (c) { const { S: S2, ...o } = take(c, 15); void S2; J.moves[k] = o; } }
+  J.bin = done(); return J;
+}
+
 module.exports = function createTrackModels({ dataDir, findGame }) {
   let worker = null, n = 0; const wait = new Map(); let kept = null; // the last track read, for going back to it
   function ask(m) {
@@ -573,6 +639,9 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     engine: safe(async (game, name) => ({ ok: true, ...await ask({ kind: 'engine', game, name }) })),
     crew: safe(async (game, year) => ({ ok: true, ...await ask({ kind: 'crew', game, year: +year || 2026 }) })),
     safetyCar: safe(async (game) => ({ ok: true, ...await ask({ kind: 'safetyCar', game, dir: dataDir() }) })),
+    driver: safe(async (game) => ({ ok: true, ...await ask({ kind: 'driver', game }) })),
+    driverKit: safe(async (game, suit) => ({ ok: true, ...await ask({ kind: 'driverKit', game, dir: dataDir(), suit: typeof suit === 'string' && /^20\d\d-\w+$/.test(suit) ? suit : null }) })),
+    driverClips: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'driverClips', game, year: +year || 2026, team: team === '*' ? '*' : okTeam(team) }) })),
     crewKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'crewKit', game, dir: dataDir(), year: +year || 2026, team: okTeam(team) }) })),
     crewClip: safe(async (game, year, name) => ({ ok: true, ...await ask({ kind: 'crewClip', game, year: +year || 2026, name: String(name) }) })),
     car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
@@ -580,6 +649,6 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };
 };
-module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar;
+module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar; module.exports._driver = driver; module.exports._driverKit = driverKit; module.exports._driverClips = driverClips;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : m.kind === 'driver' ? driver(m.game) : m.kind === 'driverKit' ? driverKit(m.game, m.dir, m.suit) : m.kind === 'driverClips' ? driverClips(m.game, m.year, m.team) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
