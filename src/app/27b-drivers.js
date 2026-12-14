@@ -17,7 +17,7 @@
   A driver the game has no face for wears a black helmet.
 */
 const DM = { opt: null, optWait: null, pics: new Map(), q: [], busy: false, R: null, env: null, tab: null, cur: null, wait: null, jobs: 0 };
-const DM_V = 3; // the look of the pictures: raised, they're made again
+const DM_V = 4; // the look of the pictures: raised, they're made again
 const dmApi = () => window.api?.drivers || window.__dmStub || null; // (__dmStub: the browser copy's stand-in, for testing)
 const dmCfg = () => state.driverModels || {};
 const dmSet = () => { const d = (state.driverModels ||= { on: false }); d.list ||= {}; return d; };
@@ -170,13 +170,13 @@ function dmRefresh() {
 /** Work for the graphics card, one piece after another. Not while a session is being driven: the game needs the computer. */
 function dmQueue(work) {
   DM.jobs++; const run = (DM.chain || Promise.resolve()).then(async () => { while (typeof isLive === 'function' && isLive()) await new Promise(r => setTimeout(r, 10000)); return work(); }).finally(() => { DM.jobs--; });
-  DM.chain = run.catch(() => { }).then(() => new Promise(r => setTimeout(r, 60))); return run;
+  DM.chain = run.catch(() => { }).then(() => (document.hidden ? dmYield() : new Promise(r => setTimeout(r, 60)))); return run; // (hidden, timers are slowed to one a minute: the next one straight away)
 }
 /** Makes the pictures asked for ([{ pose, kind, key }]) of one driver: { key: address }. */
 async function dmShoot(sp, want, cup) {
   const out = {}; for (const pose of new Set(want.map(w => w.pose))) {
     const M = await dmModel(dmHolding(sp, pose, cup)); try {
-      for (const w of want.filter(x => x.pose === pose)) { const b = await new Promise(r => dmStill(M, w.kind).toBlob(r, 'image/webp', 0.9)); await dmApi().keep(w.key, new Uint8Array(await b.arrayBuffer())); (DM.urls ||= new Map()).set(w.key, out[w.key] = dmUrl(b)); }
+      for (const w of want.filter(x => x.pose === pose)) { const cv = await dmStill(M, w.kind), b = await new Promise(r => cv.toBlob(r, 'image/webp', 0.9)); await dmApi().keep(w.key, new Uint8Array(await b.arrayBuffer())); (DM.urls ||= new Map()).set(w.key, out[w.key] = dmUrl(b)); }
     } finally { M.dispose(); }
   } return out;
 }
@@ -192,8 +192,8 @@ const DM_GRADE = { value: null };
 const DM_GRADE_GL = '#include <dithering_fragment>\n{vec3 c=gl_FragColor.rgb*vec3(1.+.16*dmG.w,1.+.02*dmG.w,1.-.18*dmG.w);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,dmG.z);c=(c-.45)*dmG.y+.45;gl_FragColor.rgb=clamp(c,0.,1.);OPAQUE}';
 function dmGraded(m) {
   const was = m.onBeforeCompile, solid = !m.transparent; // (what isn't see-through never is, whatever its texture keeps in its fourth channel)
-  const key = m.customProgramCacheKey; m.customProgramCacheKey = function () { return (key.call(this) || '') + solid; };
-  m.onBeforeCompile = (q, r) => { was.call(m, q, r); q.uniforms.dmG = DM_GRADE; q.fragmentShader = 'uniform vec4 dmG;\n' + q.fragmentShader.replace('#include <dithering_fragment>', DM_GRADE_GL.replace('OPAQUE', solid ? 'gl_FragColor.a=1.;' : '')); }; return m;
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = function () { return (key.call(this) || '') + solid + (this.isMeshStandardMaterial ? 'S' + (this.userData.dm || '') : ''); };
+  m.onBeforeCompile = (q, r) => { was.call(m, q, r); q.uniforms.dmG = DM_GRADE; q.fragmentShader = 'uniform vec4 dmG;\n' + q.fragmentShader.replace('#include <dithering_fragment>', DM_GRADE_GL.replace('OPAQUE', solid ? 'gl_FragColor.a=1.;' : '')); if (m.isMeshStandardMaterial) dmStudioGL(q, m.userData.dm); }; return m;
 }
 function dmLight(M) {
   const L = dmLightNow(); DM.R.toneMappingExposure = 0.8 * 2 ** (L.bright / 40); DM_GRADE.value ||= new THREE.Vector4(); DM_GRADE.value.set(0, 1.06 + L.contrast / 100, 1.22 + L.colour / 50, 0.1 + L.warm / 50);
@@ -229,7 +229,8 @@ function dmRenderer() {
   // a photo studio's soft boxes, for what the visor and the eyes reflect
   const pm = new THREE.PMREMGenerator(R), rs = new THREE.Scene(); rs.background = new THREE.Color(0.25, 0.26, 0.28);
   const box = (x, y, z, w, h, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(i, i, i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); rs.add(m); };
-  box(-5, 3, 4, 4, 5, 4); box(5, 2, 3, 3, 5, 2); box(0, 6, 0, 6, 6, 2.5); box(3, 2, -6, 3, 5, 3); DM.env = pm.fromScene(rs, 0.03).texture; pm.dispose(); return R;
+  box(-5, 3, 4, 4, 5, 4); box(5, 2, 3, 3, 5, 2); box(0, 6, 0, 6, 6, 2.5); box(3, 2, -6, 3, 5, 3); DM.env = pm.fromScene(rs, 0.03).texture; pm.dispose();
+  const white = DM_HQ.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); white.needsUpdate = true; DM_HQ.res.value = new THREE.Vector2(1, 1); DM_HQ.w.value = new THREE.Vector3(); dmStudioOff(); return R;
 }
 /** How far a pose is turned in a view, in radians: as it was dragged, else the face looking at the camera. */
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
@@ -290,11 +291,11 @@ async function dmModel(sp) {
   const rim = new THREE.DirectionalLight(0xdfeaff, 1.2); rim.position.set(2.5, 2.5, -2.5); scene.add(key, key.target, rim);
   let top = 0, hx = 0, hz = 0; const box = {};
   for (const p of J.parts) {
-    const m = mat(p.name); if (!m) continue; const g = new THREE.BufferGeometry(); const F = (q, n) => new THREE.BufferAttribute(at(Float32Array, q), n); gone.push(m, g);
+    const m = mat(p.name); if (!m) continue; m.userData.dm = DM_SKIN.test(p.name) ? 'skin' : p.name === 'eyes' ? 'eye' : p.name === 'hair' ? 'hair' : ''; const g = new THREE.BufferGeometry(); const F = (q, n) => new THREE.BufferAttribute(at(Float32Array, q), n); gone.push(m, g);
     g.setAttribute('position', F(p.pos, 3)); g.setAttribute('normal', F(p.nor, 3)); g.setAttribute('tangent', F(p.tan, 4)); g.setAttribute('uv', F(/logo|badge/.test(p.name) && p.uv2 ? p.uv2 : p.uv, 2)); g.setIndex(new THREE.BufferAttribute(at(Uint32Array, p.idx), 1));
     dmGraded(m);
     const o = new THREE.Mesh(g, m); o.castShadow = !/lash|logo|badge|eye_sh/.test(p.name); o.receiveShadow = true; G.add(o);
-    if (p.name === 'hair') { const m2 = dmGraded(hair(true)); gone.push(m2); const o2 = new THREE.Mesh(g, m2); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
+    if (p.name === 'hair') { const m2 = hair(true); m2.userData.dm = 'hair'; dmGraded(m2); gone.push(m2); const o2 = new THREE.Mesh(g, m2); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
     if (sp.head && /^(eyes|hair|head_cutscene)$/.test(p.name)) { g.computeBoundingBox(); box[p.name] = (box[p.name] || new THREE.Box3()).union(g.boundingBox); }
     if (p.name === (sp.head ? 'head_cutscene' : 'helmet')) { g.computeBoundingBox(); const b = g.boundingBox; top = b.max.y + (sp.head ? 0.015 : 0); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
   }
@@ -302,13 +303,14 @@ async function dmModel(sp) {
   const eye = box.eyes && (box.eyes.min.y + box.eyes.max.y) / 2; if (eye && top < eye + 0.1) { top = eye + 0.137; const b = box.head_cutscene.clone(); if (box.hair) b.union(box.hair); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
   // a celebration from the podium: stood on the floor
   if (!/^happy/.test(sp.pose)) { let lo = 9; J.parts.forEach(p => { if (p.name === 'boots') { const a = at(Float32Array, p.pos); for (let i = 1; i < a.length; i += 3) lo = Math.min(lo, a[i]); } }); if (lo < 9) { G.position.y = -lo; top -= lo; } }
-  return { scene, G, pose: sp.pose, key, rim, top, hx, hz, look: J.look || 0, dispose() { key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
+  // (busy: a picture is being made of it, and it's put away once that's done)
+  return { scene, G, pose: sp.pose, key, rim, top, hx, hz, look: J.look || 0, dispose() { if (this.busy) { this.later = true; return; } key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
 }
 /** The pattern's third colour: white or near black, whichever stands off the other two. */
 function dmThird(a, b) { const l = (h) => { const q = new THREE.Color(h); return 0.3 * q.r + 0.59 * q.g + 0.11 * q.b; }; return (l(a) + l(b)) / 2 > 0.55 ? '#17181E' : '#F4F4F2'; }
 /** Draws a model on the renderer's canvas: what's in view is h metres tall around (x, y), at w x ht pixels. */
 function dmDraw(M, w, ht, { h, y, x = 0, turn = 0 }) {
-  const R = DM.R; dmLight(M); R.setSize(w, ht, false); R.setClearColor(0, 0); M.G.rotation.y = turn; const d = h / 2 / Math.tan(12 * Math.PI / 180), cam = new THREE.PerspectiveCamera(24, w / ht, 0.05, 50); cam.position.set(x, y + 0.05, d); cam.lookAt(x, y, 0); R.render(M.scene, cam);
+  const R = DM.R; dmLight(M); R.setRenderTarget(null); R.setSize(w, ht, false); R.setClearColor(0, 0); M.G.rotation.y = turn; const d = h / 2 / Math.tan(12 * Math.PI / 180), cam = new THREE.PerspectiveCamera(24, w / ht, 0.05, 50); cam.position.set(x, y + 0.05, d); cam.lookAt(x, y, 0); R.render(M.scene, cam);
 }
 const dmHeadX = (M, turn) => M.hx * Math.cos(turn) + M.hz * Math.sin(turn);
 const DM_VIEW = { full: [760, 1400], head: [512, 512], pose: [1600, 1960] };
@@ -325,10 +327,116 @@ function dmBox(M, turn) {
   const c = Math.cos(turn), n = Math.sin(turn); let x0 = 9, x1 = -9, hi = 0; M.G.children.forEach(o => { const p = o.geometry.attributes.position.array; for (let i = 0; i < p.length; i += 9) { const x = p[i] * c + p[i + 2] * n; if (x < x0) x0 = x; if (x > x1) x1 = x; if (p[i + 1] > hi) hi = p[i + 1]; } });
   return { x0, x1, hi: hi + M.G.position.y };
 }
-/** A still on a canvas: 'full' (head to boots), 'head' (chest up) or 'pose' (see DM_STANDS), drawn at twice the size and brought down. */
-function dmStill(M, kind, turn = dmTurn(M, kind)) {
+/** A still on a canvas: 'full' (head to boots), 'head' (chest up) or 'pose' (see DM_STANDS), drawn as the studio does (one at a time), or quickly where it can't. */
+async function dmStill(M, kind, turn = dmTurn(M, kind)) {
+  M.busy = (M.busy || 0) + 1; // (held until it's drawn: put away after, and the editor's view of it waits)
+  try {
+    const run = (DM.studio || Promise.resolve()).then(() => dmStudio(M, kind, turn)); DM.studio = run.catch(() => { });
+    let step = null; try { step = await run; } catch (e) { console.warn('studio picture', e.message); }
+    return step || dmQuick(M, kind, turn);
+  } finally { if (!--M.busy && M.later) { M.later = false; M.dispose(); } if (DM.tab?.isConnected) dmPaint(); }
+}
+/** The quick still: drawn once at twice the size and brought down (what the editor's view is). */
+function dmQuick(M, kind, turn) {
   let [w, h] = DM_VIEW[kind]; const V = dmFrame(M, kind, turn); w = Math.max(w, Math.ceil(h * (V.wide || 0))); dmDraw(M, w * 2, h * 2, V);
-  const step = document.createElement('canvas'); step.width = w; step.height = h; const g = step.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(DM.R.domElement, 0, 0, w, h); if (DM.tab?.isConnected) dmPaint(); return step;
+  const step = document.createElement('canvas'); step.width = w; step.height = h; const g = step.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(DM.R.domElement, 0, 0, w, h); return step;
+}
+
+// ---- the studio
+/*
+  The saved pictures are drawn as a photo studio would light them, many times over and averaged (the editor's view stays
+  the quick drawing, with the same light):
+  - the room's light (the reflections and the soft fill) reaches less into creases, the collar, under the chin and
+    between the arms and the body: worked out by lighting the model in plain white from each of `sky` directions in
+    turn, with its shadows, and keeping how much reaches each point. A little of it darkens the key light too (aoDirect).
+  - the key light is a soft box `soft` m across rather than a point: it moves over it from one drawing to the next, so
+    shadows fall off. Hair casts the shadow of its strands (hairCut: how see-through a strand's picture can be and still
+    cast one), not of the cards they're drawn on.
+  - a little light passes into the skin past the shadow's edge (wrap: red, green, blue), the skin has a slight sheen
+    (skin: roughness), and the eyes are wetter (eyes: reflections, roughness) with the soft box's catchlight.
+  - each drawing is moved by under a pixel: smooth edges. All of them, frames in all, are averaged.
+  On a slow graphics card it stops early (budget, in ms) with what it has. Same picture each time it's made again.
+*/
+const DM_STUDIO = { frames: 128, sky: 256, soft: 1.2, env: 0.85, aoDirect: 0.2, wrap: [0.1, 0.03, 0.015], skin: 0.52, eyes: [0.6, 0.06], catchlight: 6, hairCut: 0.12, budget: 4000 };
+const DM_SKIN = /^(head_cutscene|arm)$/;
+// what every driver material reads (nothing changes, in the editor's view): the room's light that reaches each point, how much of it to use
+const DM_HQ = { ao: { value: null }, res: { value: null }, k: { value: 0 }, d: { value: 0 }, w: { value: null }, c: { value: 0 } };
+function dmStudioOff() { if (!DM_HQ.white) return; DM_HQ.ao.value = DM_HQ.white; DM_HQ.k.value = DM_HQ.d.value = DM_HQ.c.value = 0; DM_HQ.w.value.set(0, 0, 0); }
+/** The studio's part of a material's shader (kind: 'skin', 'eye', 'hair' or ''). */
+function dmStudioGL(q, kind) {
+  Object.assign(q.uniforms, { dmAO: DM_HQ.ao, dmAOr: DM_HQ.res, dmAOk: DM_HQ.k, dmAOd: DM_HQ.d }); let head = 'uniform sampler2D dmAO;uniform vec2 dmAOr;uniform float dmAOk;uniform float dmAOd;\n';
+  // the room's light, less where it doesn't reach (hair less so: light gets through it); reflections hidden the same way
+  const maps = THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getLightProbeIndirectIrradiance', 'iblIrradiance += dmAo * getLightProbeIndirectIrradiance')
+    .replace('radiance += getLightProbeIndirectRadiance( geometry.viewDir, geometry.normal, material.specularRoughness, maxMipLevel );', 'radiance += DMSO(material.specularRoughness) * getLightProbeIndirectRadiance( geometry.viewDir, geometry.normal, material.specularRoughness, maxMipLevel );')
+    .replace('clearcoatRadiance += getLightProbeIndirectRadiance', 'clearcoatRadiance += DMSO(material.clearcoatRoughness) * getLightProbeIndirectRadiance');
+  let f = q.fragmentShader.replace('#include <lights_fragment_maps>', `float dmAo=mix(1.,texture2D(dmAO,gl_FragCoord.xy/dmAOr).r,dmAOk*${kind === 'hair' ? '.4' : '1.'});\n#define DMSO(r) clamp(pow(max(dot(geometry.normal,geometry.viewDir),0.)+dmAo,exp2(-16.*(r)-1.))-1.+dmAo,0.,1.)\n${maps}`)
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse*=mix(1.,dmAo,dmAOd);' + (kind === 'eye' ? '\n#if NUM_DIR_LIGHTS > 0\n{vec3 hr=reflect(-geometry.viewDir,geometry.normal);reflectedLight.directSpecular+=vec3(pow(max(dot(hr,directionalLights[0].direction),0.),70.)*dmC);}\n#endif' : ''));
+  if (kind === 'skin') { q.uniforms.dmW = DM_HQ.w; head += 'uniform vec3 dmW;\n'; f = f.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = directLight.color * clamp((dot(geometry.normal,directLight.direction)+dmW)/(1.+dmW),0.,1.);')); }
+  if (kind === 'eye') { q.uniforms.dmC = DM_HQ.c; head += 'uniform float dmC;\n'; }
+  q.fragmentShader = head + f;
+}
+/** Lets the rest of Pitwall have a turn: by message, not a timer (timers are slowed to one a second or less while the window's hidden or minimised). */
+const dmYield = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+/** A point of a sequence spread evenly however many are taken (i from 1; b: a prime). */
+const dmHalton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+/** The studio's still (see DM_STUDIO), or null where the graphics card can't add up pictures finely enough. */
+async function dmStudio(M, kind, turn) {
+  const R = DM.R, S = DM_STUDIO; if (!R?.capabilities.isWebGL2 || !R.extensions.get('EXT_color_buffer_float')) return null;
+  let [w, h] = DM_VIEW[kind]; const V = dmFrame(M, kind, turn); w = Math.max(w, Math.ceil(h * (V.wide || 0))); const W = w * 2, H = h * 2;
+  const meshes = []; M.G.traverse(x => { if (x.isMesh) meshes.push(x); }); dmLight(M); const made = [], T = {}, auto = R.autoClear, env = M.scene.environment, k0 = M.key.position.clone();
+  const rt = (a, b, o = {}) => { const x = new THREE.WebGLRenderTarget(a, b, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, stencilBuffer: false, ...o }); made.push(x); return x; };
+  const keep = meshes.map(x => [x, x.material, x.visible, x.customDepthMaterial]), mats = [...new Set(meshes.map(x => x.material))].filter(m => m.isMeshStandardMaterial), was = mats.map(m => [m, m.envMapIntensity, m.roughness]);
+  try {
+    M.G.rotation.y = turn; M.G.updateMatrixWorld(true); const d = V.h / 2 / Math.tan(12 * Math.PI / 180), cam = new THREE.PerspectiveCamera(24, W / H, 0.05, 50); cam.position.set(V.x || 0, V.y + 0.05, d); cam.lookAt(V.x || 0, V.y, 0); cam.updateMatrixWorld();
+    // the room's light at the picture's own size (it changes slowly); the picture at twice it, as the quick one
+    T.skyOne = rt(w, h); T.skySum = rt(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); T.ao = rt(w, h, { depthBuffer: false }); T.one = rt(W, H); T.sum = rt(W, H, { type: THREE.HalfFloatType, depthBuffer: false }); T.one.texture.encoding = THREE.sRGBEncoding; // (as the screen has it)
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); quad.frustumCulled = false; qs.add(quad); made.push(quad.geometry);
+    const sh = (frag, o = {}) => { const m = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `uniform sampler2D t;uniform float k;varying vec2 u;void main(){${frag}}`, depthTest: false, depthWrite: false, toneMapped: false, ...o }); made.push(m); return m; };
+    const addM = sh('gl_FragColor=texture2D(t,u)*k;', { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+    const pass = (m, t, k, to) => { m.uniforms.t.value = t; m.uniforms.k.value = k; quad.material = m; R.setRenderTarget(to); R.autoClear = false; R.render(qs, qc); R.autoClear = true; };
+    const fresh = (to) => { R.setRenderTarget(to); R.setClearColor(0, 0); R.clear(); }, px = new Uint8Array(4), wait = (to) => R.readRenderTargetPixels(to, 0, 0, 1, 1, px); // (waits for the card to catch up)
+    const pause = async () => { R.setRenderTarget(null); dmStudioOff(); await dmYield(); }; // (the rest of Pitwall gets a turn, and draws on the screen as it always does)
+    fresh(T.skySum); if (R.getContext().checkFramebufferStatus(R.getContext().FRAMEBUFFER) !== R.getContext().FRAMEBUFFER_COMPLETE) return null;
+    // ---- 1. how much of the room's light reaches each point: the model in plain white (hair and lashes cut out by their pictures, what's see-through left out), lit from one direction at a time
+    const cut = (m, a) => { const x = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: a }); made.push(x); return x; };
+    const white = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false }); made.push(white);
+    const strands = (m) => m.map && (m.alphaTest > 0 || (m.userData.dm === 'hair' && !m.transparent));
+    for (const [x, m] of keep) {
+      if (!m.isMeshStandardMaterial || m.transparent || m.depthWrite === false) { x.visible = false; continue; }
+      if (!strands(m)) { x.material = white; continue; }
+      const a = m.alphaTest || 0.38, c = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, map: m.map, toneMapped: false }); made.push(c); // (counted whole where it's there: see-through, it would count as lit more than it is)
+      c.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', `if(texture2D(map,vUv).a<${a.toFixed(3)})discard;`); }; c.customProgramCacheKey = () => 'dmcut' + a; x.material = c; x.customDepthMaterial = cut(m, a);
+    }
+    const box = new THREE.Box3().setFromObject(M.G), mid = box.getCenter(new THREE.Vector3()), rad = box.getSize(new THREE.Vector3()).length() / 2 + 0.05;
+    const sky = new THREE.DirectionalLight(0xffffff, 1); sky.castShadow = true; sky.shadow.mapSize.set(2048, 2048); Object.assign(sky.shadow.camera, { left: -rad, right: rad, top: rad, bottom: -rad, near: 0.05, far: rad * 2 + 1 }); sky.shadow.camera.updateProjectionMatrix(); sky.shadow.bias = -0.0003; sky.shadow.normalBias = 0.006; sky.target.position.copy(mid);
+    M.scene.environment = null; M.key.visible = M.rim.visible = false; M.scene.add(sky, sky.target); const t0 = performance.now(); let n = 0;
+    try {
+      while (n < S.sky) {
+        const z = 1 - 2 * dmHalton(n + 1, 2), a = 2 * Math.PI * dmHalton(n + 1, 3), s = Math.sqrt(1 - z * z); sky.position.set(mid.x + s * Math.cos(a) * (rad + 0.5), mid.y + z * (rad + 0.5), mid.z + s * Math.sin(a) * (rad + 0.5));
+        fresh(T.skyOne); R.render(M.scene, cam); pass(addM, T.skyOne.texture, 1 / S.sky, T.skySum); n++;
+        if (n % 16 === 0 && n < S.sky) { wait(T.skyOne); if (n >= 32 && performance.now() - t0 > S.budget * 0.35) break; await pause(); }
+      }
+    } finally { M.scene.remove(sky, sky.target); sky.shadow.map?.dispose(); M.scene.environment = env; M.key.visible = M.rim.visible = true; for (const [x, m, v, cd] of keep) { x.material = m; x.visible = v; x.customDepthMaterial = cd; } }
+    // the share that reaches each point: the light from all round lands on a surface a quarter as strongly as light facing it
+    pass(sh('vec4 c=texture2D(t,u);float a=c.a>0.?min(1.,c.r/c.a*4.):1.;gl_FragColor=vec4(a,a,a,1.);'), T.skySum.texture, 1, T.ao);
+    // ---- 2. the picture, frames times, each with the key light somewhere else on its soft box and a little apart
+    for (const m of mats) { m.envMapIntensity *= S.env; if (m.userData.dm === 'eye') { m.envMapIntensity = S.eyes[0]; m.roughness = S.eyes[1]; } if (m.userData.dm === 'skin') m.roughness = S.skin; }
+    for (const [x, m] of keep) if (m.userData?.dm === 'hair' && !m.transparent && m.map) x.customDepthMaterial = cut(m, S.hairCut);
+    const at = M.key.target.position, dir = k0.clone().sub(at).normalize(), e1 = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize(), e2 = new THREE.Vector3().crossVectors(e1, dir);
+    const on = () => { DM_HQ.ao.value = T.ao.texture; DM_HQ.res.value.set(W, H); DM_HQ.k.value = 1; DM_HQ.d.value = S.aoDirect; DM_HQ.w.value.fromArray(S.wrap); DM_HQ.c.value = S.catchlight; };
+    fresh(T.sum); const t1 = performance.now(); let f = 0;
+    while (f < S.frames) {
+      const r = Math.sqrt(dmHalton(f + 1, 5)) * S.soft / 2, a = 2 * Math.PI * dmHalton(f + 1, 7); M.key.position.copy(k0).addScaledVector(e1, Math.cos(a) * r).addScaledVector(e2, Math.sin(a) * r); M.G.rotation.y = turn;
+      cam.setViewOffset(W, H, dmHalton(f + 1, 2) - 0.5, dmHalton(f + 1, 3) - 0.5, W, H); on(); fresh(T.one); R.render(M.scene, cam); pass(addM, T.one.texture, 1 / S.frames, T.sum); f++;
+      if (f % 8 === 0 && f < S.frames) { wait(T.one); if (f >= 24 && performance.now() - t1 > S.budget * 0.65) break; await pause(); }
+    }
+    // the average, on the canvas and brought down to the picture's size
+    R.setRenderTarget(null); R.setSize(W, H, false); R.setClearColor(0, 0); R.clear(); pass(sh('gl_FragColor=min(texture2D(t,u)*k,vec4(1.));', { blending: THREE.NoBlending }), T.sum.texture, S.frames / f, null);
+    const step = document.createElement('canvas'); step.width = w; step.height = h; const g = step.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(R.domElement, 0, 0, w, h); return step;
+  } finally {
+    for (const [m, e, r] of was) { m.envMapIntensity = e; m.roughness = r; } for (const [x, , , cd] of keep) x.customDepthMaterial = cd; M.key.position.copy(k0); R.autoClear = auto; R.setRenderTarget(null); dmStudioOff();
+    for (const x of made) x.dispose();
+  }
 }
 
 // ---- the Editor's Driver tab
@@ -430,7 +538,7 @@ async function dmShow() {
   }));
 }
 function dmPaint() {
-  const cv = DM.tab?.querySelector('#dm-cv'), v = DM.tab?.querySelector('#dm-view'); if (!DM.cur || !cv || !v.clientWidth || ED.tab !== 'driver') return; const M = DM.cur, k = Math.min(2, (window.devicePixelRatio || 1) * 1.5), w = Math.round(v.clientWidth * k), h = Math.round(v.clientHeight * k), turn = dmTurn(M, DMT.zoom);
+  const cv = DM.tab?.querySelector('#dm-cv'), v = DM.tab?.querySelector('#dm-view'); if (!DM.cur || DM.cur.busy || !cv || !v.clientWidth || ED.tab !== 'driver') return; const M = DM.cur, k = Math.min(2, (window.devicePixelRatio || 1) * 1.5), w = Math.round(v.clientWidth * k), h = Math.round(v.clientHeight * k), turn = dmTurn(M, DMT.zoom);
   const room = DMT.zoom === 'full' && (M.hi ??= dmBox(M, 0).hi) + 0.25; dmDraw(M, w, h, room ? { h: Math.max(room, 2 / (w / h)), y: Math.max(room, 2 / (w / h)) / 2 - 0.16, turn } : { h: 0.62, y: M.top - 0.24, x: dmHeadX(M, turn), turn });
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const g = cv.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(DM.R.domElement, 0, 0);
 }
@@ -447,7 +555,7 @@ async function dmClick(e) {
   if (a === 'light0') { delete dmSet().light; dmLights(); dmPaint(); dmChanged(); }
   if (a === 'poses' || a === 'back') { DMT.page = a === 'poses' ? 'poses' : 'driver'; DMT.pose = null; dmBuild(); }
   if (a === 'game') { const r = await edApi().pickGame(); if (r?.ok) { DM.opt = null; dmTabMount(ED.root); } else if (r?.error) toast(r.error); }
-  if ((a === 'save-full' || a === 'save-head') && DM.cur) { const cv = dmStill(DM.cur, a.slice(5)); const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (await edApi().savePng(new Uint8Array(await b.arrayBuffer()), dmName(career(), DMT.id) + (a === 'save-head' ? ' profile' : ''))) toast('Picture saved'); }
+  if ((a === 'save-full' || a === 'save-head') && DM.cur) { const cv = await dmStill(DM.cur, a.slice(5)); const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (await edApi().savePng(new Uint8Array(await b.arrayBuffer()), dmName(career(), DMT.id) + (a === 'save-head' ? ' profile' : ''))) toast('Picture saved'); }
   if (a === 'grid') dmGrid();
 }
 function dmChange(e) {
