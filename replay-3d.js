@@ -40,13 +40,15 @@ function folderOf(game, id, name) {
   return null;
 }
 // ---- archives
-function opener(game, id, name) {
+function opener(game, id, name, wide = false) {
   const at = [path.join(game, TRACKS), path.join(game, 'swofty-cache/overlay', TRACKS)]; const want = folderOf(game, id, name);
   const A = []; const add = (f) => { try { const b = fs.readFileSync(f); const E = readErp(b); A.push({ b, E, m: new Map(E.res.map(r => [r.id + '|' + r.type, r])) }); } catch { /* not there */ } };
   for (const root of at) { const d = path.join(root, want); if (!fs.existsSync(d)) continue; add(path.join(d, 'wep', want + '_common.erp')); add(path.join(d, want + '_common.erp')); if (!A.length) add(path.join(d, want + '.erp')); if (A.length) break; }
   if (!A.length) { const m = modFile(want); if (m) add(m); }
   if (!A.length) return null;
-  return { get: (k, type) => { for (const a of A) { const r = a.m.get(k + '|' + type); if (r) return { A: a, r }; } return null; }, all: (type) => A.flatMap(a => a.E.res.filter(r => r.type === type).map(r => ({ A: a, r }))), fr: (h, i) => fragOf(h.A.b, h.A.E, h.r.frags[i]) };
+  // with the scenery: the series' own file too, for its garages (their insides, each team's walls and doors, the stands on the pit wall); only its garage layers are read from it
+  if (wide) for (const root of at) { const d = path.join(root, want, 'wep'); const f = ['_f1_26', '_f1'].map(x => path.join(d, want + x + '.erp')).find(x => fs.existsSync(x)); if (!f) continue; const n = A.length; add(f); if (A.length > n) A[n].series = true; break; }
+  return { get: (k, type) => { for (const a of A) { const r = a.m.get(k + '|' + type); if (r) return { A: a, r }; } return null; }, all: (type) => A.flatMap(a => a.E.res.filter(r => r.type === type && (!a.series || type !== 'WOInstances' || /objects_garages/.test(r.id))).map(r => ({ A: a, r }))), fr: (h, i) => fragOf(h.A.b, h.A.E, h.r.frags[i]) };
 }
 /** Where a track's files are, and when they last changed: null if the game doesn't have it. */
 function trackFile(game, id, name) {
@@ -68,7 +70,7 @@ function layer(d) {
 }
 
 function build(game, id, name, wide) {
-  const G = opener(game, id, name); if (!G) throw new Error('F1 25 has no such track here'); const { get, all, fr } = G;
+  const G = opener(game, id, name, wide); if (!G) throw new Error('F1 25 has no such track here'); const { get, all, fr } = G;
   const bins = []; let off = 0; const pack = (B) => { if (!Buffer.isBuffer(B)) B = Buffer.from(B.buffer, B.byteOffset, B.byteLength); const a = off; bins.push(B); off += B.length; const p = (4 - off % 4) % 4; if (p) { bins.push(Buffer.alloc(p)); off += p; } return [a, B.length]; };
   const J = { mats: {}, tex: {}, inst: [], ground: [], road: [], pit: [] };
 
@@ -271,7 +273,7 @@ function build(game, id, name, wide) {
     for (let k = 0; k < seen.length; k++) { if (seen[k]) continue; const p = lap[(k + 16) * EVERY % n]; for (const [sg, hgt] of [[outer, 5], [-outer, 5], [outer, 11], [-outer, 11]]) { const d = edge(p, sg) + 3; put([p[0] + p[3] * sg * d, p[1] + hgt, p[2] + p[5] * sg * d], true); if (seen[k]) break; } }
     return out;
   }
-  /** Everything past the barriers, for the scenery (dev mode, when asked for): the rest of the ground, every object, and the cloud in the sky. */
+  /** Everything past the barriers, for the scenery (when it's switched on): the rest of the ground, every object (the garages with their insides too), and the cloud in the sky. */
   function scenery() {
     const E0 = J.env = { land: [], inst: [] };
     // the ground past the barriers: every triangle the replay leaves out
@@ -291,7 +293,7 @@ function build(game, id, name, wide) {
     const G1 = {}; const from = (x, z) => { let d = 1e9; for (let i = 0; i < lap.length; i += 8) d = Math.min(d, (lap[i][0] - x) ** 2 + (lap[i][2] - z) ** 2); return Math.sqrt(d); };
     for (const L of all('WOInstances')) {
       const ln = L.r.id.split('/').pop(); if (/cutscene|podium|firework|vfx|-sky|-sm\.layer|lightprobe|animations|drs\.layer|xmode|chequered|intro|career/.test(ln)) continue; let R; try { R = layer(fr(L, 0)); } catch { continue; }
-      for (const I of R?.instances || []) { if (!/RenderModel/.test(I.template)) continue; const md = I.overrides?.Model?.model; if (typeof md !== 'string') continue; const f = md.split('?')[0].split('/').slice(-2).join('/'); if (LAID.test(f) || /shadow_?only|_proxy|occlu/.test(f)) continue; const T = I.overrides.WorldObject?.transform || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; const g = G1[md + '|' + (I.overrides.Model['mat binding'] || '')] ||= { T: [], d: 1e9 }; g.T.push(T); g.d = Math.min(g.d, from(T[12], T[14])); }
+      for (const I of R?.instances || []) { if (!/RenderModel/.test(I.template) || /_career$/.test(I.name || '')) continue; /* (a garage's walls in career mode stand where the team's own are) */ const md = I.overrides?.Model?.model; if (typeof md !== 'string') continue; const f = md.split('?')[0].split('/').slice(-2).join('/'); if (LAID.test(f) || /shadow_?only|_proxy|occlu/.test(f)) continue; const T = I.overrides.WorldObject?.transform || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; const g = G1[md + '|' + (I.overrides.Model['mat binding'] || '')] ||= { T: [], d: 1e9 }; g.T.push(T); g.d = Math.min(g.d, from(T[12], T[14])); }
     }
     for (const [k, G2] of Object.entries(G1)) {
       const [md, mb] = k.split('|'), tree = /speedtree|\/spt?_/.test(md), B = bind(mb || md.replace(/\.idf.*/, '.emb?context=default')); let s = null;
@@ -649,6 +651,6 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };
 };
-module.exports._build = build; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar; module.exports._driver = driver; module.exports._driverKit = driverKit; module.exports._driverClips = driverClips;
+module.exports._build = build; module.exports._open = opener; module.exports._layer = layer; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar; module.exports._driver = driver; module.exports._driverKit = driverKit; module.exports._driverClips = driverClips;
 
 if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : m.kind === 'driver' ? driver(m.game) : m.kind === 'driverKit' ? driverKit(m.game, m.dir, m.suit) : m.kind === 'driverClips' ? driverClips(m.game, m.year, m.team) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.9.0
+
+- **A smoother 3D replay.** Each car is now drawn in far fewer pieces once it's more than a few metres away, and casts its shadow from one simple shape. In a busy view, such as the middle of the grid at the start, a picture takes about half as long to draw.
+- **Garages with their insides.** With Scenery on, every team's garage is furnished as in the game: the team's colours and logos on the walls, benches, monitors, tyre racks and lights. Each team also has its stand on the pit wall and its markings in the pit box.
+- **No more snapping in Race Prediction.** Cars used to jump sideways or jerk backwards to get out of each other's way. Now they look a few seconds ahead at where the others and the edges of the track will be, and move across in good time. Where there's no room to go beside, a car eases off and tucks in behind. This also applies to recordings from before 8.0.
+- **A new strategy editor.** Change strategy now uses the strategy bar. Right-click a tyre to pick its compound, drag a stop along the bar to choose its lap, and use Add stint or Remove stint. The laps always add up to the race distance, and stops already made stay where they are. It opens right in the right-click menu.
+- **The right-click menu works in full screen.** Right-clicking a car in a full-screen Race Prediction replay now opens the menu.
+
 ## 8.8.0
 
 - **Drivers in the cars.** Every car in the 3D replay has its driver in the team's suit and gloves. Their hands stay on the wheel and steer with it, using each team's own moves from the game. Now and then they press a button on the wheel, put the pit limiter on at the pit entry, shake a fist after contact that did damage, and wave after the finish.

@@ -196,15 +196,42 @@ function prPlansHtml(c, P) {
   const edit = P.editPlan;
   return `<table class="pr-t"><tr><th>Driver</th><th style="width:44%">Plan (${n} laps)</th><th>Race pace</th><th>Change</th><th>Mode</th><th></th></tr>${P.sc.grid.map(d => {
     const p = prPlanOf(B, P.sc, d, P.seed), x = B.drivers[d]; const pace = Math.round((B.G[p.seq[0]]?.base ?? B.lapMs) + x.off + (P.sc.pace[d] || 0) + B.fuel0 / 2 * FUEL_MS);
-    return `<tr class="${d === PLAYER ? 'me' : ''}"><td><span class="pr-tc" style="background:${teamColor(s, d) || '#888'}"></span>${prName(s, d)}${x.est ? ' <span class="muted" style="font-size:11px">est.</span>' : ''}</td><td>${bar(p)}</td><td class="num">${fmtLap(pace)}</td><td>${paceSel(d)}</td><td>${modeSel(d)}</td><td style="text-align:right">${P.sc.plan[d] ? '<span class="pr-ed">changed</span> ' : ''}<a href="#" data-act="pr-plan-edit" data-d="${d}">edit</a></td></tr>${edit === d ? `<tr><td colspan="6">${prPlanEditor(B, p, d)}</td></tr>` : ''}`;
+    return `<tr class="${d === PLAYER ? 'me' : ''}"><td><span class="pr-tc" style="background:${teamColor(s, d) || '#888'}"></span>${prName(s, d)}${x.est ? ' <span class="muted" style="font-size:11px">est.</span>' : ''}</td><td>${bar(p)}</td><td class="num">${fmtLap(pace)}</td><td>${paceSel(d)}</td><td>${modeSel(d)}</td><td style="text-align:right">${P.sc.plan[d] ? '<span class="pr-ed">changed</span> ' : ''}<a href="#" data-act="pr-plan-edit" data-d="${d}">edit</a></td></tr>${edit === d && P.sed?.d === d ? `<tr><td colspan="6">${prPlanEditor()}</td></tr>` : ''}`;
   }).join('')}</table>`;
 }
-/** The plan editor: each stint's tyre and laps (the last runs to the flag). */
-function prPlanEditor(B, p, d) {
-  const opts = (v) => [16, 17, 18, 7, 8].map(k => `<option value="${k}" ${+v === k ? 'selected' : ''}>${{ 16: 'Soft', 17: 'Medium', 18: 'Hard', 7: 'Intermediate', 8: 'Wet' }[k]}</option>`).join('');
-  return `<div class="row pr-plan-ed" data-d="${d}" style="gap:8px;flex-wrap:wrap;align-items:center;font-size:13px">${p.seq.map((k, i) => `<span class="pr-st">Stint ${i + 1} <select data-i="${i}" class="pr-st-c">${opts(k)}</select> <input type="number" class="pr-st-l" data-i="${i}" min="1" max="${B.n}" value="${p.lens[i]}" style="width:56px"> laps</span>`).join('')}
-    <button class="btn sm ghost" data-act="pr-st-add">+ stint</button>${p.seq.length > 1 ? '<button class="btn sm ghost" data-act="pr-st-del">− stint</button>' : ''}<button class="btn sm primary" data-act="pr-plan-save" data-d="${d}">Save</button><a href="#" data-act="pr-plan-def" data-d="${d}">their best plan</a></div>`;
+/*
+  The plan editor: the strategy bar itself. Right-click a tyre for its compound; drag a stop's tyre along the bar for the lap
+  it's made on; + stint splits the last stint in two, − stint drops it. The last stint always runs to the flag, so the laps
+  always add up. Stops already made (before min, the lap the race has got to) stay where they are.
+*/
+const PR_TYRES = [16, 17, 18, 7, 8];
+function prSedOpen(d, where) { const P = PR; const p = prPlanOf(P.B, P.sc, d, P.seed); P.sed = { d, seq: [...p.seq], lens: [...p.lens], min: RP?.pred ? Math.max(1, prLeadLap()) : 1, where }; }
+function prSedHtml() {
+  const E = PR?.sed; if (!E) return ''; const n = PR.B.n; let a = 0; const stints = E.seq.map((c, k) => { const x = { c, from: a + 1, to: a + E.lens[k] }; a += E.lens[k]; return x; });
+  const bar = stintBar(stints, n).replace('<div class="sb-start">', '<div class="sb-start" data-sk="0" title="Right-click: the tyre">').replace(/<div class="sb-stop([^"]*)"/g, ((k) => (m, c) => `<div class="sb-stop${c}${stints[++k].from <= E.min ? ' fixed' : ''}" data-sk="${k}" title="Drag: the lap it pits · right-click: the tyre"`)(0));
+  return `<div class="pr-sed" data-d="${E.d}">${bar}<div class="pr-sed-b"><button class="btn sm ghost" data-act="pr-st-add">Add stint</button><button class="btn sm ghost" data-act="pr-st-del" ${E.seq.length > 1 && stints[stints.length - 1].from > E.min ? '' : 'disabled'}>Remove stint</button><span style="flex:1"></span><a href="#" data-act="pr-plan-def" data-d="${E.d}">their best plan</a><button class="btn sm ghost" data-act="pr-plan-x">Cancel</button><button class="btn sm primary" data-act="pr-plan-save">Save</button></div></div>`;
 }
+function prSedDraw() { const el = document.querySelector('.pr-sed'); if (el) el.outerHTML = prSedHtml(); }
+function prPlanEditor() { return prSedHtml(); }
+/** The compound picker, over the tyre right-clicked. */
+function prSedPick(k, e) {
+  const E = PR?.sed; if (!E) return; let a = 0; for (let j = 0; j < k; j++) a += E.lens[j]; if (a + 1 < E.min && k < E.seq.length - 1) return toast('That stint is already run'); document.getElementById('pr-sed-pick')?.remove();
+  const el = document.createElement('div'); el.id = 'pr-sed-pick'; el.className = 'pr-sed-pick'; el.innerHTML = PR_TYRES.map(c => `<button data-c="${c}" class="${E.seq[k] === c ? 'on' : ''}">${tyreIcon(c, 20)} ${{ 16: 'Soft', 17: 'Medium', 18: 'Hard', 7: 'Intermediate', 8: 'Wet' }[c]}</button>`).join('');
+  (document.fullscreenElement || document.body).appendChild(el); el.style.left = Math.min(e.clientX, innerWidth - 170) + 'px'; el.style.top = Math.min(e.clientY, innerHeight - el.offsetHeight - 6) + 'px';
+  el.addEventListener('mousedown', (ev) => ev.stopPropagation(), true); el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  el.addEventListener('click', (ev) => { const b = ev.target.closest('[data-c]'); if (!b) return; E.seq[k] = +b.dataset.c; el.remove(); prSedDraw(); });
+  setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('#pr-sed-pick')) { el.remove(); document.removeEventListener('mousedown', off, true); } }, true), 0);
+}
+document.addEventListener('contextmenu', (e) => { const t = e.target.closest?.('.pr-sed [data-sk]'); if (!t) return; e.preventDefault(); e.stopPropagation(); prSedPick(+t.dataset.sk, e); }, true);
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target.closest?.('.pr-sed .sb-stop[data-sk]'); if (!t || e.button !== 0 || t.classList.contains('fixed')) return; e.preventDefault(); const E = PR.sed, k = +t.dataset.sk, bar = t.closest('.stint-bar'), n = PR.B.n;
+  const move = (ev) => {
+    const r = bar.getBoundingClientRect(); let a = 0; for (let j = 0; j < k - 1; j++) a += E.lens[j]; const end = a + E.lens[k - 1] + E.lens[k]; // (the laps the two stints either side of the stop share)
+    const lap = Math.max(a + 1, E.min, Math.min(end - 1, Math.round((ev.clientX - r.left) / r.width * n))); if (lap <= a || lap >= end) return; if (a + E.lens[k - 1] === lap) return; E.lens[k - 1] = lap - a; E.lens[k] = end - lap; prSedDraw();
+  };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.body.classList.remove('pr-sed-drag'); };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.body.classList.add('pr-sed-drag');
+}, true);
 /** The result, once the race is run (or asked for): each driver opens their race, as the race debrief shows it. */
 function prResultHtml(c, P) {
   if (!P.sim || !(P.shownEnd || P.showRes)) return `<div class="row" style="justify-content:flex-end;margin:-6px 0 6px"><a href="#" data-act="pr-show-res" class="muted" style="font-size:12px">Show the result now</a></div>`;
@@ -255,7 +282,7 @@ function prMenu(i, e) {
     <button class="pm-it" data-pm="retire">Retire the car</button>
     <hr><button class="pm-it" data-pm="hide">Hide or show in the view</button>
     <div class="pm-it muted" style="font-size:12px">Esc: carry on without a change</div>`;
-  document.body.appendChild(el); P.menu.pace = P.sc.pace[d] || 0;
+  (document.fullscreenElement || document.body).appendChild(el); P.menu.pace = P.sc.pace[d] || 0;
   const W = innerWidth, H = innerHeight, mx = e?.clientX ?? W / 2, my = e?.clientY ?? H / 2; el.style.left = Math.min(mx, W - 300) + 'px'; el.style.top = Math.max(8, Math.min(my, H - el.offsetHeight - 8)) + 'px';
   el.addEventListener('click', (ev) => { const b = ev.target.closest('[data-pm]'); if (b) prMenuPick(b.dataset.pm, b.dataset); });
   el.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -265,17 +292,17 @@ function prMenu(i, e) {
   setTimeout(() => { document.addEventListener('mousedown', prMenuOutside, true); document.addEventListener('keydown', prMenuKey, true); }, 0);
 }
 const prPaceLabel = (v) => v ? `${Math.abs(v / 1000).toFixed(1)} s / lap ${v < 0 ? 'quicker' : 'slower'}` : 'as forecast';
-function prMenuOutside(ev) { if (!ev.target.closest('#pr-menu')) prMenuClose(true); }
+function prMenuOutside(ev) { if (!ev.target.closest('#pr-menu, #pr-sed-pick')) prMenuClose(true); }
 function prMenuKey(ev) { if (ev.key === 'Escape') { ev.preventDefault(); prMenuClose(true); } }
 function prMenuClose(resume) {
-  document.getElementById('pr-menu')?.remove(); document.removeEventListener('mousedown', prMenuOutside, true); document.removeEventListener('keydown', prMenuKey, true);
+  document.getElementById('pr-menu')?.remove(); document.getElementById('pr-sed-pick')?.remove(); if (PR?.sed?.where === 'menu') PR.sed = null; document.removeEventListener('mousedown', prMenuOutside, true); document.removeEventListener('keydown', prMenuKey, true);
   const m = PR?.menu; if (!m) return; PR.menu = null; if (resume && m.was && RP?.pred) { RP.playing = true; replayLoop(); }
 }
 function prMenuPick(k, v) {
   const P = PR, m = P.menu; if (!m) return; const d = m.d, lap = m.lap;
   if (k === 'pace') { m.pace = Math.max(-1500, Math.min(1500, m.pace + +v.v)); document.getElementById('pm-pace').textContent = prPaceLabel(m.pace); return; }
   if (k === 'hide') { replayToggle(m.i); R3.dirty = true; r3Tv(true); prMenuClose(true); return; }
-  if (k === 'plan') { prMenuClose(false); P.editPlan = d; render(); setTimeout(() => document.querySelector(`.pr-plan-ed[data-d="${d}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); return; }
+  if (k === 'plan') { prSedOpen(d, 'menu'); const el = document.getElementById('pr-menu'); el.classList.add('wide'); el.innerHTML = el.querySelector('.pm-h').outerHTML + '<div class="pm-sedw">' + prSedHtml() + '</div>'; el.style.left = Math.max(8, Math.min(parseFloat(el.style.left), innerWidth - el.offsetWidth - 8)) + 'px'; el.style.top = Math.max(8, Math.min(parseFloat(el.style.top), innerHeight - el.offsetHeight - 8)) + 'px'; return; }
   const was = m.was; prMenuClose(false);
   const evt = { pit: { kind: 'pit', c: +v.c }, 'pace-set': { kind: 'pace', v: m.pace }, mode: { kind: 'mode', v: v.v }, wing: { kind: 'wing' }, pen: { kind: 'pen', s: v.v === 'dt' ? 'dt' : +v.v }, retire: { kind: 'retire' } }[k]; if (!evt) return;
   prChange((sc) => sc.ev.push({ lap, d, ...evt }), prLeadLap());
@@ -313,13 +340,13 @@ Object.assign(actions, {
   'pr-pace'(el) { const d = el.dataset.d, v = +el.value; prChange((sc) => { if (v) sc.pace[d] = v; else delete sc.pace[d]; }); },
   'pr-mode'(el) { const d = el.dataset.d, v = el.value; prChange((sc) => { if (v) sc.mode[d] = v; else delete sc.mode[d]; }); },
   'pr-plans-reset'() { prChange((sc) => { sc.plan = {}; sc.pace = {}; sc.mode = {}; }); },
-  'pr-plan-edit'(el) { PR.editPlan = PR.editPlan === el.dataset.d ? null : el.dataset.d; render(); },
-  'pr-st-add'(el) { const box = el.closest('.pr-plan-ed'), d = box.dataset.d; const p = prPlanRead(box); const L = p.lens[p.lens.length - 1]; if (L < 2) return; p.lens[p.lens.length - 1] = Math.ceil(L / 2); p.lens.push(Math.floor(L / 2)); p.seq.push(p.seq[p.seq.length - 1] === 18 ? 17 : 18); PR.sc.plan[d] = p; render(); },
-  'pr-st-del'(el) { const box = el.closest('.pr-plan-ed'), d = box.dataset.d; const p = prPlanRead(box); const L = p.lens.pop(); p.seq.pop(); p.lens[p.lens.length - 1] += L; PR.sc.plan[d] = p; render(); },
-  'pr-plan-save'(el) { const box = el.closest('.pr-plan-ed'), d = box.dataset.d; const p = prPlanRead(box); const tot = p.lens.reduce((a, v) => a + v, 0); p.lens[p.lens.length - 1] += PR.B.n - tot; if (p.lens[p.lens.length - 1] < 1) { toast(`The stints come to more than ${PR.B.n} laps`); return; } PR.editPlan = null; prChange((sc) => { sc.plan[d] = p; }, prLeadLap()); },
-  'pr-plan-def'(el) { const d = el.dataset.d; PR.editPlan = null; prChange((sc) => { delete sc.plan[d]; }); },
+  'pr-plan-edit'(el) { const d = el.dataset.d; if (PR.editPlan === d) { PR.editPlan = null; PR.sed = null; } else { PR.editPlan = d; prSedOpen(d, 'page'); } render(); },
+  'pr-st-add'() { const E = PR?.sed; if (!E) return; const k = E.lens.length - 1, L = E.lens[k]; let a = 0; for (let j = 0; j < k; j++) a += E.lens[j]; const from = Math.max(a + 1, E.min); const left = a + L - from + 1; if (left < 2) return toast('No laps left for another stint'); const cut = from - a - 1 + Math.ceil(left / 2); E.lens[k] = cut; E.lens.push(L - cut); E.seq.push(E.seq[k] === 18 ? 17 : 18); prSedDraw(); },
+  'pr-st-del'() { const E = PR?.sed; if (!E || E.seq.length < 2) return; const L = E.lens.pop(); E.seq.pop(); E.lens[E.lens.length - 1] += L; prSedDraw(); },
+  'pr-plan-x'() { const E = PR?.sed; if (!E) return; if (E.where === 'menu') return prMenuClose(true); PR.sed = null; PR.editPlan = null; render(); },
+  'pr-plan-save'() { const E = PR?.sed; if (!E) return; const p = { seq: [...E.seq], lens: [...E.lens] }, d = E.d; p.lens[p.lens.length - 1] = Math.max(1, PR.B.n - p.lens.slice(0, -1).reduce((x, v) => x + v, 0)); const menu = E.where === 'menu', was = PR.menu?.was; PR.sed = null; PR.editPlan = null; if (menu) prMenuClose(false); prChange((sc) => { sc.plan[d] = p; }, prLeadLap()); if (menu && was) { RP.playing = true; replayLoop(); } },
+  'pr-plan-def'(el) { const d = el.dataset.d, menu = PR.sed?.where === 'menu', was = PR.menu?.was; PR.editPlan = null; PR.sed = null; if (menu) prMenuClose(false); prChange((sc) => { delete sc.plan[d]; }); if (menu && was) { RP.playing = true; replayLoop(); } },
 });
-function prPlanRead(box) { const seq = [...box.querySelectorAll('.pr-st-c')].map(x => +x.value), lens = [...box.querySelectorAll('.pr-st-l')].map(x => Math.max(1, +x.value || 1)); return { seq, lens }; }
 // dragging a driver on the grid
 document.addEventListener('dragstart', (e) => { const tr = e.target.closest?.('#pr-grid tr[data-d]'); if (tr) { e.dataTransfer.setData('text/plain', tr.dataset.d); e.dataTransfer.effectAllowed = 'move'; } });
 document.addEventListener('dragover', (e) => { if (e.target.closest?.('#pr-grid tr[data-d]')) e.preventDefault(); });

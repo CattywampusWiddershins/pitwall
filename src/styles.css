@@ -2143,6 +2143,11 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .pr-st select { width: 110px !important; min-width: 0; }
 .pr-st input { width: 56px !important; min-width: 0; }
 .pr-plan-ed .btn { white-space: nowrap; flex: none; }
+.pr-sed { padding: 8px 4px 4px; } .pr-sed .stint-bar { margin: 0 6px; user-select: none; } .pr-sed [data-sk] { cursor: context-menu; } .pr-sed .sb-stop[data-sk]:not(.fixed) { cursor: ew-resize; } .pr-sed .sb-stop.fixed { opacity: .75; }
+.pr-sed-b { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; } .pr-sed-b .btn { white-space: nowrap; } body.pr-sed-drag, body.pr-sed-drag * { cursor: ew-resize !important; user-select: none; }
+.pr-menu.wide { width: min(640px, calc(100vw - 16px)); } .pr-menu .pm-sedw { padding: 6px 8px 10px; }
+.pr-sed-pick { position: fixed; z-index: 70; width: 160px; background: #141b2b; border: 1px solid #34425f; border-radius: 7px; box-shadow: 0 10px 40px rgba(0, 0, 0, .7); padding: 4px 0; }
+.pr-sed-pick button { display: flex; gap: 8px; align-items: center; width: 100%; padding: 5px 10px; background: none; border: 0; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; } .pr-sed-pick button:hover { background: var(--panel-3); } .pr-sed-pick button.on { background: var(--panel-2); }
 .pr-menu { position: fixed; z-index: 60; width: 292px; background: #141b2b; border: 1px solid #34425f; border-radius: 7px; box-shadow: 0 10px 40px rgba(0, 0, 0, .7); font-size: 13px; padding-bottom: 4px; }
 .pr-menu .pm-h { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 9px; align-items: center; } .pr-menu .pm-h i { width: 4px; height: 30px; border-radius: 2px; } .pr-menu .pm-h b { font: 700 15px var(--font-display); } .pr-menu .pm-h span { color: var(--muted); font-size: 12px; display: block; }
 .pr-menu .pm-it { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 12px; background: none; border: 0; color: var(--fg); font: inherit; text-align: left; cursor: pointer; position: relative; }
