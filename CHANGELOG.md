@@ -2,6 +2,18 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.7.0
+
+- **Driver pictures look like studio photos.** The main light is a soft box, so shadows fall off gently; creases, the collar and the space between the arms and the body are shaded; hair casts the shadow of its strands; eyes have a catchlight; edges are smooth. Every driver's picture is made again in the new look, a fraction of a second each. The Editor's live view looks as it did.
+- **Pit crews move as the game has them.** No more floating, sinking or twisted crew members (the front jackman, the feet). Boots and gloves are in the team's colours, and the patch on the back of one suit is there.
+- **Garages on the left.** Where the garages are on the car's left, the whole stop plays the other way round: the gantries' pillars stand on the garage side, and the crew come from it and go back to it. Writing on suits, kit and tyres still reads the right way.
+- **Team gantries and kit.** The gantries holding the wheel guns' hoses are in the team's colours, with the game's wheel guns, wing guns, jacks and wing remover.
+- **Nose changes.** The car's own nose and front wing come off, and the new one in the team's livery goes on.
+- **The crew walk out and back.** They come out of the garage before the car arrives and walk back with the old tyres and nose. The car goes up and down on the jacks as it does in the game.
+- **Driver poses in the Editor** are read the same way as the crews', so some shift slightly, and the right knee in "Hands crossed" is fixed.
+- **Checking for updates** works when GitHub is busy: Pitwall reads the latest version from the release page instead of saying "GitHub said 403".
+- Race Prediction is still being tested. It isn't switched on yet.
+
 ## 8.6.2
 
 - **Wings move again in the 3D replay.** In 8.6.1 they stayed still.
