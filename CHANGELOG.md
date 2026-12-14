@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.6.1
+
+- **Pit crews change the wheels.** The crew now takes each wheel off the car and puts the new one on, and the old tyres only appear once they've come off. The car stands still in its box for the whole stop.
+- **Onboard Back sits to the left,** like Onboard Front.
+- Race Prediction is still being tested. It isn't switched on yet.
+
 ## 8.6.0
 
 - **The safety car uses the pit lane.** In the 3D replay the safety car now waits at the end of the pit lane, pulls out just ahead of the leader, and goes back down the pit lane at the end of its last lap.
