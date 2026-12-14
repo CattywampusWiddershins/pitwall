@@ -2,6 +2,15 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.6.2
+
+- **Wings move again in the 3D replay.** In 8.6.1 they stayed still.
+- **Jacks at pit stops.** The front and rear jacks are there, lifting the car as the crew work. The crew wear their boots and gloves, and the tyres they carry are the car's own.
+- **Cars turn into their pit box.** A car turns into its box and out of it, instead of sliding sideways.
+- **Cars keep apart.** In races recorded before 8.0, cars close together move aside without going into each other or off the road, and wait behind where there's no room beside.
+- **Onboard Back sits to the left**, as you look back.
+- Race Prediction is still being tested. It isn't switched on yet.
+
 ## 8.6.1
 
 - **Pit crews change the wheels.** The crew now takes each wheel off the car and puts the new one on, and the old tyres only appear once they've come off. The car stands still in its box for the whole stop.
