@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.8.0
+
+- **Drivers in the cars.** Every car in the 3D replay has its driver in the team's suit and gloves. Their hands stay on the wheel and steer with it, using each team's own moves from the game. Now and then they press a button on the wheel, put the pit limiter on at the pit entry, shake a fist after contact that did damage, and wave after the finish.
+- **Steering wheels drawn properly.** Every team's wheel, 2025 and 2026, is drawn piece by piece: its own buttons and labels, a carbon face, the screen and the rev lights. Ferrari's speckled wheel and the sponsor logos on Alpine's are gone.
+- **A working wheel screen.** On the car you're following, the screen on the wheel shows speed, gear, rev lights, place, lap and battery. What an older recording doesn't have shows a dash.
+- **Scenery and engine sound for everyone.** The 3D replay's Scenery and Sound buttons are now in every copy of Pitwall, not only in dev mode. Both are still off until you switch them on.
+- **Race Prediction is switched on.** Once a practice session is logged, the Race Prediction tab simulates the coming race lap by lap and plays it in the 3D replay.
+
 ## 8.7.0
 
 - **Driver pictures look like studio photos.** The main light is a soft box, so shadows fall off gently; creases, the collar and the space between the arms and the body are shaded; hair casts the shadow of its strands; eyes have a catchlight; edges are smooth. Every driver's picture is made again in the new look, a fraction of a second each. The Editor's live view looks as it did.

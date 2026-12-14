@@ -1,12 +1,12 @@
 /* Pitwall — the 3D replay's engine sound. Part of the renderer, split into files that load in order (see index.html).
-   Dev mode only, and off until it's switched on. The engines are the player's own F1 25's: recordings of each maker's
+   Off until it's switched on. The engines are the player's own F1 25's: recordings of each maker's
    engine going through its revs (replay-3d.js reads them from the game, engine-worklet.js plays them at any revs). The
    brighter one is most of what's heard, with a little of the deeper one: clear onboard, muffled from outside and more so
    with distance, higher as a car comes and lower as it goes. The revs are the recorded ones; a race recorded before those
    were kept gets them worked out from each car's speed. The wind is made up here. Silent when paused and above 2x speed. */
 'use strict';
 const SND = { eng: {}, v: [], cars: {} };
-const sndOn = () => !!DEV_MODE && localStorage.getItem('pw.r3sound') === '1';
+const sndOn = () => localStorage.getItem('pw.r3sound') === '1';
 const sndVol = () => { const v = parseFloat(localStorage.getItem('pw.r3vol')); return v >= 0 && v <= 1 ? v : 0.5; };
 /** Silence, now: the replay was paused or left. */
 function sndHush() { if (!SND.ready || SND.t == null) return; SND.t = null; SND.out.gain.setTargetAtTime(0, SND.ctx.currentTime, 0.04); }

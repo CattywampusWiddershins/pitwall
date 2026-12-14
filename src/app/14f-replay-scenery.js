@@ -1,12 +1,12 @@
 /* Pitwall — the 3D replay's scenery. Part of the renderer, split into files that load in order (see index.html).
-   Dev mode only, and off until it's switched on: everything round the circuit (replay-3d.js reads it when it's asked to)
+   Off until it's switched on: everything round the circuit (replay-3d.js reads it when it's asked to)
    under a daylight sky, or at night for the races run then. Each object is drawn with as much detail as its size in the
    picture calls for, and not at all when it's out of view or too small to see; far-off trees are flat pictures. Only
    what's near the cars throws a shadow. Nothing of this is read or drawn while it's off. */
 'use strict';
 const SCN_NIGHT = new Set(['bhr', 'sau', 'sgp', 'lvg', 'qat', 'abu']);
 const SCN_PX = { solid: [300, 80, 26], tree: [1e9, 42], gone: 2.6 }; // how large (pixels, half across) something is for each level of detail, and when it's left out
-const scnOn = () => !!DEV_MODE && localStorage.getItem('pw.r3scenery') === '1';
+const scnOn = () => localStorage.getItem('pw.r3scenery') === '1';
 
 /** The sky: sunlight through the air worked out, with the game's own high cloud over it. (The game works its sky out too: there's no picture of it.) */
 function scnSky(cloud, night) {

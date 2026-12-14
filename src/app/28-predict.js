@@ -1,5 +1,5 @@
 /*
-  Race Prediction (dev mode only for now): the coming race, simulated lap by lap and played in the 3D replay as if it had
+  Race Prediction: the coming race, simulated lap by lap and played in the 3D replay as if it had
   been recorded. Available once a practice session is logged, until the race is.
 
   The race model. Each car has its own pace on each dry compound (the grid's long runs from practice, its own where it
@@ -37,9 +37,9 @@ function prRand(seed, ...k) {
 }
 const prGauss = (seed, ...k) => { const u = Math.max(1e-9, prRand(seed, ...k, 'a')), v = prRand(seed, ...k, 'b'); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-/** Whether the prediction is there: dev mode, a practice session logged, the race not yet. */
+/** Whether the prediction is there: a practice session logged, the race not yet. */
 function prAvail(s, r) {
-  if (!DEV_MODE || !s || !r || isHist(s)) return false; const w = s.weekends?.[r.id]; if (!w || w.sessions?.R?.done) return false;
+  if (!s || !r || isHist(s)) return false; const w = s.weekends?.[r.id]; if (!w || w.sessions?.R?.done) return false;
   return sessionsFor(s, r).some(k => /^FP/.test(k) && w.sessions?.[k]?.done);
 }
 
