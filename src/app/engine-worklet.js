@@ -2,8 +2,9 @@
    up or slowed down to the revs wanted, for as long as it's near them; then it fades into another piece, started exactly
    where its waves fall on top of those already playing. No two pieces are the same length, so the joins make no beat. */
 class PitwallEngine extends AudioWorkletProcessor {
-  constructor() {
+  constructor(o) {
     super(); this.S = null; this.r = 9000; this.to = { rpm: 9000, g: [0, 0, 0, 0], dop: 1 }; this.g = [0, 0, 0, 0]; this.d = 1; this.L = [0, 1, 2, 3].map(() => ({ a: null, b: null, f: 0, hold: 0 })); this.q = 48000 / sampleRate; this.F = Math.round(sampleRate * 0.022);
+    const P = o?.processorOptions; if (P?.set) { this.S = P.set.map((x) => this.prep(x)); this.tl = P.tl; this.ti = 0; } // (in a saved video: everything it's told, with when, given at the start: [t, rpm, dop, g × 4, …])
     this.port.onmessage = (e) => { const m = e.data; if (m.set) { this.S = m.set.map((x) => this.prep(x)); for (const l of this.L) l.a = l.b = null; } else if ([m.rpm, m.dop, ...m.g].every(Number.isFinite) && m.rpm > 0 && m.dop > 0) this.to = m; }; // (one wrong number kept would be heard for good)
   }
   prep({ pcm, rpm }) {
@@ -27,7 +28,7 @@ class PitwallEngine extends AudioWorkletProcessor {
     return v.lv * (y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0))));
   }
   process(_, outs) {
-    const out = outs[0][0], S = this.S; if (!S) return true; const N = out.length, T = this.to, kr = 1 - Math.exp(-N / sampleRate / 0.016), kg = 1 - Math.exp(-N / sampleRate / 0.045); this.r += (T.rpm - this.r) * kr; this.d += (T.dop - this.d) * kr; const r = this.r * this.d; out.fill(0); let busy = false;
+    const out = outs[0][0], S = this.S; if (!S) return true; const tl = this.tl; if (tl) while (this.ti < tl.length && tl[this.ti] <= currentTime) { const i = this.ti; if ([tl[i + 1], tl[i + 2]].every((x) => x > 0)) this.to = { rpm: tl[i + 1], dop: tl[i + 2], g: [tl[i + 3], tl[i + 4], tl[i + 5], tl[i + 6]] }; this.ti += 7; } const N = out.length, T = this.to, kr = 1 - Math.exp(-N / sampleRate / 0.016), kg = 1 - Math.exp(-N / sampleRate / 0.045); this.r += (T.rpm - this.r) * kr; this.d += (T.dop - this.d) * kr; const r = this.r * this.d; out.fill(0); let busy = false;
     for (let j = 0; j < 4; j++) {
       const l = this.L[j], g0 = this.g[j], g1 = this.g[j] = g0 + (T.g[j] - g0) * kg, s = S[j]; if (g1 < 0.0005 && T.g[j] < 0.0005) { l.a = l.b = null; continue; }
       if (!l.a) { l.a = this.start(s, null, r); l.hold = sampleRate * 0.1; }

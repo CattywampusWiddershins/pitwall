@@ -345,7 +345,7 @@ function r3Onboard(cam, c, yaw, pitch, back = false) {
 const R3_HUD = { w: 2048, h: 440 };
 /** The onboard view's display, bent round the front of the halo of the car in view. */
 function r3Hud(S, f, onb, t) {
-  let H = TV.hud; if (!onb || !f) { if (H) H.mesh.visible = false; return; }
+  let H = TV.hud; if (!onb || !f || R3.clip?.reel === 'mt') { if (H) H.mesh.visible = false; return; } // (a montage is the pictures alone)
   if (!H) {
     const cv = document.createElement('canvas'); cv.width = R3_HUD.w; cv.height = R3_HUD.h; const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
     const N = 48, P = [], U = [], I = []; for (let k = 0; k <= N; k++) { const a = (k / N - 0.5) * 2.5, r = 0.355; for (const v of [0, 1]) { P.push(-(r + v * 0.03) * Math.sin(a), 0.815 + v * 0.15 - 0.035 * a * a, 0.25 + (r + v * 0.03) * Math.cos(a)); U.push(k / N, v); } if (k < N) I.push(k * 2, k * 2 + 2, k * 2 + 1, k * 2 + 1, k * 2 + 2, k * 2 + 3); }

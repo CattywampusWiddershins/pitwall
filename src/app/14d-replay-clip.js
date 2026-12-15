@@ -102,7 +102,7 @@ function clipCaption(el) {
 }
 
 /* ---- saving it ---- */
-const CLIP_REC = { w: 1920, h: 1080, fps: 30, bits: 12e6 }; // the saved video: its size, pictures a second and bits a second
+const CLIP_REC = { w: 1920, h: 1080, fps: 30, bits: 20e6 }; // the saved video: its size, pictures a second and bits a second
 /** The words along the bottom, drawn into a picture of the video (as clipCaption shows them over the view). */
 function clipCapDraw(g, W, H) {
   const w = clipWords(); if (!w) return; const fs = Math.round(H * 0.028), lh = Math.round(fs * 2), y = H - Math.round(H * 0.06) - lh, pad = Math.round(fs * 0.75), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
@@ -126,41 +126,55 @@ async function clipReady(C) {
   return R3.clip === C;
 }
 /**
- * Plays the open video through, a picture at a time, into a video file (MP4; WebM where the system can't make one):
- * full HD with its words, and the tower for highlights. o: { song (an AudioBuffer: played under it, faded out at the
- * end), bits, progress(f) }. Another race's part waits while it's read, the file and the song paused. Returns the file, or null.
+ * Makes the open video into an MP4 file, a picture at a time (each exactly a 30th of a second on, however long it takes
+ * to draw, so nothing in it stutters), encoded here at a high bitrate: full HD with its words, and the tower for
+ * highlights. A montage's shots are drawn race by race (each track read once) and put in their order in the file.
+ * o: { song (an AudioBuffer under it all, faded out at the end), sound (the cars' engines, as the 3D view plays them),
+ * bits, progress(f) }. Returns the file, or null.
  */
 async function clipRecord(C, o = {}) {
-  const type = (o.song ? /* (Opus sound: this Chromium can't make AAC) */ ['video/mp4;codecs=avc1,opus', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']).find(t => window.MediaRecorder?.isTypeSupported?.(t)); if (!type) { toast('Videos can’t be made on this computer'); return null; }
-  const { w: W, h: H, fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), stream = cv.captureStream(0), tr = stream.getVideoTracks()[0];
-  let ac = null, dst = null, song = null; if (o.song) { ac = new AudioContext(); dst = ac.createMediaStreamDestination(); stream.addTrack(dst.stream.getAudioTracks()[0]); }
-  // the song, from where it got to: stopped while another race is read and started again from there (suspending the sound instead leaves the file's clock wrong)
-  const songOn = (pos) => { const src = ac.createBufferSource(), gain = ac.createGain(), at = ac.currentTime, end = at + C.dur - pos; src.buffer = o.song; src.connect(gain).connect(dst); gain.gain.setValueAtTime(1, Math.max(at, end - 2.5)); gain.gain.linearRampToValueAtTime(0, Math.max(at + 0.01, end)); src.start(0, pos); song = src; }, songOff = () => { try { song?.stop(); } catch { } song = null; };
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: o.bits || CLIP_REC.bits, ...(ac ? { audioBitsPerSecond: 192e3 } : {}) }), parts = []; rec.ondataavailable = (e) => e.data.size && parts.push(e.data); let bad = null; rec.onerror = (e) => { bad = e.error || new Error('the recorder stopped'); }; const done = new Promise(res => { rec.onstop = res; });
-  const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving'); let ok = true;
+  if (!window.VideoEncoder || !window.AudioEncoder) { toast('Videos can’t be made on this computer'); return null; }
+  const { w: W, h: H, fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving'); let ok = true, enc = null;
   const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); // (not a timer: a window in the background slows those down)
   try {
-    R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); clipTo(0); if (!await clipReady(C)) throw new Error('the race couldn’t be read');
-    // the video's clock: the real one, less the waits (the sound's own can stall and then jump); the song is started again from where the pictures got to after each
-    let t0 = performance.now(), held = 0; const clock = () => (performance.now() - t0 - held) / 1000;
-    if (ac) await ac.resume(); rec.start(); t0 = performance.now(); if (ac) songOn(0);
-    let last = -1;
-    for (;;) {
-      if (R3.clip !== C) throw new Error('it was closed'); if (bad) throw bad; let at = Math.min(C.dur, clock()); const f = Math.floor(at * fps); if (f === last) { await yieldNow(); continue; } last = f;
-      clipTo(at);
-      if (C.want != null) { rec.pause(); const h0 = performance.now(); if (ac) songOff(); if (!await clipReady(C)) throw new Error('a race couldn’t be read'); clipTo(at); held += performance.now() - h0; rec.resume(); if (ac) songOn(at); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); }
-      r3Draw(1 / fps); g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H); tr.requestFrame();
-      const pc = Math.round(at / C.dur * 100); if (o.progress) o.progress(at / C.dur); else r3Msg(`Making the video… ${pc}%`); if (at >= C.dur) break;
+    // the shots, in the order they're drawn: a race's together
+    const N = Math.max(1, Math.round(C.dur * fps)), P = C.parts.map((p, k) => ({ k, key: p.key || '', fs: Math.min(N, Math.ceil(p.at * fps - 1e-6)), fe: k === C.parts.length - 1 ? N : Math.min(N, Math.ceil(C.parts[k + 1].at * fps - 1e-6)), chunks: [] })).filter(x => x.fe > x.fs);
+    const races = [...new Set(P.map(x => x.key))]; const order = P.slice().sort((x, y) => races.indexOf(x.key) - races.indexOf(y.key) || x.fs - y.fs);
+    let desc = null, err = null; const pend = []; enc = new VideoEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) desc = m.decoderConfig.description; const b = new Uint8Array(c.byteLength); c.copyTo(b); const to = pend.shift(); to.chunks.push([b, c.type === 'key']); }, error: (e) => { err = e; } });
+    const cfg = { codec: 'avc1.640028', width: W, height: H, bitrate: o.bits || CLIP_REC.bits, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality', avc: { format: 'avc' } }; if (!(await VideoEncoder.isConfigSupported(cfg)).supported) cfg.codec = 'avc1.4d0028'; enc.configure(cfg);
+    const snd = o.sound ? await sndRecStart(C.dur) : null; let done = 0, n = 0;
+    R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix();
+    for (const x of order) {
+      for (let f = x.fs; f < x.fe; f++) {
+        if (R3.clip !== C) throw new Error('it was closed'); if (err) throw err; const at = f / fps; clipTo(at);
+        if (C.want != null || !R3.ready) { if (!await clipReady(C)) throw new Error('a race couldn’t be read'); clipTo(at); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); }
+        if (snd) snd.at = at; r3Draw(f === x.fs ? 0 : 1 / fps); g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H);
+        const fr = new VideoFrame(cv, { timestamp: Math.round(n++ * 1e6 / fps), duration: Math.round(1e6 / fps) }); pend.push(x); enc.encode(fr, { keyFrame: f === x.fs || (f - x.fs) % (fps * 2) === 0 }); fr.close();
+        while (enc.encodeQueueSize > 3) await yieldNow(); if (!(++done % 3)) { if (o.progress) o.progress(done / N * 0.92); else r3Msg(`Making the video… ${Math.round(done / N * 92)}%`); await yieldNow(); }
+      }
     }
-    rec.stop(); await done;
-  } catch (e) { console.error(e); if (R3.clip === C) toast('The video couldn’t be made: ' + e.message); try { rec.state !== 'inactive' && rec.stop(); } catch { } ok = false; }
-  finally { C.saving = false; if (ac) { songOff(); ac.close(); } R3.el?.classList.remove('saving'); r3Msg(''); if (R3.R) { R3.R.setPixelRatio(was.ratio); r3Size(); } } // (back to the size of the view on the page)
-  if (!ok || R3.clip !== C) return null; clipTo(Math.min(was.at, C.dur)); C.playing = false; return new Blob(parts, { type });
+    await enc.flush(); if (err) throw err; if (!desc) throw new Error('nothing was encoded');
+    // the sound: the song and the engines, made all at once, then encoded
+    let aud = null; const say = (t) => o.progress ? o.progress(0.93, t) : r3Msg(t);
+    if (o.song || snd) { say('Making the sound…'); const buf = await sndRecFinish(snd, C.dur, o.song); say('Encoding the sound…'); aud = await clipAac(buf); }
+    const mp4 = mp4Writer({ w: W, h: H, fps, desc }, aud && { rate: 48000, ch: 2, desc: aud.desc });
+    for (const x of P) for (const [b, key] of x.chunks) mp4.video(b, key); if (aud) for (const [b, d] of aud.chunks) mp4.audio(b, d);
+    return mp4.finish();
+  } catch (e) { console.error(e); if (R3.clip === C) toast('The video couldn’t be made: ' + e.message); ok = false; return null; }
+  finally { C.saving = false; SND.rec = null; try { enc?.state !== 'closed' && enc?.close(); } catch { } R3.el?.classList.remove('saving'); r3Msg(''); if (R3.R) { R3.R.setPixelRatio(was.ratio); r3Size(); } if (ok && R3.clip === C) { clipTo(Math.min(was.at, C.dur)); C.playing = false; } }
+}
+/** Sound (an AudioBuffer) as AAC: { desc, chunks: [[bytes, samples]] }. */
+async function clipAac(buf) {
+  const out = { desc: null, chunks: [] }; let err = null; const enc = new AudioEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) out.desc = m.decoderConfig.description; const b = new Uint8Array(c.byteLength); c.copyTo(b); out.chunks.push([b, Math.round(c.duration * 48000 / 1e6) || 1024]); }, error: (e) => { err = e; } });
+  enc.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 }); const n = buf.length, L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, step = 48000;
+  for (let i = 0; i < n; i += step) { const k = Math.min(step, n - i), d = new Float32Array(k * 2); d.set(L.subarray(i, i + k), 0); d.set(R.subarray(i, i + k), k); const a = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round(i / 48000 * 1e6), data: d }); enc.encode(a); a.close(); if (err) throw err; }
+  await enc.flush(); enc.close(); if (err) throw err; if (!out.desc) out.desc = new Uint8Array([0x11, 0x90]); return out; // (AAC-LC, 48 kHz, stereo)
 }
 /** Saves the open video as a file where the user picks. */
 async function clipSave() {
   const C = R3.clip; if (!C?.parts?.length || C.saving) return; if (!R3.ready) { toast('Still reading the cars from F1 25 — try again in a moment'); return; }
-  const blob = await clipRecord(C, C.tower ? { bits: 10e6 } : {}); if (!blob) return; const type = blob.type;
+  const blob = await clipRecord(C, C.reel === 'hl' ? { sound: true } : {}); if (!blob) return; const type = blob.type;
   const s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.reel === 'hl' ? 'highlights' : C.moves ? 'contact' : 'battle', duels = C.reel ? [] : [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
   clipDownload(blob, `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
 }

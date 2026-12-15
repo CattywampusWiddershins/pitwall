@@ -313,7 +313,7 @@ async function mtMake() {
     const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts, end: m.end }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
     const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
     R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = 0; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
-    const blob = await clipRecord(C, { song: S?.buf, bits: 8e6, progress: (f) => say(`Making it… ${Math.round(f * 100)}%${C.want != null ? ' (reading the next track)' : ''}`, 0.15 + f * 0.85) });
+    const blob = await clipRecord(C, { song: S?.buf, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
     if (!blob || MT.stop) return; await mtPut(id, blob);
     const top = socPosts(c, s)[0], seqTop = (top ? top.seq : 0) + 0.001, ri = Math.max(...races.map(r => activeRounds(s).indexOf(r)));
     (c.montages ||= []).push({ id, si: s.index, ri, seq: seqTop, by: season ? 'f1' : 'me', kind: m.type, dur: C.dur, song: S?.name || '', cuts: cuts.length - 2, races: m.races, drivers: m.drivers, made: Date.now(),

@@ -2,6 +2,13 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.12.0
+
+- Saved videos (stories, race highlights and montages) are now drawn a picture at a time, each exactly a 30th of a second on, so a slow moment no longer freezes or stutters the video; they're encoded at a much higher quality (about 20 Mbit/s full HD), with AAC sound, and usually take less time than the video lasts.
+- Montages (dev mode) are planned first and drawn race by race, so each track is read only once: about half the time it took before.
+- Race highlights (dev mode) have the cars' engine sound, as you hear it in the 3D view, in the saved video and when they play.
+- Montages no longer show the halo's display onboard.
+
 ## 8.11.0
 
 - **Race highlights (dev mode).** After every race that has a recording, the F1 account posts the race's highlights in Social. The video runs eight minutes for a full-distance race, and proportionally less for a shorter one. It starts with lights out, picks the race's best moments in race order and ends with the winner crossing the line. Title rivals come first, then passes (higher places count more), battles, contact, undercuts and restarts. An undercut shows the first driver stopping, then the second, then follows the second out of the pit lane to see where they rejoin. It uses the broadcast cameras, with the tower in full screen. Each moment is a chapter mark under the video, and **Save MP4** saves the video with the tower in it.
