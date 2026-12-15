@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.20.0
+
+- The title fight (dev mode, in the Season Montage and F1's title showdown) is now one scene, filmed by one camera with no cuts. The points graph lies on a wet night floor; each contender's line is drawn by their own car from the replay viewer (the game's car for their team, your own livery on yours), a light trail behind it, moving steadily so nothing snaps. Every win by a contender has a screen at the back; the camera goes to the best win in each part of the season, where the race plays on the screen (or the winner's picture shows, without a recording), then back to the cars, and at the end rises over the whole season. Each race is marked by its flag with its number below; the names and the POINTS box stay on screen throughout.
+
 ## 8.19.0
 
 - Title showdown (dev mode): the video is now made when you click Generate on F1's post, no longer by itself in the background. It's made like a montage, in the 3D view, so a recorded race shows its footage on the winner's screen; a race with no recording shows the winner's picture.
