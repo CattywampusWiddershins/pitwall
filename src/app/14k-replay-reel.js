@@ -134,6 +134,79 @@ function reelChapter(el) {
   const p = el.closest('.sp-post')?.querySelector('.hl-p'); if (!p) return; p.dataset.at = at; clipOpen(p);
 }
 
+/* ---- the end: the race's result and the championships, as the broadcast shows them ---- */
+const HL_END = { page: 3.6, scroll: 0.9, fade: 0.5, rows: 10 }; // s a page shows, s to scroll to the next, s to fade in a table; rows a page
+/** The pages at the end of a race's highlights: { at (set by the video), dur, secs: [{ title, side, cols, rows, pic, n, t0, t1 }] }, the pictures loaded. */
+async function reelEndPrep(s, rid) {
+  const c = career(), rounds = activeRounds(s), ri = rounds.findIndex(r => r.id === rid), r = rounds[ri]; if (!r) return null;
+  const res = s.weekends[rid]?.sessions?.R?.results || []; if (!res.length) return null;
+  const nat = (d) => natCode(d === PLAYER_ID ? c.profile?.nationality : s.drivers[d]?.nat || gfxNat(c, d)), first = (d) => { const n = dName(s, d), l = lastName(n); return n.slice(0, Math.max(0, n.length - l.length)).trim(); };
+  const team = (d) => teamOf(s, d), up = (t) => (t || '').toUpperCase(), img = async (u) => u ? await loadImg(u) : null, flags = {};
+  const flagImg = async (k) => k && A.flags[k] ? flags[k] ||= await img('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(A.flags[k])) : null;
+  const pic = async (d) => { let u = null; try { u = (await modelPicReady(c, d, s))?.url; } catch { } u ||= bodyOf(c, d)?.url || bodyFor(c, d, s)?.url || driverPhoto(c, d); return u ? img(u) : null; };
+  const drv = async (d) => ({ flag: await flagImg(nat(d)), first: first(d), last: up(lastName(dName(s, d))), team: up(team(d)?.name), tc: teamColor(s, d) });
+  // the race
+  const race = []; for (let i = 0; i < res.length; i++) { const x = res[i], out = OUT.includes(x.st), p = pointsFor('R', i + 1, x.st, x.pts); race.push({ ...(await drv(x.d)), p: out ? '' : String(i + 1), v: out ? x.st : i === 0 ? x.gap || '' : +x.laps > 0 ? `+${x.laps} LAP${+x.laps > 1 ? 'S' : ''}` : x.gap ? (String(x.gap).startsWith('+') ? x.gap : '+' + x.gap) : '', pt: p ? '+' + p : '', cls: i ? '' : 'lead' }); }
+  const win = res[0].d, wT = team(win);
+  // the championships after it
+  const st = seasonStats(s, ri + 1), dm = titleMath(s, 'driver', ri + 1), tm = titleMath(s, 'team', ri + 1), D1 = driverStandings(s, st), T1 = constructorStandings(s, st);
+  const drivers = []; for (const x of D1) drivers.push({ ...(await drv(x.id)), p: x.pos === 1 && dm.decided ? 'C' : String(x.pos), v: String(x.pts), cls: x.pos === 1 ? dm.decided ? 'champ' : 'lead' : x.pos <= 3 ? 'top' : '' });
+  const teams = T1.map(x => ({ team: up(x.team.name), tc: x.team.color || '#5E6A82', p: x.pos === 1 && tm.decided ? 'C' : String(x.pos), v: String(x.pts), cls: x.pos === 1 ? tm.decided ? 'champ' : 'lead' : x.pos <= 3 ? 'top' : '' }));
+  const lead = D1[0]?.id, lT = T1[0]?.team, year = s.year || '';
+  const secs = [
+    { title: 'Race', side: 'Winner', kind: 'race', rows: race, pic: { imgs: [await pic(win)], num: s.drivers[win]?.number ?? '', name: up(lastName(dName(s, win))), team: up(wT?.name), tc: teamColor(s, win) } },
+    { title: 'Drivers’ Championship', kind: 'drv', rows: drivers, pic: lead && { imgs: [await pic(lead)], num: s.drivers[lead]?.number ?? '', name: up(lastName(dName(s, lead))), team: up(teamOf(s, lead)?.name), tc: teamColor(s, lead), em: dm.decided ? ['World', 'Champion'] : ['Championship', 'Leader'] } },
+    { title: 'Constructors’ Championship', kind: 'cons', rows: teams, pic: lT && { imgs: await Promise.all(lT.drivers.slice(0, 2).map(pic)), num: '', name: '', team: up(lT.name), tc: lT.color || '#5E6A82', em: tm.decided ? [`${year} Champions`.trim(), ''] : ['Leaders', ''] } },
+  ];
+  let t = 0; for (const x of secs) { x.n = Math.max(1, Math.ceil(x.rows.length / HL_END.rows)); x.t0 = t; t += x.n * HL_END.page + (x.n - 1) * HL_END.scroll; x.t1 = t; }
+  return { at: 0, dur: t, secs, head: `FORMULA 1 ${up(r.name)} ${year}`.trim() };
+}
+/** Draws the end page at t s into the end (in a picture of the video, or over the view as it plays). */
+function reelEndDraw(g, W, H, E, t) {
+  const x = E.secs.find(y => t < y.t1) || E.secs[E.secs.length - 1], u = t - x.t0, q = W / 100, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', body = getComputedStyle(document.body).getPropertyValue('--font').trim() || 'sans-serif';
+  const step = HL_END.page + HL_END.scroll, k = Math.floor(u / step), into = u - k * step, ease = (v) => v < 0.5 ? 4 * v * v * v : 1 - (-2 * v + 2) ** 3 / 2, off = Math.min(x.n - 1, k + ease(Math.max(0, Math.min(1, (into - HL_END.page) / HL_END.scroll)))), a = Math.min(1, u / HL_END.fade);
+  const txt = (s, X, Y, c, sz, wt = 700, al = 'left', f = font) => { g.font = `${wt} ${sz}px ${f}`; g.fillStyle = c; g.textAlign = al; g.fillText(s, X, Y); return g.measureText(s).width; };
+  g.save(); g.textBaseline = 'middle'; const bg = g.createRadialGradient(W * 0.3, H * 0.2, 0, W * 0.3, H * 0.2, W * 0.9); bg.addColorStop(0, '#1d1f2b'); bg.addColorStop(0.7, '#0d0e14'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(255,255,255,.018)'; for (let s0 = -H; s0 < W + H; s0 += 18 * q) { g.beginPath(); g.moveTo(s0, H); g.lineTo(s0 + 9 * q, H); g.lineTo(s0 + 9 * q + H * 0.47, 0); g.lineTo(s0 + H * 0.47, 0); g.fill(); }
+  // the heading
+  g.fillStyle = '#E10600'; g.fillRect(7 * q, 3.6 * q, 3.6 * q, 2.2 * q); txt('F1', 8.8 * q, 4.75 * q, '#fff', 1.6 * q, 900, 'center'); txt('FIA Formula 1', 11.6 * q, 4.3 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt('World Championship', 11.6 * q, 5.2 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt(E.head, 19 * q, 4.75 * q, '#ECECF2', 1.7 * q, 800);
+  g.globalAlpha = a; txt(x.title.toUpperCase(), 5.2 * q, 9.9 * q, '#ECECF2', 3.4 * q, 900); if (x.side) txt(x.side.toUpperCase(), W - 8.5 * q, 9.9 * q, '#ECECF2', 3.4 * q, 900, 'right'); g.globalAlpha = 1; g.fillStyle = '#E10600'; g.fillRect(3.6 * q, 11.9 * q, W - 7.2 * q, 0.28 * q);
+  // the table: ten rows a page, scrolling up to the next ten
+  const X0 = 3.6 * q, TW = 68.5 * q, rh = 3.5 * q, top = 14.6 * q, cols = x.kind === 'race' ? [['Position', 0], ['Driver', 10], ['Team', 30], ['Time', 64, 'right']] : x.kind === 'drv' ? [['Position', 0], ['Driver', 10], ['Points', 39, 'center'], ['Team', 44]] : [['Position', 0], ['Team', 12], ['Points', 54, 'right']];
+  g.globalAlpha = a; for (const [c, cx, al] of cols) txt(c.toUpperCase(), X0 + (cx + (cx ? 0 : 0.6)) * q, 13.5 * q, '#cfd2dc', 0.8 * q, 600, al || 'left', body);
+  g.save(); g.beginPath(); g.rect(X0, top, TW, rh * HL_END.rows); g.clip(); const y0 = top - off * rh * HL_END.rows;
+  x.rows.forEach((r, i) => {
+    const y = y0 + i * rh; if (y + rh < top || y > top + rh * HL_END.rows) return; const light = r.cls === 'lead' || r.cls === 'champ', fg = light ? '#111' : '#ECECF2', m = y + rh / 2;
+    if (r.cls) { g.fillStyle = r.cls === 'lead' ? '#e7e7ec' : r.cls === 'champ' ? '#C9A227' : i === 1 ? '#3a3c48' : '#2d2f3a'; g.fillRect(X0, y, TW, rh); }
+    txt(r.p, X0 + 2.5 * q, m, fg, 1.6 * q, 900, 'center');
+    const dot = (cx) => { g.fillStyle = r.tc; g.beginPath(); g.arc(cx, m, 0.8 * q, 0, Math.PI * 2); g.fill(); };
+    if (x.kind === 'cons') { dot(X0 + 9.5 * q); txt(r.team, X0 + 12 * q, m, fg, 1.38 * q, 800); txt(r.v, X0 + 54 * q, m, fg, 1.38 * q, 600, 'right'); return; }
+    if (r.flag) g.drawImage(r.flag, X0 + 7 * q, m - 0.62 * q, 1.66 * q, 1.25 * q);
+    const fw = r.first ? txt(r.first + ' ', X0 + 10 * q, m, fg, 1.38 * q, 500) : 0; txt(r.last, X0 + 10 * q + fw, m, fg, 1.38 * q, 800);
+    const tx = X0 + (x.kind === 'race' ? 30 : 44) * q, tw = (x.kind === 'race' ? 24 : 23) * q; dot(tx + 0.8 * q); g.save(); g.beginPath(); g.rect(tx + 2.2 * q, y, tw - 2.2 * q, rh); g.clip(); txt(r.team, tx + 2.4 * q, m, fg, 1.15 * q, 800); g.restore();
+    if (x.kind === 'race') { txt(r.v, X0 + 64 * q, m, fg, 1.38 * q, 600, 'right'); txt(r.pt, X0 + 68 * q, m, fg, 1.38 * q, 600, 'right'); } else txt(r.v, X0 + 39 * q, m, fg, 1.38 * q, 600, 'center');
+  });
+  g.restore();
+  // which page of how many
+  if (x.n > 1) for (let j = 0; j < x.n; j++) { g.fillStyle = j === Math.round(off) ? '#E10600' : 'rgba(255,255,255,.19)'; g.fillRect(X0 + j * 2.6 * q, 51 * q, 2.2 * q, 0.3 * q); }
+  // the winner, the leader or the champion
+  const P = x.pic; if (P) {
+    const R0 = W - 3 * q; if (P.num !== '' && P.num != null) { g.font = `900 ${15 * q}px ${font}`; g.textAlign = 'right'; g.textBaseline = 'top'; g.lineWidth = 0.5 * q; g.strokeStyle = P.tc; g.globalAlpha = 0.9 * a; g.strokeText(String(P.num), R0, 13.5 * q); g.globalAlpha = a; g.textBaseline = 'middle'; }
+    const ims = (P.imgs || []).filter(Boolean), ph = 44 * q; ims.forEach((im, j) => { const w = im.width * ph / im.height, cx = ims.length > 1 ? R0 - 1 * q - (ims.length - j) * w * 0.62 : R0 - 1 * q - w; g.drawImage(im, cx, H - ph, w, ph); });
+    let y = H - 2.5 * q; const sh = (fn) => { g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = q; fn(); g.shadowBlur = 0; };
+    if (P.em) { const [e1, e2] = P.em; if (e2) { sh(() => txt(e2.toUpperCase(), R0 - q, y, '#C9A227', 2.8 * q, 900, 'right')); y -= 2.8 * q; } sh(() => txt(e1.toUpperCase(), R0 - q, y, '#C9A227', 2.8 * q, 900, 'right')); y -= 2.6 * q; }
+    if (P.team) { sh(() => txt(P.team.split(' ').slice(0, 2).join(' '), R0 - q, y, '#ECECF2', 1.3 * q, 700, 'right')); y -= 2.6 * q; }
+    if (P.name) sh(() => txt(P.name, R0 - q, y, P.tc, 3.6 * q, 900, 'right'));
+  }
+  g.restore();
+}
+/** The end pages over the view while a highlights video plays them. */
+function reelEndLive() {
+  const C = R3.clip, on = !!(C?.end && C.at >= C.end.at && R3.el); let cv = R3.el?.querySelector('.hl-end'); if (!on) { if (cv) cv.style.display = 'none'; return; }
+  if (!cv) { cv = document.createElement('canvas'); cv.className = 'hl-end'; R3.el.appendChild(cv); } cv.style.display = ''; const r = window.devicePixelRatio || 1, w = Math.round(R3.el.clientWidth * r), h = Math.round(R3.el.clientHeight * r); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  reelEndDraw(cv.getContext('2d'), w, h, C.end, C.at - C.end.at);
+}
+
 /* ---- the tower, drawn into a saved video ---- */
 /** The timing tower as the broadcast shows it (the order, the gap to the car ahead), drawn into a picture of the video. */
 function reelTowerDraw(g, W, H) {

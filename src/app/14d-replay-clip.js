@@ -68,8 +68,8 @@ async function clipOpen(el) {
   const C = R3.clip = { ...v, view: ui.view, at: 0, playing: true, part: -1, idx: -1, was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
   const old = C.poster = el.outerHTML; const tpl = document.createElement('template'); tpl.innerHTML = clipBox(); el.replaceWith(tpl.content.firstElementChild); r3Mount(); if (!old) return;
   const r = s.calendar.find(y => y.id === v.rid); let rp = null; try { rp = v.reel ? await reelRace(s, r, v.k) : await replayState({ x: { key: v.key }, s, r, k: v.k }); } catch (e) { console.error(e); } if (R3.clip !== C) return;
-  let plan = null; if (v.reel && rp) { plan = HL.plans.get(v.key) || reelPlan(rp); HL.plans.set(v.key, plan); } C.parts = rp ? plan ? plan.parts.map(p => ({ ...p })) : clipParts(v, rp) : []; C.tower = !!v.reel; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
-  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; { const v1 = v.moves ? 'onboard' : 'cast'; R3.cam = { view: v1, ...R3_VIEWS[v1][1] }; R3.cast = null; } R3.names = true; R3.lines = false; clipTo(Math.min(at0, C.dur - 1)); r3Mount();
+  let plan = null; if (v.reel && rp) { plan = HL.plans.get(v.key) || reelPlan(rp); HL.plans.set(v.key, plan); try { C.end = await reelEndPrep(s, v.rid); } catch (e) { console.error(e); } if (R3.clip !== C) return; } /* (highlights end on the result and the championships) */ C.parts = rp ? plan ? plan.parts.map(p => ({ ...p })) : clipParts(v, rp) : []; C.tower = !!v.reel; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
+  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; if (C.end && C.parts.length) { C.parts.push({ ...z, from: z.to, to: z.to, at: C.dur, end: true, label: '' }); C.end.at = C.dur; C.dur += C.end.dur; } C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; { const v1 = v.moves ? 'onboard' : 'cast'; R3.cam = { view: v1, ...R3_VIEWS[v1][1] }; R3.cast = null; } R3.names = true; R3.lines = false; clipTo(Math.min(at0, C.dur - 1)); r3Mount();
 }
 /** The video's closed: the replay that was open (if any) and its view are as they were. */
 function clipEnd() {
@@ -92,11 +92,12 @@ function clipSource(c) {
 }
 /** The words along the bottom, as they are now: { lap, long, short, n (which part, of how many) }, or null. */
 function clipWords() {
-  const C = R3.clip, p = C?.parts?.[C.part]; if (!p || C.reel === 'mt') return null; if (p.label) return { lap: p.lap, long: p.label, short: p.label, n: '' }; const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
+  const C = R3.clip, p = C?.parts?.[C.part]; if (!p || p.end || C.reel === 'mt') return null; if (p.label) return { lap: p.lap, long: p.label, short: p.label, n: '' }; const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
   return { lap: p.lap, long: say((i) => lastName(dName(RP.s, RP.idOf(i)))), short: say((i) => dAbbr(RP.s, RP.idOf(i))), n: C.parts.length > 1 ? `${C.part + 1} / ${C.parts.length}` : '' };
 }
 /** The words along the bottom: the lap, who's fighting, and what happened once it has. */
 function clipCaption(el) {
+  if (typeof reelEndLive === 'function') reelEndLive();
   const w = clipWords(); if (!w) { if (el.innerHTML) el.innerHTML = ''; return; }
   const h = `<span>LAP ${w.lap}</span><b>${esc(w.long)}</b><b class="short">${esc(w.short)}</b>${w.n ? `<small>${w.n}</small>` : ''}`; if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
@@ -149,7 +150,7 @@ async function clipRecord(C, o = {}) {
       for (let f = x.fs; f < x.fe; f++) {
         if (R3.clip !== C) throw new Error('it was closed'); if (err) throw err; const at = f / fps; clipTo(at);
         if (C.want != null || !R3.ready) { if (!await clipReady(C)) throw new Error('a race couldn’t be read'); clipTo(at); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); }
-        if (snd) snd.at = at; r3Draw(f === x.fs ? 0 : 1 / fps); g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H);
+        if (snd) snd.at = at; const fin = C.end && at >= C.end.at; if (fin) { if (snd && !snd.quiet) { snd.quiet = true; for (const v of snd.v) sndTell(snd, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); } reelEndDraw(g, W, H, C.end, at - C.end.at); } else { r3Draw(f === x.fs ? 0 : 1 / fps); g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H); } /* (the end pages: the graphic alone, and the engines quiet) */
         const fr = new VideoFrame(cv, { timestamp: Math.round(n++ * 1e6 / fps), duration: Math.round(1e6 / fps) }); pend.push(x); enc.encode(fr, { keyFrame: f === x.fs || (f - x.fs) % (fps * 2) === 0 }); fr.close();
         while (enc.encodeQueueSize > 3) await yieldNow(); if (!(++done % 3)) { if (o.progress) o.progress(done / N * 0.92); else r3Msg(`Making the video… ${Math.round(done / N * 92)}%`); await yieldNow(); }
       }
