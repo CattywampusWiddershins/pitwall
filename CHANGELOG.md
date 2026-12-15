@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.17.0
+
+- Season Montage (dev mode), once the title is won: it ends on the World Champion. A flash, the gold, the champion rising in and lifting the drivers' trophy over their head (drawn frame by frame from the game's own trophy animation, in that season's suit), then their name, WORLD CHAMPION and their wins, poles and points. The last six seconds; the rest of the montage makes room for it.
+
 ## 8.16.0
 
 - Race highlights (dev mode): a lap card between two shots on different laps, as the broadcast's highlights have: panels sweep in, the lap number shows, and the next shot comes in under them. Shots on the same lap, lights out and the finish get none. In the app and in the saved video.
