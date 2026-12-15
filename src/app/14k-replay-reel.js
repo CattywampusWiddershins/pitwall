@@ -452,6 +452,34 @@ function tfFrame(g, W, H, D, p, u) {
   const d = p.to - p.from, f = Math.min(1, u / Math.max(0.1, d - 0.35)); tfGraphDraw(g, W, H, D, p.x0 + (p.x1 - p.x0) * tfEase(f), u);
 }
 
+/* ---- the World Champion: the end of a Season Montage once the title is won ---- */
+const WC = { len: 6, f0: 50, f1: 100, step: 2 }; // s it shows; the frames of the game's trophy lift (sequence 5: trophy in front, then both arms aloft) it's drawn from
+/** The champion's end screen, the pictures made: { id, first, last, col, stats, year, frames: [Image] } or null (no champion yet). */
+async function wcPrep(s, say) {
+  const c = career(); let m = null; try { m = titleMath(s, 'driver'); } catch { } const id = m?.decided && roundsDone(s) >= activeRounds(s).length ? m.champion?.id : null; if (!id) return null;
+  const n = dName(s, id), l = lastName(n), st = seasonStats(s)[id] || {}, frames = [];
+  for (let k = WC.f0; k <= WC.f1; k += WC.step) { say?.(`Posing the champion… ${Math.round((k - WC.f0) / (WC.f1 - WC.f0) * 100)}%`); let u = null; try { u = (await modelPicReady(c, id, s, `t05-${k}`, DM_CUP_TITLE))?.url; } catch { } if (!u) break; const im = await loadImg(u); if (im) frames.push(im); }
+  if (!frames.length) { const u = bodyOf(c, id)?.url || bodyFor(c, id, s)?.url; const im = u && await loadImg(u); if (im) frames.push(im); } // (no pictures from the game: the driver's own, standing)
+  return { id, first: n.slice(0, Math.max(0, n.length - l.length)).trim(), last: l, col: teamColor(s, id), year: s.year || '', frames, stats: `${st.wins || 0} ${st.wins === 1 ? 'WIN' : 'WINS'} · ${st.poles || 0} ${st.poles === 1 ? 'POLE' : 'POLES'} · ${st.pts || 0} POINTS` };
+}
+/** The champion's screen u s in: a flash, the gold, the champion rising in and lifting the trophy, then their name and season. */
+function wcDraw(g, W, H, D, u) {
+  const q = Math.min(W, H * 16 / 9) / 100, ox = (W - q * 100) / 2, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', cl = (v) => Math.max(0, Math.min(1, v)), out = (v) => 1 - (1 - cl(v)) ** 3;
+  g.save(); const bg = g.createRadialGradient(W * 0.7, H * 0.4, 0, W * 0.7, H * 0.4, W * 0.75); bg.addColorStop(0, '#f3d877'); bg.addColorStop(0.45, '#C9A227'); bg.addColorStop(1, '#7a5d0e'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const ya = out((u - 0.5) / 1); if (ya > 0) { g.globalAlpha = ya; g.font = `900 ${20 * q}px ${font}`; g.textAlign = 'left'; g.textBaseline = 'top'; g.lineWidth = 0.3 * q; g.strokeStyle = 'rgba(255,255,255,.4)'; g.strokeText(String(D.year), ox + 6 * q, 6 * q + (1 - ya) * 2 * q); g.globalAlpha = 1; }
+  // the champion: in from below, then the lift, a frame of the game's animation at a time (each blended into the next)
+  const F = D.frames; if (F.length) { const ra = out((u - 0.4) / 1.4), lift = F.length > 1 ? cl((u - 1.7) / 2) * (F.length - 1) : 0, i = Math.floor(lift), b = lift - i, fh = 58 * q, draw = (im, a) => { if (!im || a <= 0) return; const w = im.width * fh / im.height; g.globalAlpha = a * ra; g.drawImage(im, ox + 78 * q - w / 2, H - fh + (1 - ra) * 0.12 * fh, w, fh); };
+    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 2.5 * q; g.shadowOffsetY = q; draw(F[i], 1); if (b > 0 && F[i + 1]) draw(F[i + 1], b); g.shadowBlur = 0; g.shadowOffsetY = 0; g.globalAlpha = 1; }
+  // the words
+  const tx = ox + 6 * q, wd = (t0, dy) => { const a = out((u - t0) / 0.7); g.globalAlpha = a; return (1 - a) * dy; }; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#111';
+  let d = wd(1.6, 2 * q); g.font = `600 ${2.4 * q}px ${font}`; g.fillText(D.first.toUpperCase(), tx, H - 25 * q + d);
+  d = wd(1.8, 2 * q); g.font = `900 ${9 * q}px ${font}`; g.fillText(D.last.toUpperCase(), tx, H - 16.5 * q + d);
+  const pa = cl((u - 2.4) / 0.6), ps = pa < 1 ? 0.6 + 0.4 * (1 - (1 - pa) ** 2) + Math.sin(pa * Math.PI) * 0.08 : 1; if (pa > 0) { g.globalAlpha = pa; g.font = `900 ${3 * q}px ${font}`; const tw = g.measureText('WORLD CHAMPION').width, bh = 4.4 * q; g.save(); g.translate(tx, H - 12.5 * q); g.scale(ps, ps); g.fillStyle = '#111'; g.fillRect(0, 0, tw + 2.8 * q, bh); g.fillStyle = '#C9A227'; g.textBaseline = 'middle'; g.fillText('WORLD CHAMPION', 1.4 * q, bh / 2 + 0.15 * q); g.restore(); }
+  d = wd(2.8, 2 * q); g.fillStyle = '#111'; g.textBaseline = 'alphabetic'; g.font = `700 ${1.6 * q}px ${font}`; if ('letterSpacing' in g) g.letterSpacing = `${0.4 * q}px`; g.fillText(D.stats, tx, H - 4.5 * q + d); if ('letterSpacing' in g) g.letterSpacing = '0px'; g.globalAlpha = 1;
+  const fl = 1 - cl(u / 0.7); if (fl > 0) { g.fillStyle = `rgba(255,255,255,${0.9 * fl})`; g.fillRect(0, 0, W, H); }
+  g.restore();
+}
+
 /* ---- kept with the career ---- */
 const mtDb = () => mtDb.p ||= new Promise((res, rej) => { const q = indexedDB.open('pitwall-montages', 1); q.onupgradeneeded = () => q.result.createObjectStore('files'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 async function mtStore(mode, id, blob) { const db = await mtDb(); return new Promise((res, rej) => { const tx = db.transaction('files', mode === 'get' ? 'readonly' : 'readwrite'), st = tx.objectStore('files'); const q = mode === 'get' ? st.get(id) : mode === 'put' ? st.put(blob, id) : st.delete(id); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error); }); }
@@ -514,8 +542,10 @@ async function mtMake() {
   const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
   let C = null;
   try {
-    const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const tf = season ? await tfPrep(s, Math.max(...races.map(r => activeRounds(s).indexOf(r))), pool).catch(e => { console.warn('title fight', e); return null; }) : null; if (MT.stop) return; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts, end: m.end, tf }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
-    const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { tf, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
+    const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const wc = season && m.end === 'champ' ? await wcPrep(s, (t) => say(t, 0.15)).catch(e => { console.warn('champion', e); return null; }) : null; if (MT.stop) return;
+    const tf = season ? await tfPrep(s, Math.max(...races.map(r => activeRounds(s).indexOf(r))), pool).catch(e => { console.warn('title fight', e); return null; }) : null; if (MT.stop) return; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts, end: m.end, tf }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
+    if (wc) { const z0 = parts[parts.length - 1], T = z0.at + z0.to - z0.from, k = Math.max(0.5, (T - WC.len) / T); for (const p of parts) { p.at *= k; p.to = p.from + (p.to - p.from) * k; } parts.push({ gfx: 'wc', from: 0, to: T - (T - WC.len) - 0 + (T * k - (T - WC.len)), at: T * k, label: '' }); parts[parts.length - 1].to = T - T * k; } /* (the champion's screen: the last six seconds, the rest squeezed to make room) */
+    const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { tf, wc, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
     R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
     const blob = await clipRecord(C, { song: S?.buf, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
     if (!blob || MT.stop) return; await mtPut(id, blob);
