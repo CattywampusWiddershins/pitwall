@@ -526,7 +526,7 @@ function sdPost(c, s, x) {
 }
 function sdPostHtml(v) {
   return `<div class="sp-media mt-v sd-v gen"><video controls preload="metadata" playsinline data-sd="${esc(v.id)}" data-si="${v.si}"></video><span class="sd-gen"><b>F1’s title showdown video</b><small>The title fight so far, with the contenders’ wins, and every way the title can be won. It’s made on this PC, with the 3D view: about a minute or two.</small><button class="btn sm" data-act="sd-make" data-si="${v.si}">Generate</button></span></div>
-    <div class="mt-f"><button class="sp-link" data-act="mt-save" data-id="${esc(v.id)}">⤓ Save MP4</button></div>`;
+    <div class="mt-f"><button class="sp-link" data-act="mt-save" data-id="${esc(v.id)}">⤓ Save MP4</button><button class="sp-link sd-redo" data-act="sd-make" data-si="${v.si}">↻ Make again</button></div>`;
 }
 /** The showdown's videos on the page: played from where they're kept, else made (one at a time, in the background: drawn in 2D, the 3D view is never used). */
 function sdAfter() {
