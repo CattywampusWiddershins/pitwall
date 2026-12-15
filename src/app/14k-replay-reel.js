@@ -209,9 +209,31 @@ function reelEndDraw(g, W, H, E, t) {
 }
 /** The end pages over the view while a highlights video plays them. */
 function reelEndLive() {
-  const C = R3.clip, on = !!(C?.end && C.at >= C.end.at && R3.el); let cv = R3.el?.querySelector('.hl-end'); if (!on) { if (cv) cv.style.display = 'none'; return; }
+  const C = R3.clip, card = R3.el && reelCardAt(C, C?.at ?? 0), on = !!(C?.end && C.at >= C.end.at && R3.el); let cv = R3.el?.querySelector('.hl-end'); if (!on && !card) { if (cv) cv.style.display = 'none'; return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'hl-end'; R3.el.appendChild(cv); } cv.style.display = ''; const r = window.devicePixelRatio || 1, w = Math.round(R3.el.clientWidth * r), h = Math.round(R3.el.clientHeight * r); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  reelEndDraw(cv.getContext('2d'), w, h, C.end, C.at - C.end.at);
+  const g = cv.getContext('2d'); if (on) reelEndDraw(g, w, h, C.end, C.at - C.end.at); else { g.clearRect(0, 0, w, h); lapCardDraw(g, w, h, card[0].lap, card[1]); } // (a lap card: over the race, which goes on under it)
+}
+
+/* ---- the lap card: between two shots on different laps ---- */
+const LAPC = { len: 2.1, cut: 1.0 }; // s the card takes; s into it the cut falls (under it)
+/** The lap cards of a highlights video: [{ b (when the cut is), lap }]: a cut to another lap, not to the finish or the end pages. */
+function reelCards(C) { if (C.cards) return C.cards; const P = C.parts || []; return (C.cards = P.map((p, k) => k && !p.end && p.ch !== 'The finish' && p.lap != null && P[k - 1].lap != null && p.lap !== P[k - 1].lap ? { b: p.at, lap: p.lap } : null).filter(Boolean)); }
+/** The card showing at a moment of the video: [card, s into it] or null. */
+function reelCardAt(C, at) { if (C?.reel !== 'hl') return null; for (const x of reelCards(C)) { const t = at - (x.b - LAPC.cut); if (t >= 0 && t <= LAPC.len) return [x, t]; } return null; }
+/** Draws the lap card t s in: panels sweep in from the right, the lap shows, the panels sweep out to the left. */
+function lapCardDraw(g, W, H, lap, t) {
+  const q = Math.min(W, H * 16 / 9) / 100, f = t / LAPC.len, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', e3 = (v) => v < 0.5 ? 4 * v * v * v : 1 - (-2 * v + 2) ** 3 / 2;
+  const pos = (f0) => { const v = f - f0; return v < 0.22 ? 1.1 - 1.22 * e3(Math.max(0, v / 0.22)) : v < 0.78 ? -0.12 : -0.12 - 1.28 * e3(Math.min(1, (v - 0.78) / 0.22)); }; // (as a share of the panel's width: in from the right, held, out to the left)
+  const pw = W * 1.4, sk = Math.tan(18 * Math.PI / 180) * H, panel = (x0, fill, lines) => { const x = -W * 0.2 + pw * x0; g.save(); g.beginPath(); g.moveTo(x + sk / 2, 0); g.lineTo(x + pw + sk / 2, 0); g.lineTo(x + pw - sk / 2, H); g.lineTo(x - sk / 2, H); g.closePath(); g.fillStyle = fill; g.fill(); if (lines) { g.clip(); lines(x); } g.restore(); };
+  panel(pos(0), '#2a0508');
+  const gr = g.createLinearGradient(0, 0, W, H * 0.4); gr.addColorStop(0, '#1a0d12'); gr.addColorStop(0.45, '#5a0710'); gr.addColorStop(0.8, '#b3000f'); gr.addColorStop(1, '#6e0710');
+  panel(pos(0.03), gr, (x) => { const sh = (f - 0.5) * 6 * q; for (let k = 0; k < 26; k++) { const y = (8 + k * 2.6) / 100 * H; g.beginPath(); g.moveTo(x + W * 0.1 + sh, y + 0.3 * H); g.bezierCurveTo(x + W * 0.3 + sh, y + 0.22 * H, x + W * 0.38 + sh, y - 0.04 * H, x + W * 0.6 + sh, y - 0.06 * H); g.bezierCurveTo(x + W * 0.9, y - 0.08 * H, x + W * 1.1, y - 0.08 * H, x + W * 1.4, y - 0.08 * H); g.strokeStyle = k % 3 ? '#ff2a2a' : '#ff6a4a'; g.globalAlpha = 0.25 + (k % 4) * 0.12; g.lineWidth = (0.18 + (k % 2) * 0.12) * q; g.stroke(); } g.globalAlpha = 1; });
+  // the words: in once the panels are across, out just before they go
+  const a = f < 0.16 ? 0 : f < 0.28 ? (f - 0.16) / 0.12 : f < 0.74 ? 1 : f < 0.84 ? 1 - (f - 0.74) / 0.1 : 0; if (a <= 0) return; const sc = f < 0.28 ? 1.12 - 0.12 * a : 1 - (f - 0.28) * 0.03, dx = f > 0.74 ? -4 * q * (1 - a) : 0;
+  g.save(); g.globalAlpha = a; g.translate(W / 2 + dx, H / 2); g.scale(sc, sc); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const word = (txt, y, sz, fill) => { g.font = `900 ${sz}px ${font}`; g.lineWidth = 0.12 * q; g.strokeStyle = 'rgba(255,255,255,.4)'; g.strokeText(txt, 0.5 * q, y + 0.5 * q); g.fillStyle = 'rgba(0,0,0,.33)'; g.fillText(txt, 0.35 * q, y + 0.35 * q); g.fillStyle = fill; g.fillText(txt, 0, y); g.strokeStyle = 'rgba(255,255,255,.8)'; g.strokeText(txt, 0, y); };
+  word('LAP', -9 * q, 7.5 * q, '#fff'); const ng = g.createLinearGradient(-10 * q, -8 * q, 10 * q, 16 * q); ng.addColorStop(0, '#ffd5dd'); ng.addColorStop(0.35, '#fff'); ng.addColorStop(0.7, '#e8e8ec'); ng.addColorStop(1, '#f7c6cf'); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 1.2 * q; g.shadowOffsetY = 0.6 * q; word(String(lap), 15 * q, 26 * q, ng);
+  g.restore();
 }
 
 /* ---- the tower, drawn into a saved video ---- */
