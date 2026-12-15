@@ -497,28 +497,39 @@ function sdPost(c, s, x) {
     text: `TITLE SHOWDOWN 🏆 It all comes down to the ${gpTitle(fin)}. ${L.slice(0, -1).join(', ')} and ${L[L.length - 1]}: who will be crowned the ${s.year} World Champion? ${SD_TAGS[Math.floor(seeded(sdId(s))() * SD_TAGS.length)]} #F1` };
 }
 function sdPostHtml(v) {
-  return `<div class="sp-media mt-v sd-v gen"><video controls preload="metadata" playsinline data-sd="${esc(v.id)}" data-si="${v.si}"></video><span class="sd-gen"><b>Still generating…</b><small>F1’s video is being made on this PC. It plays here when it’s ready.</small></span></div>
+  return `<div class="sp-media mt-v sd-v gen"><video controls preload="metadata" playsinline data-sd="${esc(v.id)}" data-si="${v.si}"></video><span class="sd-gen"><b>F1’s title showdown video</b><small>The title fight so far, with the contenders’ wins, and every way the title can be won. It’s made on this PC, with the 3D view: about a minute or two.</small><button class="btn sm" data-act="sd-make" data-si="${v.si}">Generate</button></span></div>
     <div class="mt-f"><button class="sp-link" data-act="mt-save" data-id="${esc(v.id)}">⤓ Save MP4</button></div>`;
 }
 /** The showdown's videos on the page: played from where they're kept, else made (one at a time, in the background: drawn in 2D, the 3D view is never used). */
 function sdAfter() {
-  document.querySelectorAll('video[data-sd]:not([src])').forEach(v => mtGet(v.dataset.sd).then(b => { if (b) { if (!v.src) { v.src = URL.createObjectURL(b); v.closest('.sd-v')?.classList.remove('gen'); } } else sdMake(+v.dataset.si); }).catch(() => sdMake(+v.dataset.si)));
+  document.querySelectorAll('video[data-sd]:not([src])').forEach(v => mtGet(v.dataset.sd).then(b => { if (b && !v.src) { v.src = URL.createObjectURL(b); v.closest('.sd-v')?.classList.remove('gen'); } }).catch(() => { }));
 }
 async function sdMake(si) {
-  const c = career(), s = c.seasons[si]; if (!s || SD.busy || SD.failed.has(sdId(s))) return; SD.busy = true; const id = sdId(s);
+  const c = career(), s = c.seasons[si]; if (!s || SD.busy || MT.busy) return; const on = sdOn(s); if (!on) return; const id = sdId(s), R = activeRounds(s).length;
+  SD.busy = MT.busy = true; MT.stop = false;
+  modal(`<div class="modal-h"><h2>Making F1’s title showdown</h2><button class="btn sm ghost" data-act="mt-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Finding the moments…</small></div>`, 'mt-modal');
+  const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
+  let C = null, ok = false;
   try {
-    const on = sdOn(s); if (!on) return; const D = await tfPrep(s, activeRounds(s).length - 2, []); if (!D) throw new Error('no title fight');
-    const fin = activeRounds(s)[activeRounds(s).length - 1], img = (u) => u ? loadImg(u) : null, cols = [];
+    replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r) && activeRounds(s).indexOf(r) <= R - 2);
+    const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return; say('Posing the drivers…', 0.15);
+    const D = await tfPrep(s, R - 2, pool); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return;
+    const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
     for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
     cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
-    const parts = tfParts(D, 0, SD.graph), g0 = parts[parts.length - 1].at + parts[parts.length - 1].to - parts[parts.length - 1].from;
-    parts.push({ gfx: 'perm', at: g0, from: 0, to: pd }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag });
-    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag;
-    const blob = await vid2d(dur, (g, W, H, t) => { let k = parts.length - 1; while (k && parts[k].at > t) k--; const p = parts[k], u = t - p.at; if (p.gfx === 'perm') sdPermDraw(g, W, H, V, u); else if (p.gfx === 'tag') sdTagDraw(g, W, H, V, u); else tfFrame(g, W, H, D, p.gfx ? p : { gfx: 'scr', scr: p.scr }, u); });
-    if (!blob) throw new Error('nothing was encoded'); await mtPut(id, blob); (c.showdowns ||= {})[si] = { id, made: Date.now(), dur }; store.save(); sdAfter();
-  } catch (e) { console.warn('title showdown', e); SD.failed.add(id); document.querySelectorAll(`video[data-sd="${id}"]`).forEach(v => { const b = v.closest('.sd-v'); if (b) b.querySelector('.sd-gen').innerHTML = '<b>The video couldn’t be made</b><small>' + esc(e.message || '') + '</small>'; }); }
-  finally { SD.busy = false; }
+    const parts = tfParts(D, 0, SD.graph), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' });
+    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag; let blob = null;
+    if (parts.some(p => p.key)) { // (race footage on the screens: drawn in the 3D view, race by race)
+      clipEnd(); C = R3.clip = { tf: D, sd: V, id: 'sd:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
+      R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
+      blob = await clipRecord(C, { progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) });
+    } else blob = await vid2d(dur, (g, W, H, t) => { let k = parts.length - 1; while (k && parts[k].at > t) k--; sdFrame(g, W, H, V, parts[k], t - parts[k].at); }, (f) => say(`Making it… ${Math.round(f * 100)}%`, 0.15 + f * 0.85));
+    if (!blob || MT.stop) return; await mtPut(id, blob); (c.showdowns ||= {})[si] = { id, made: Date.now(), dur }; store.save(); ok = true;
+  } catch (e) { console.error(e); toast('The video couldn’t be made: ' + e.message); }
+  finally { SD.busy = MT.busy = false; if (C && R3.clip === C) clipEnd(); if (ui.modal == null || document.querySelector('.mt-making')) { ui.modal = null; closeModal(); } render(); if (ok) toast('F1’s title showdown video is ready'); }
 }
+/** A frame of the showdown, u s into part p. */
+function sdFrame(g, W, H, V, p, u) { if (p.gfx === 'perm') sdPermDraw(g, W, H, V, u); else if (p.gfx === 'tag') sdTagDraw(g, W, H, V, u); else tfFrame(g, W, H, V.D, p.gfx ? p : { gfx: 'scr', scr: p.scr }, u); }
 /** One contender's ways to the title, as lines: [what they do, what the others must do]. */
 function sdLines(o) {
   const x = o.x, L = [], ln = (y) => lastName(y.name).toUpperCase();
@@ -556,13 +567,13 @@ function sdTagDraw(g, W, H, V, u) {
   g.restore();
 }
 /** A video drawn in 2D only, no sound: draw(g, W, H, t) for each frame. A Blob (MP4). */
-async function vid2d(dur, draw) {
+async function vid2d(dur, draw, progress) {
   if (!window.VideoEncoder) throw new Error('videos can’t be made on this computer'); const [W, H] = clipSize(), fps = CLIP_REC.fps, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); let desc = null, err = null; const chunks = [];
   const enc = new VideoEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) desc = m.decoderConfig.description; const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push([b, c.type === 'key']); }, error: (e) => { err = e; } });
   const px = W * H, cfg = { codec: px <= 1920 * 1088 ? 'avc1.640028' : px <= 2560 * 1600 ? 'avc1.640032' : 'avc1.640033', width: W, height: H, bitrate: Math.round(Math.min(80e6, CLIP_REC.bits * Math.max(0.5, px / (1920 * 1080)))), framerate: fps, bitrateMode: 'variable', avc: { format: 'avc' } };
   let ok = (await VideoEncoder.isConfigSupported(cfg)).supported; for (const c2 of ['avc1.640033', 'avc1.640034', 'avc1.4d0033']) { if (ok) break; cfg.codec = c2; ok = (await VideoEncoder.isConfigSupported(cfg)).supported; } if (!ok) throw new Error(`this computer can’t encode videos ${W} × ${H}`); enc.configure(cfg);
-  try { const N = Math.round(dur * fps); for (let f = 0; f < N; f++) { if (err) throw err; draw(g, W, H, f / fps); const fr = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: f % (fps * 2) === 0 }); fr.close(); while (enc.encodeQueueSize > 3) await yieldNow(); if (!(f % 2)) await yieldNow(); }
+  try { const N = Math.round(dur * fps); for (let f = 0; f < N; f++) { if (err) throw err; draw(g, W, H, f / fps); const fr = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: f % (fps * 2) === 0 }); fr.close(); while (enc.encodeQueueSize > 3) await yieldNow(); if (!(f % 2)) { if (MT.stop) return null; progress?.(f / N); await yieldNow(); } }
     await enc.flush(); if (err) throw err; } finally { try { enc.state !== 'closed' && enc.close(); } catch { } }
   if (!desc) return null; const mp4 = mp4Writer({ w: W, h: H, fps, desc }, null); for (const [b, k] of chunks) mp4.video(b, k); return mp4.finish();
 }
@@ -644,6 +655,7 @@ async function mtMake() {
   finally { MT.busy = false; if (C && R3.clip === C) clipEnd(); if (ui.modal?.kind === 'montage') mtDraw(); }
 }
 const MT_ACTIONS = {
+  'sd-make'(el) { sdMake(+el.dataset.si); },
   'mt-new'() { mtOpen(); }, 'mt-season'() { mtOpen('season'); },
   'mt-si'(el) { Object.assign(ui.modal, { si: +el.dataset.v, races: null, drivers: [] }); mtDraw(); },
   'mt-race'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.races = null; else { const L = new Set(m.races || []); L.has(v) ? L.delete(v) : L.add(v); m.races = L.size ? [...L] : null; } mtDraw(); },
