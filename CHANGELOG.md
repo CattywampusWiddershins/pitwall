@@ -2,6 +2,13 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.14.0
+
+- Race highlights (dev mode) put every move for the lead in first, the eventual winner's before any other.
+- Saved highlights draw the app's own timing tower, on Interval; while highlights play, the tower stays on Interval.
+- The end pages show the teams' badges, your own logo at the top, first and last names on one line, and the leading team's badge behind its two drivers.
+- Settings → Story graphics (dev mode): the size videos are saved at, from 720p to 4K; your screen's size by default.
+
 ## 8.13.0
 
 - Race highlights (dev mode) end as the broadcast does: the race result with the winner, then the drivers' and the constructors' championships after it, ten rows a page, scrolling to the next ten. The champion's row turns gold once a title is decided. They're in the saved video too.
