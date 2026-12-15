@@ -2,6 +2,15 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.10.0
+
+- **Save a story's video as an MP4.** Contact and battle videos in Stories have a **Save MP4** button in their controls. The video is played through in full HD with the caption along the bottom, then saved wherever you choose. It takes about as long as the video itself.
+- **No more playing on the wrong car.** A story's video, Race Replay and Race Prediction now wait until the track and every car, number, helmet and driver have been read from F1 25, then start. Until then the view says what it's reading.
+- **The tunnel at Monaco is open.** With Scenery on, a wall stood across the road at the tunnel entrance. It was a stand-in the game only uses for reflections, and it's gone. Two similar stand-ins in Baku are gone too.
+- **Passes show up in Race Prediction.** A car that had passed someone in the race could stay drawn behind them for half a minute or more, especially on narrow tracks. Now the car that was passed makes room, and the 3D view matches the order within about a second.
+- **No pit lane at lights out.** In Race Prediction every car counted as in the pits at the start, and at Monaco they cut the first corner along the pit lane. Fixed.
+- **Dragging a stop moves it lap by lap.** In the strategy editor, dragging a stop used to send it straight to the last lap.
+
 ## 8.9.0
 
 - **A smoother 3D replay.** Each car is now drawn in far fewer pieces once it's more than a few metres away, and casts its shadow from one simple shape. In a busy view, such as the middle of the grid at the start, a picture takes about half as long to draw.
