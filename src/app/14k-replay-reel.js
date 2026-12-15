@@ -9,7 +9,7 @@
   more), battles, contact, undercuts and restarts.
   Montages (further down) are made from several races to a song, cut on its beats, and kept with the career as a video.
 */
-const HL = { min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
+const HL = { imgs: new Map(), min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
 /** The recording of a race's session, if Pitwall has it: its key, or null. */
 const reelKey = (s, r, k = 'R') => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; return key && replayList?.some(y => y.key === key) ? key : null; };
 /** A race's recording as a replay (the last three asked for are kept). */
@@ -29,8 +29,9 @@ function reelMoments(rp) {
     // who can still win the title (the top three, while they can), and the player
     const ri = activeRounds(s).findIndex(x => x.id === rp.r.id); let foes = new Set();
     try { const st = driverStandings(s, seasonStats(s, Math.max(0, ri))), left = activeRounds(s).length - ri; foes = new Set(st.filter(x => x.pts >= (st[0]?.pts || 0) - left * 26).slice(0, 3).map(x => x.id)); } catch { /* no standings */ }
+    const winner = (s.weekends[rp.r.id]?.sessions?.R?.results || [])[0]?.d; // (moves for the lead count for most: the winner's most of all)
     const W = { pass: 40, battle: 28, contact: 50, out: 38, undercut: 45, restart: 24 }, WIN = { pass: [8, 4], battle: [10, 6], contact: [6, 6], out: [6, 5], restart: [3, 12] };
-    const add = (m) => { const ids = m.ids.map(i => rp.idOf(i)); m.lap ??= lapAt(m.t); m.score = (W[m.kind] || 20) + Math.max(0, 21 - (m.pos || 20)) * 2 + (m.big ? 50 : 0) + (ids.some(d => foes.has(d)) ? 30 : 0) + (ids.filter(d => foes.has(d)).length > 1 ? 30 : 0) + (ids.includes(PLAYER) ? 12 : 0) + (m.kind === 'battle' ? Math.min(20, (m.len || 0) / 6) : 0);
+    const add = (m) => { const ids = m.ids.map(i => rp.idOf(i)); m.lap ??= lapAt(m.t); m.score = (W[m.kind] || 20) + Math.max(0, 21 - (m.pos || 20)) * 2 + (m.big ? 50 : 0) + (ids.some(d => foes.has(d)) ? 30 : 0) + (ids.filter(d => foes.has(d)).length > 1 ? 30 : 0) + (ids.includes(PLAYER) ? 12 : 0) + (m.kind === 'battle' ? Math.min(20, (m.len || 0) / 6) : 0) + (m.pos === 1 && m.kind !== 'restart' ? 90 + (rp.idOf(m.i) === winner ? 60 : 0) : 0); m.lead = m.pos === 1 && (m.kind === 'pass' || m.kind === 'undercut' || m.kind === 'contact');
       if (!m.seq) { const [b, a] = WIN[m.kind] || [6, 6]; m.from = Math.max(0, m.t - b); m.to = Math.min(rp.dur, m.t + a); } else { m.from = m.seq[0].from; m.to = m.seq[m.seq.length - 1].to; } m.dIds = ids; list.push(m); };
     // passes, contact, rivals' fights and retirements, as the tower's miniboxes find them
     let mv = []; try { mv = r3Moves(); } catch (e) { console.warn('moves', e); }
@@ -79,6 +80,8 @@ function reelPlanOf(rp) {
   const free = (f, t) => used.every(([a, b]) => t + 2 <= a || f - 2 >= b);
   // the best moments, spread over the race: each counts for less with others close to it
   const pool = M.list.slice(), pick = []; let total = 0;
+  // every move for the lead first (the eventual winner's before any other), whatever else there is
+  for (const m of pool.filter(x => x.lead).sort((a, b) => b.score - a.score)) { if (total >= budget || !free(m.from, m.to)) continue; pool.splice(pool.indexOf(m), 1); pick.push(m); used.push([m.from, m.to]); total += m.to - m.from; }
   while (total < budget && pool.length) {
     let best = null, bv = -1; for (const m of pool) { const near = pick.filter(p => Math.abs(p.t - m.t) < 90).length; const v = m.score / (1 + near * 0.8); if (v > bv) { bv = v; best = m; } }
     pool.splice(pool.indexOf(best), 1); const same = pick.some(p => p.ids.length > 1 && best.ids.length > 1 && p.ids.every(i => best.ids.includes(i)) && Math.abs(p.t - best.t) < 60);
@@ -144,32 +147,34 @@ async function reelEndPrep(s, rid) {
   const team = (d) => teamOf(s, d), up = (t) => (t || '').toUpperCase(), img = async (u) => u ? await loadImg(u) : null, flags = {};
   const flagImg = async (k) => k && A.flags[k] ? flags[k] ||= await img('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(A.flags[k])) : null;
   const pic = async (d) => { let u = null; try { u = (await modelPicReady(c, d, s))?.url; } catch { } u ||= bodyOf(c, d)?.url || bodyFor(c, d, s)?.url || driverPhoto(c, d); return u ? img(u) : null; };
-  const drv = async (d) => ({ flag: await flagImg(nat(d)), first: first(d), last: up(lastName(dName(s, d))), team: up(team(d)?.name), tc: teamColor(s, d) });
+  const logos = {}, logo = async (t) => t ? logos[t.id] ??= await img(teamLogoUrl(c, t.id)) : null; // (the team's badge: a dot in its colour where it has none)
+  const drv = async (d) => ({ flag: await flagImg(nat(d)), first: first(d), last: up(lastName(dName(s, d))), team: up(team(d)?.name), tc: teamColor(s, d), logo: await logo(team(d)) });
   // the race
   const race = []; for (let i = 0; i < res.length; i++) { const x = res[i], out = OUT.includes(x.st), p = pointsFor('R', i + 1, x.st, x.pts); race.push({ ...(await drv(x.d)), p: out ? '' : String(i + 1), v: out ? x.st : i === 0 ? x.gap || '' : +x.laps > 0 ? `+${x.laps} LAP${+x.laps > 1 ? 'S' : ''}` : x.gap ? (String(x.gap).startsWith('+') ? x.gap : '+' + x.gap) : '', pt: p ? '+' + p : '', cls: i ? '' : 'lead' }); }
   const win = res[0].d, wT = team(win);
   // the championships after it
   const st = seasonStats(s, ri + 1), dm = titleMath(s, 'driver', ri + 1), tm = titleMath(s, 'team', ri + 1), D1 = driverStandings(s, st), T1 = constructorStandings(s, st);
   const drivers = []; for (const x of D1) drivers.push({ ...(await drv(x.id)), p: x.pos === 1 && dm.decided ? 'C' : String(x.pos), v: String(x.pts), cls: x.pos === 1 ? dm.decided ? 'champ' : 'lead' : x.pos <= 3 ? 'top' : '' });
-  const teams = T1.map(x => ({ team: up(x.team.name), tc: x.team.color || '#5E6A82', p: x.pos === 1 && tm.decided ? 'C' : String(x.pos), v: String(x.pts), cls: x.pos === 1 ? tm.decided ? 'champ' : 'lead' : x.pos <= 3 ? 'top' : '' }));
+  const teams = []; for (const x of T1) teams.push({ logo: await logo(x.team), team: up(x.team.name), tc: x.team.color || '#5E6A82', p: x.pos === 1 && tm.decided ? 'C' : String(x.pos), v: String(x.pts), cls: x.pos === 1 ? tm.decided ? 'champ' : 'lead' : x.pos <= 3 ? 'top' : '' });
   const lead = D1[0]?.id, lT = T1[0]?.team, year = s.year || '';
   const secs = [
     { title: 'Race', side: 'Winner', kind: 'race', rows: race, pic: { imgs: [await pic(win)], num: s.drivers[win]?.number ?? '', name: up(lastName(dName(s, win))), team: up(wT?.name), tc: teamColor(s, win) } },
     { title: 'Drivers’ Championship', kind: 'drv', rows: drivers, pic: lead && { imgs: [await pic(lead)], num: s.drivers[lead]?.number ?? '', name: up(lastName(dName(s, lead))), team: up(teamOf(s, lead)?.name), tc: teamColor(s, lead), em: dm.decided ? ['World', 'Champion'] : ['Championship', 'Leader'] } },
-    { title: 'Constructors’ Championship', kind: 'cons', rows: teams, pic: lT && { imgs: await Promise.all(lT.drivers.slice(0, 2).map(pic)), num: '', name: '', team: up(lT.name), tc: lT.color || '#5E6A82', em: tm.decided ? [`${year} Champions`.trim(), ''] : ['Leaders', ''] } },
+    { title: 'Constructors’ Championship', kind: 'cons', rows: teams, pic: lT && { imgs: await Promise.all(lT.drivers.slice(0, 2).map(pic)), badge: await logo(lT), num: '', name: '', team: up(lT.name), tc: lT.color || '#5E6A82', em: tm.decided ? [`${year} Champions`.trim(), ''] : ['Leaders', ''] } },
   ];
   let t = 0; for (const x of secs) { x.n = Math.max(1, Math.ceil(x.rows.length / HL_END.rows)); x.t0 = t; t += x.n * HL_END.page + (x.n - 1) * HL_END.scroll; x.t1 = t; }
-  return { at: 0, dur: t, secs, head: `FORMULA 1 ${up(r.name)} ${year}`.trim() };
+  await reelImgsReady(s); return { at: 0, dur: t, secs, mark: await img(gfxLogoUrl()), head: `FORMULA 1 ${up(r.name)} ${year}`.trim() };
 }
 /** Draws the end page at t s into the end (in a picture of the video, or over the view as it plays). */
 function reelEndDraw(g, W, H, E, t) {
+  if (Math.abs(W / H - 16 / 9) > 0.01) { g.fillStyle = '#0d0e14'; g.fillRect(0, 0, W, H); const w2 = Math.min(W, H * 16 / 9), h2 = w2 * 9 / 16; g.save(); g.translate((W - w2) / 2, (H - h2) / 2); g.beginPath(); g.rect(-(W - w2) / 2, 0, W, h2); g.clip(); reelEndDraw(g, w2, h2, E, t); g.restore(); return; } // (another shape of picture: the pages at 16:9 in its middle)
   const x = E.secs.find(y => t < y.t1) || E.secs[E.secs.length - 1], u = t - x.t0, q = W / 100, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', body = getComputedStyle(document.body).getPropertyValue('--font').trim() || 'sans-serif';
   const step = HL_END.page + HL_END.scroll, k = Math.floor(u / step), into = u - k * step, ease = (v) => v < 0.5 ? 4 * v * v * v : 1 - (-2 * v + 2) ** 3 / 2, off = Math.min(x.n - 1, k + ease(Math.max(0, Math.min(1, (into - HL_END.page) / HL_END.scroll)))), a = Math.min(1, u / HL_END.fade);
   const txt = (s, X, Y, c, sz, wt = 700, al = 'left', f = font) => { g.font = `${wt} ${sz}px ${f}`; g.fillStyle = c; g.textAlign = al; g.fillText(s, X, Y); return g.measureText(s).width; };
   g.save(); g.textBaseline = 'middle'; const bg = g.createRadialGradient(W * 0.3, H * 0.2, 0, W * 0.3, H * 0.2, W * 0.9); bg.addColorStop(0, '#1d1f2b'); bg.addColorStop(0.7, '#0d0e14'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   g.fillStyle = 'rgba(255,255,255,.018)'; for (let s0 = -H; s0 < W + H; s0 += 18 * q) { g.beginPath(); g.moveTo(s0, H); g.lineTo(s0 + 9 * q, H); g.lineTo(s0 + 9 * q + H * 0.47, 0); g.lineTo(s0 + H * 0.47, 0); g.fill(); }
   // the heading
-  g.fillStyle = '#E10600'; g.fillRect(7 * q, 3.6 * q, 3.6 * q, 2.2 * q); txt('F1', 8.8 * q, 4.75 * q, '#fff', 1.6 * q, 900, 'center'); txt('FIA Formula 1', 11.6 * q, 4.3 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt('World Championship', 11.6 * q, 5.2 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt(E.head, 19 * q, 4.75 * q, '#ECECF2', 1.7 * q, 800);
+  if (E.mark) { const M = E.mark, k = Math.min(3.6 * q / M.width, 2.2 * q / M.height), w = M.width * k, h = M.height * k; g.drawImage(M, 7 * q + (3.6 * q - w) / 2, 3.6 * q + (2.2 * q - h) / 2, w, h); } else { g.fillStyle = '#E10600'; g.fillRect(7 * q, 3.6 * q, 3.6 * q, 2.2 * q); txt('F1', 8.8 * q, 4.75 * q, '#fff', 1.6 * q, 900, 'center'); } /* (your own logo, where you've given one) */ txt('FIA Formula 1', 11.6 * q, 4.3 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt('World Championship', 11.6 * q, 5.2 * q, '#cfd2dc', 0.75 * q, 500, 'left', body); txt(E.head, 19 * q, 4.75 * q, '#ECECF2', 1.7 * q, 800);
   g.globalAlpha = a; txt(x.title.toUpperCase(), 5.2 * q, 9.9 * q, '#ECECF2', 3.4 * q, 900); if (x.side) txt(x.side.toUpperCase(), W - 8.5 * q, 9.9 * q, '#ECECF2', 3.4 * q, 900, 'right'); g.globalAlpha = 1; g.fillStyle = '#E10600'; g.fillRect(3.6 * q, 11.9 * q, W - 7.2 * q, 0.28 * q);
   // the table: ten rows a page, scrolling up to the next ten
   const X0 = 3.6 * q, TW = 68.5 * q, rh = 3.5 * q, top = 14.6 * q, cols = x.kind === 'race' ? [['Position', 0], ['Driver', 10], ['Team', 30], ['Time', 64, 'right']] : x.kind === 'drv' ? [['Position', 0], ['Driver', 10], ['Points', 39, 'center'], ['Team', 44]] : [['Position', 0], ['Team', 12], ['Points', 54, 'right']];
@@ -179,11 +184,12 @@ function reelEndDraw(g, W, H, E, t) {
     const y = y0 + i * rh; if (y + rh < top || y > top + rh * HL_END.rows) return; const light = r.cls === 'lead' || r.cls === 'champ', fg = light ? '#111' : '#ECECF2', m = y + rh / 2;
     if (r.cls) { g.fillStyle = r.cls === 'lead' ? '#e7e7ec' : r.cls === 'champ' ? '#C9A227' : i === 1 ? '#3a3c48' : '#2d2f3a'; g.fillRect(X0, y, TW, rh); }
     txt(r.p, X0 + 2.5 * q, m, fg, 1.6 * q, 900, 'center');
-    const dot = (cx) => { g.fillStyle = r.tc; g.beginPath(); g.arc(cx, m, 0.8 * q, 0, Math.PI * 2); g.fill(); };
+    const dot = (cx) => { const L = r.logo; if (L) { const b = 1.9 * q, k = Math.min(b / L.width, b / L.height), w = L.width * k, h = L.height * k; g.drawImage(L, cx - w / 2, m - h / 2, w, h); return; } g.fillStyle = r.tc; g.beginPath(); g.arc(cx, m, 0.8 * q, 0, Math.PI * 2); g.fill(); };
+    const name = (t, X, c, wt) => { g.font = `${wt} ${1.38 * q}px ${font}`; g.fillStyle = c; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(t, X, m + 0.5 * q); const w = g.measureText(t).width; g.textBaseline = 'middle'; return w; }; // (first and last names on one line, whatever their weights)
     if (x.kind === 'cons') { dot(X0 + 9.5 * q); txt(r.team, X0 + 12 * q, m, fg, 1.38 * q, 800); txt(r.v, X0 + 54 * q, m, fg, 1.38 * q, 600, 'right'); return; }
     if (r.flag) g.drawImage(r.flag, X0 + 7 * q, m - 0.62 * q, 1.66 * q, 1.25 * q);
-    const fw = r.first ? txt(r.first + ' ', X0 + 10 * q, m, fg, 1.38 * q, 500) : 0; txt(r.last, X0 + 10 * q + fw, m, fg, 1.38 * q, 800);
-    const tx = X0 + (x.kind === 'race' ? 30 : 44) * q, tw = (x.kind === 'race' ? 24 : 23) * q; dot(tx + 0.8 * q); g.save(); g.beginPath(); g.rect(tx + 2.2 * q, y, tw - 2.2 * q, rh); g.clip(); txt(r.team, tx + 2.4 * q, m, fg, 1.15 * q, 800); g.restore();
+    const fw = r.first ? name(r.first + ' ', X0 + 10 * q, fg, 500) : 0; name(r.last, X0 + 10 * q + fw, fg, 800);
+    const tx = X0 + (x.kind === 'race' ? 30 : 44) * q, tw = (x.kind === 'race' ? 24 : 23) * q; dot(tx + 1 * q); g.save(); g.beginPath(); g.rect(tx + 2.2 * q, y, tw - 2.2 * q, rh); g.clip(); txt(r.team, tx + 2.4 * q, m, fg, 1.15 * q, 800); g.restore();
     if (x.kind === 'race') { txt(r.v, X0 + 64 * q, m, fg, 1.38 * q, 600, 'right'); txt(r.pt, X0 + 68 * q, m, fg, 1.38 * q, 600, 'right'); } else txt(r.v, X0 + 39 * q, m, fg, 1.38 * q, 600, 'center');
   });
   g.restore();
@@ -192,6 +198,7 @@ function reelEndDraw(g, W, H, E, t) {
   // the winner, the leader or the champion
   const P = x.pic; if (P) {
     const R0 = W - 3 * q; if (P.num !== '' && P.num != null) { g.font = `900 ${15 * q}px ${font}`; g.textAlign = 'right'; g.textBaseline = 'top'; g.lineWidth = 0.5 * q; g.strokeStyle = P.tc; g.globalAlpha = 0.9 * a; g.strokeText(String(P.num), R0, 13.5 * q); g.globalAlpha = a; g.textBaseline = 'middle'; }
+    if (P.badge) { const B = P.badge, bw = 22 * q, k = Math.min(bw / B.width, bw / B.height), w = B.width * k, h = B.height * k; g.globalAlpha = 0.95 * a; g.drawImage(B, R0 - 12 * q - w / 2, 14 * q, w, h); g.globalAlpha = a; } // (the team's badge, behind its two drivers)
     const ims = (P.imgs || []).filter(Boolean), ph = 44 * q; ims.forEach((im, j) => { const w = im.width * ph / im.height, cx = ims.length > 1 ? R0 - 1 * q - (ims.length - j) * w * 0.62 : R0 - 1 * q - w; g.drawImage(im, cx, H - ph, w, ph); });
     let y = H - 2.5 * q; const sh = (fn) => { g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = q; fn(); g.shadowBlur = 0; };
     if (P.em) { const [e1, e2] = P.em; if (e2) { sh(() => txt(e2.toUpperCase(), R0 - q, y, '#C9A227', 2.8 * q, 900, 'right')); y -= 2.8 * q; } sh(() => txt(e1.toUpperCase(), R0 - q, y, '#C9A227', 2.8 * q, 900, 'right')); y -= 2.6 * q; }
@@ -208,21 +215,31 @@ function reelEndLive() {
 }
 
 /* ---- the tower, drawn into a saved video ---- */
-/** The timing tower as the broadcast shows it (the order, the gap to the car ahead), drawn into a picture of the video. */
+/** A picture for the graphics drawn into a video: the image once it has loaded (null until then; it's asked for the first time). */
+function reelImg(url) { if (!url) return null; let e = HL.imgs.get(url); if (!e) { e = { im: null }; HL.imgs.set(url, e); e.p = loadImg(url).then(im => (e.im = im)); } return e.im; }
+/** Everything the tower in a video shows, loaded first (the logo, and each team's badge). */
+async function reelImgsReady(s) { const c = career(); await Promise.all([gfxLogoUrl(), ...s.teams.map(t => teamLogoUrl(c, t.id))].filter(Boolean).map(u => { reelImg(u); return HL.imgs.get(u).p; })); }
+/** The timing tower as the app shows it over the view (14c), on Interval, drawn into a picture of the video. */
 function reelTowerDraw(g, W, H) {
-  const field = (RP?.L?.field || []).filter(x => x.pos > 0); if (!field.length) return; const out = (x) => x.st !== 2 && x.st !== 3, order = field.slice().sort((a, b) => out(a) - out(b) || a.pos - b.pos), G = raceGaps(field), S = R3.src, n = RP.data.meta.totalLaps || 0, lead = order[0];
-  const k = H / 1080, x0 = Math.round(36 * k), w = Math.round(232 * k), rh = Math.round(Math.min(31, 760 / order.length) * k), fs = Math.round(17 * k), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'; let y = Math.round(36 * k);
-  const box = (x, yy, ww, hh, c) => { g.fillStyle = c; g.fillRect(x, yy, ww, hh); }, txt = (t, x, yy, c, wt = 600, al = 'left', sz = fs) => { g.font = `${wt} ${sz}px ${font}`; g.fillStyle = c; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(t, x, yy); };
-  const hh = Math.round(40 * k); box(x0, y, w, hh, 'rgba(14,15,20,.94)'); box(x0, y, Math.round(54 * k), hh, '#E10600'); txt('F1', x0 + Math.round(27 * k), y + hh / 2, '#fff', 900, 'center', Math.round(20 * k));
-  txt(lead?.st === 3 ? 'FINISH' : `LAP ${Math.max(1, Math.min(n || 99, lead?.lap || 1))} / ${n || '?'}`, x0 + w - Math.round(12 * k), y + hh / 2, '#fff', 700, 'right'); y += hh;
-  const fl = r3Flag(RP.data.samples[replayIdx(RP.T)]); if (fl) { const col = { sc: '#F5C400', vsc: '#F5C400', red: '#E10600', yellow: '#F5C400' }[fl[0]]; box(x0, y, w, Math.round(30 * k), col); txt(fl[1].toUpperCase(), x0 + w / 2, y + Math.round(15 * k), fl[0] === 'red' ? '#fff' : '#111', 800, 'center'); y += Math.round(30 * k); }
+  const field = (RP?.L?.field || []).filter(x => x.pos > 0); if (!field.length) return; const out = (x) => x.st !== 2 && x.st !== 3, order = field.slice().sort((a, b) => out(a) - out(b) || a.pos - b.pos), G = raceGaps(field), S = R3.src, n = RP.data.meta.totalLaps || 0, lead = order[0], c = career(), s = RP.s;
+  const k = H / 1080, x0 = Math.round(24 * k), w = Math.round(270 * k), rh = Math.round(Math.min(40, 820 / order.length) * k), fs = Math.round(Math.min(17, rh / k * 0.5) * k), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'; let y = Math.round(24 * k);
+  const box = (x, yy, ww, hh, col) => { g.fillStyle = col; g.fillRect(x, yy, ww, hh); }, txt = (t, x, yy, col, wt = 700, al = 'left', sz = fs) => { g.font = `${wt} ${sz}px ${font}`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(t, x, yy); return g.measureText(t).width; };
+  const fit = (im, cx, cy, bw, bh) => { if (!im) return false; const q = Math.min(bw / im.width, bh / im.height), iw = im.width * q, ih = im.height * q; g.drawImage(im, cx - iw / 2, cy - ih / 2, iw, ih); return true; };
+  // the head: the logo, the championship, the lap and what the tower shows
+  const hh = Math.round(46 * k); box(x0, y, w, hh, '#15161c'); if (!fit(reelImg(gfxLogoUrl()), x0 + w / 2, y + 17 * k, 70 * k, 24 * k)) { box(x0 + w / 2 - 22 * k, y + 6 * k, 44 * k, 22 * k, '#E10600'); txt('F1', x0 + w / 2, y + 17 * k, '#fff', 900, 'center', Math.round(17 * k)); }
+  txt('FIA Formula 1 World Championship', x0 + w / 2, y + 37 * k, '#c8cede', 500, 'center', Math.round(9 * k)); y += hh;
+  const lh = Math.round(30 * k); box(x0, y, w, lh, '#0c0d11'); if (lead?.st === 3) txt('FINISH', x0 + w / 2, y + lh / 2, '#fff', 700, 'center', Math.round(18 * k)); else { const L = String(Math.max(1, Math.min(n || 99, lead?.lap || 1))), A = 'LAP ', B = ` / ${n || '?'}`; g.font = `700 ${Math.round(14 * k)}px ${font}`; const wa = g.measureText(A).width, wc = g.measureText(B).width; g.font = `700 ${Math.round(18 * k)}px ${font}`; const wb = g.measureText(L).width; let xx = x0 + w / 2 - (wa + wb + wc) / 2; xx += txt(A, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); xx += txt(L, xx, y + lh / 2, '#fff', 700, 'left', Math.round(18 * k)); txt(B, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); } y += lh;
+  const fl = r3Flag(RP.data.samples[replayIdx(RP.T)]); if (fl) { const col = { sc: '#F5C400', vsc: '#F5C400', red: '#E10600', yellow: '#F5C400' }[fl[0]]; box(x0, y, w, Math.round(28 * k), col); txt(fl[1].toUpperCase(), x0 + w / 2, y + Math.round(14 * k), fl[0] === 'red' ? '#fff' : '#111', 800, 'center'); y += Math.round(28 * k); }
+  const mh = Math.round(24 * k); box(x0, y, w, mh, '#0c0d11'); box(x0, y, w, Math.max(1, Math.round(k)), '#262932'); txt('INTERVAL', x0 + w / 2, y + mh / 2, '#fff', 700, 'center', Math.round(11.5 * k)); y += mh;
   const focus = R3.f?.i ?? R3.focus;
   order.forEach((x, j) => {
-    const car = S?.cars?.find(q => q.i === x.i), on = x.i === focus, o = out(x); box(x0, y, w, rh, on ? (car?.col || '#888') : j % 2 ? 'rgba(20,21,28,.9)' : 'rgba(14,15,20,.9)'); const ink = on ? contrastInk(car?.col || '#888888') : '#fff';
-    txt(o ? '' : String(j + 1), x0 + Math.round(20 * k), y + rh / 2, ink, 700, 'center'); box(x0 + Math.round(38 * k), y + Math.round(rh * 0.2), Math.max(2, Math.round(4 * k)), Math.round(rh * 0.6), car?.col || '#888');
-    txt(car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, o ? '#8a8f9c' : ink, 700);
-    let v = ''; if (o) v = 'OUT'; else if (x.pit) v = 'PIT'; else if (!j) v = 'Leader'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
-    txt(v, x0 + w - Math.round(12 * k), y + rh / 2, x.pit && !o ? '#F5C400' : on ? ink : '#d6dae4', 500, 'right'); y += rh;
+    const id = RP.idOf(x.i), car = S?.cars?.find(q => q.i === x.i), on = x.i === focus, o = out(x), tc = car?.col || teamColor(s, id), ink = o ? '#7d828e' : '#fff';
+    box(x0, y, w, rh, on ? '#3a3e4a' : 'rgba(17,18,23,.9)'); if (on) box(x0, y, Math.max(2, Math.round(3 * k)), rh, tc);
+    if (!j && !o) box(x0, y, Math.round(26 * k), rh, '#E10600'); txt(o ? '' : String(j + 1), x0 + Math.round(13 * k), y + rh / 2, ink, 700, 'center');
+    const T = teamOf(s, id); g.globalAlpha = o ? 0.5 : 1; if (!fit(reelImg(T && teamLogoUrl(c, T.id)), x0 + Math.round(38 * k), y + rh / 2, 20 * k, rh * 0.6)) box(x0 + Math.round(36 * k), y + rh * 0.2, Math.max(2, Math.round(4 * k)), rh * 0.6, tc); g.globalAlpha = 1;
+    txt(car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, ink, 700);
+    let v = ''; if (o) v = 'Out'; else if (x.pit) v = 'IN PIT'; else if (!j) v = 'Interval'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
+    txt(v, x0 + w - Math.round(27 * k), y + rh / 2, ink, 700, 'right'); const cp = COMPOUNDS[x.c]; if (cp && !o) txt(cp[0], x0 + w - Math.round(12 * k), y + rh / 2, cp[2], 900, 'center'); y += rh;
   });
   g.textAlign = 'left';
 }
@@ -408,6 +425,7 @@ const MT_ACTIONS = {
   'hl-at'(el) { reelChapter(el); },
 };
 const MT_CHANGES = {
+  'vid-res'(el) { localStorage.setItem('pw.vidRes', el.value); },
   'mt-song'(el) { mtSong(el.files?.[0]); },
   'mt-sens'(el) { ui.modal.sens = +el.value / 100; mtDraw(); },
   'mt-text'(el) { ui.modal.text = el.value.slice(0, 280); },

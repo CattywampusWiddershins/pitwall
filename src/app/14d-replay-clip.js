@@ -65,7 +65,7 @@ function clipParts(v, rp) {
 async function clipOpen(el) {
   const c = career(), s = c.seasons[+el.dataset.si], x = s && !el.dataset.reel && socStories(c, s).find(q => q.id === el.dataset.id), v = el.dataset.reel ? s && reelOf(s, el.dataset.rid) : x && clipOf(s, x); if (!v) return; clipEnd(); const at0 = +el.dataset.at || 0; delete el.dataset.at; /* (a highlights video: from a chapter) */
   document.querySelectorAll('.r3.clip').forEach(e => e.remove()); // (one of another story: its picture is back at the next redraw)
-  const C = R3.clip = { ...v, view: ui.view, at: 0, playing: true, part: -1, idx: -1, was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
+  const C = R3.clip = { ...v, view: ui.view, at: 0, playing: true, part: -1, idx: -1, was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } }; if (v.reel) TV.mode = 0; /* (highlights: the tower on Interval) */
   const old = C.poster = el.outerHTML; const tpl = document.createElement('template'); tpl.innerHTML = clipBox(); el.replaceWith(tpl.content.firstElementChild); r3Mount(); if (!old) return;
   const r = s.calendar.find(y => y.id === v.rid); let rp = null; try { rp = v.reel ? await reelRace(s, r, v.k) : await replayState({ x: { key: v.key }, s, r, k: v.k }); } catch (e) { console.error(e); } if (R3.clip !== C) return;
   let plan = null; if (v.reel && rp) { plan = HL.plans.get(v.key) || reelPlan(rp); HL.plans.set(v.key, plan); try { C.end = await reelEndPrep(s, v.rid); } catch (e) { console.error(e); } if (R3.clip !== C) return; } /* (highlights end on the result and the championships) */ C.parts = rp ? plan ? plan.parts.map(p => ({ ...p })) : clipParts(v, rp) : []; C.tower = !!v.reel; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
@@ -73,7 +73,7 @@ async function clipOpen(el) {
 }
 /** The video's closed: the replay that was open (if any) and its view are as they were. */
 function clipEnd() {
-  const C = R3.clip; if (!C) return; R3.clip = null; RP = C.was.RP; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
+  const C = R3.clip; if (!C) return; R3.clip = null; RP = C.was.RP; TV.mode = C.was.mode ?? TV.mode; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
   if (b && C.poster) { const t = document.createElement('template'); t.innerHTML = C.poster; b.replaceWith(t.content.firstElementChild); }
 }
 /** Goes to a moment of the video: the race's clock, its state, and whose car it is. */
@@ -103,7 +103,13 @@ function clipCaption(el) {
 }
 
 /* ---- saving it ---- */
-const CLIP_REC = { w: 1920, h: 1080, fps: 30, bits: 20e6 }; // the saved video: its size, pictures a second and bits a second
+const CLIP_REC = { w: 1920, h: 1080, fps: 30, bits: 20e6 }; // the saved video: its size (as chosen in Settings), pictures a second and bits a second at full HD
+const VID_RES = [['screen', 'Your screen'], ['720', '720p'], ['1080', '1080p'], ['1440', '1440p'], ['2160', '4K']];
+const vidRes = () => localStorage.getItem('pw.vidRes') || 'screen';
+/** The screen's size in pixels, each side even (as a video must be). */
+function clipScreenSize() { const r = window.devicePixelRatio || 1, e = (v) => Math.max(2, Math.round(v / 2) * 2); return [e(screen.width * r), e(screen.height * r)]; }
+/** The size videos are saved: the screen's, or a height at 16:9. [w, h] */
+function clipSize() { const v = vidRes(); if (v === 'screen') { const [w, h] = clipScreenSize(); return w * h > 3840 * 2400 ? [Math.round(w * 2160 / h / 2) * 2, 2160] : [w, h]; } const h = +v || 1080; return [Math.round(h * 16 / 9 / 2) * 2, h]; } // (bigger than 4K: brought down to 4K's height)
 /** The words along the bottom, drawn into a picture of the video (as clipCaption shows them over the view). */
 function clipCapDraw(g, W, H) {
   const w = clipWords(); if (!w) return; const fs = Math.round(H * 0.028), lh = Math.round(fs * 2), y = H - Math.round(H * 0.06) - lh, pad = Math.round(fs * 0.75), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
@@ -135,7 +141,7 @@ async function clipReady(C) {
  */
 async function clipRecord(C, o = {}) {
   if (!window.VideoEncoder || !window.AudioEncoder) { toast('Videos can’t be made on this computer'); return null; }
-  const { w: W, h: H, fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const [W, H] = clipSize(), { fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving'); let ok = true, enc = null;
   const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); // (not a timer: a window in the background slows those down)
   try {
@@ -143,7 +149,8 @@ async function clipRecord(C, o = {}) {
     const N = Math.max(1, Math.round(C.dur * fps)), P = C.parts.map((p, k) => ({ k, key: p.key || '', fs: Math.min(N, Math.ceil(p.at * fps - 1e-6)), fe: k === C.parts.length - 1 ? N : Math.min(N, Math.ceil(C.parts[k + 1].at * fps - 1e-6)), chunks: [] })).filter(x => x.fe > x.fs);
     const races = [...new Set(P.map(x => x.key))]; const order = P.slice().sort((x, y) => races.indexOf(x.key) - races.indexOf(y.key) || x.fs - y.fs);
     let desc = null, err = null; const pend = []; enc = new VideoEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) desc = m.decoderConfig.description; const b = new Uint8Array(c.byteLength); c.copyTo(b); const to = pend.shift(); to.chunks.push([b, c.type === 'key']); }, error: (e) => { err = e; } });
-    const cfg = { codec: 'avc1.640028', width: W, height: H, bitrate: o.bits || CLIP_REC.bits, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality', avc: { format: 'avc' } }; if (!(await VideoEncoder.isConfigSupported(cfg)).supported) cfg.codec = 'avc1.4d0028'; enc.configure(cfg);
+    const px = W * H, cfg = { codec: px <= 1920 * 1088 ? 'avc1.640028' : px <= 2560 * 1600 ? 'avc1.640032' : 'avc1.640033', width: W, height: H, bitrate: Math.round(Math.min(80e6, (o.bits || CLIP_REC.bits) * Math.max(0.5, px / (1920 * 1080)))), framerate: fps, bitrateMode: 'variable', latencyMode: 'quality', avc: { format: 'avc' } }; /* (the H.264 level the size needs; the bitrate with it) */
+    let okc = (await VideoEncoder.isConfigSupported(cfg)).supported; for (const c2 of ['avc1.640033', 'avc1.640034', 'avc1.4d0033']) { if (okc) break; cfg.codec = c2; okc = (await VideoEncoder.isConfigSupported(cfg)).supported; } if (!okc) throw new Error(`this computer can’t encode videos ${W} × ${H}`); enc.configure(cfg);
     const snd = o.sound ? await sndRecStart(C.dur) : null; let done = 0, n = 0;
     R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix();
     for (const x of order) {
