@@ -106,6 +106,11 @@ function drvReach(D, Q, root, wheel, grip) {
     }
   }
 }
+/** Everything a car's driver is drawn with, read from the game before the race plays (me: the car as drawn). Never fails: what can't be read is left out, as when drawing. */
+async function drvReady(me) {
+  try { await drvBase(); } catch { return; } const c = me.c, suit = DM_SUITS[c.root] ? `${Math.min(2026, Math.max(2024, c.season || 2026))}-${DM_SUITS[c.root]}` : null;
+  await Promise.all([drvSet(c.year, c.team, drvGrip(me)), drvKit(suit), drvShows(c.year)].map(p => p.catch(() => null)));
+}
 /** The gestures every driver has, for a season's cars. */
 function drvShows(year) {
   const had = DRV.shows[year]; if (had) return had;

@@ -516,6 +516,7 @@ function replayLoop() {
   const tick = (now) => {
     if (!RP || RP.run !== run) return;
     if (!RP.playing || (ui.view !== 'replay' && !(RP.pred && prHere()))) { RP.playing = false; return; }
+    if (typeof r3Holding === 'function' && r3Holding()) { RP.last = now; requestAnimationFrame(tick); return; } // (the 3D view is still reading the cars)
     RP.T = Math.min(RP.dur, RP.T + Math.min(0.25, (now - RP.last) / 1000) * RP.speed); RP.last = now; // a hidden window doesn't skip ahead
     if (RP.T >= RP.dur) RP.playing = false;
     replayShow(); if (RP.playing) requestAnimationFrame(tick);

@@ -90,8 +90,45 @@ function clipSource(c) {
     skip(d) { const p = C.parts[C.part]; clipTo(d < 0 ? (C.at - p.at > 2 ? p.at : C.parts[Math.max(0, C.part - 1)].at) : C.parts[C.part + 1]?.at ?? C.dur); },
     tick(dt) { if (!live() || !C.playing || document.hidden) return; if (C.at + dt >= C.dur) { clipTo(C.dur); C.playing = false; return; } clipTo(C.at + dt); } };
 }
+/** The words along the bottom, as they are now: { lap, long, short, n (which part, of how many) }, or null. */
+function clipWords() {
+  const C = R3.clip, p = C?.parts?.[C.part]; if (!p) return null; const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
+  return { lap: p.lap, long: say((i) => lastName(dName(RP.s, RP.idOf(i)))), short: say((i) => dAbbr(RP.s, RP.idOf(i))), n: C.parts.length > 1 ? `${C.part + 1} / ${C.parts.length}` : '' };
+}
 /** The words along the bottom: the lap, who's fighting, and what happened once it has. */
 function clipCaption(el) {
-  const C = R3.clip, p = C?.parts?.[C.part]; if (!p) { if (el.innerHTML) el.innerHTML = ''; return; } const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
-  const h = `<span>LAP ${p.lap}</span><b>${esc(say((i) => lastName(dName(RP.s, RP.idOf(i)))))}</b><b class="short">${esc(say((i) => dAbbr(RP.s, RP.idOf(i))))}</b>${C.parts.length > 1 ? `<small>${C.part + 1} / ${C.parts.length}</small>` : ''}`; if (el._h !== h) { el._h = h; el.innerHTML = h; }
+  const w = clipWords(); if (!w) { if (el.innerHTML) el.innerHTML = ''; return; }
+  const h = `<span>LAP ${w.lap}</span><b>${esc(w.long)}</b><b class="short">${esc(w.short)}</b>${w.n ? `<small>${w.n}</small>` : ''}`; if (el._h !== h) { el._h = h; el.innerHTML = h; }
+}
+
+/* ---- saving it ---- */
+const CLIP_REC = { w: 1920, h: 1080, fps: 30, bits: 12e6 }; // the saved video: its size, pictures a second and bits a second
+/** The words along the bottom, drawn into a picture of the video (as clipCaption shows them over the view). */
+function clipCapDraw(g, W, H) {
+  const w = clipWords(); if (!w) return; const fs = Math.round(H * 0.028), lh = Math.round(fs * 2), y = H - Math.round(H * 0.06) - lh, pad = Math.round(fs * 0.75), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
+  g.font = `700 ${fs}px ${font}`; const a = `LAP ${w.lap}`, aw = g.measureText(a).width + pad * 2; g.font = `600 ${fs}px ${font}`; const bw = g.measureText(w.long).width + pad * 2; g.font = `400 ${Math.round(fs * 0.8)}px ${font}`; const cw = w.n ? g.measureText(w.n).width + pad : 0;
+  const x = Math.round((W - aw - bw - cw) / 2); g.fillStyle = 'rgba(14, 15, 20, .93)'; g.fillRect(x, y, aw + bw + cw, lh); g.fillStyle = '#E10600'; g.fillRect(x, y, aw, lh); g.fillStyle = '#fff'; g.textBaseline = 'middle';
+  g.font = `700 ${fs}px ${font}`; g.fillText(a, x + pad, y + lh / 2); g.font = `600 ${fs}px ${font}`; g.fillText(w.long, x + aw + pad, y + lh / 2); if (w.n) { g.font = `400 ${Math.round(fs * 0.8)}px ${font}`; g.fillStyle = '#aeb4c2'; g.fillText(w.n, x + aw + bw, y + lh / 2); }
+}
+/** Saves the open video as a file (MP4; WebM where the system can't make one): played through a picture at a time, full HD, with its words, then saved where the user picks. */
+async function clipSave() {
+  const C = R3.clip; if (!C?.parts?.length || C.saving) return; if (!R3.ready) { toast('Still reading the cars from F1 25 — try again in a moment'); return; }
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); if (!type) { toast('Videos can’t be made on this computer'); return; }
+  const { w: W, h: H, fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), stream = cv.captureStream(0), tr = stream.getVideoTracks()[0];
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: CLIP_REC.bits }), parts = []; rec.ondataavailable = (e) => e.data.size && parts.push(e.data); const done = new Promise(res => { rec.onstop = res; });
+  const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving');
+  const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); // (not a timer: a window in the background slows those down)
+  try {
+    R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); rec.start();
+    const n = Math.ceil(C.dur * fps), t0 = performance.now(); clipTo(0);
+    for (let f = 0; f <= n && R3.clip === C; f++) {
+      clipTo(f / fps); r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, W, H); clipCapDraw(g, W, H); tr.requestFrame();
+      r3Msg(`Making the video… ${Math.round(f / n * 100)}%`); while (performance.now() - t0 < (f + 1) * 1000 / fps) await yieldNow(); // (a picture every 30th of a second: the file's clock is the real one)
+    }
+    rec.stop(); await done;
+  } catch (e) { console.error(e); toast('The video couldn’t be made: ' + e.message); try { rec.state !== 'inactive' && rec.stop(); } catch { } C.failed = true; }
+  finally { C.saving = false; R3.el?.classList.remove('saving'); r3Msg(''); if (R3.R) { R3.R.setPixelRatio(was.ratio); r3Size(); } } // (back to the size of the view on the page)
+  if (C.failed) { C.failed = false; return; } if (R3.clip !== C) return; clipTo(was.at); C.playing = false;
+  const blob = new Blob(parts, { type }), s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.moves ? 'contact' : 'battle', duels = [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
