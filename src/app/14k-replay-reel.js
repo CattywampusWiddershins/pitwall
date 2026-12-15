@@ -118,6 +118,7 @@ function reelPostHtml(c, s, p) {
 }
 /** After a redraw: the chapters of the highlights on the page, worked out one race at a time; montages' videos from where they're kept. */
 async function reelAfter() {
+  if (DEV_MODE) sdAfter();
   document.querySelectorAll('video[data-mt]:not([src])').forEach(v => mtGet(v.dataset.mt).then(b => { if (b && !v.src) v.src = URL.createObjectURL(b); else if (!b) v.closest('.mt-v')?.classList.add('gone'); }).catch(() => v.closest('.mt-v')?.classList.add('gone')));
   if (HL.prepping) return; HL.prepping = true;
   try {
@@ -478,6 +479,92 @@ function wcDraw(g, W, H, D, u) {
   d = wd(2.8, 2 * q); g.fillStyle = '#111'; g.textBaseline = 'alphabetic'; g.font = `700 ${1.6 * q}px ${font}`; if ('letterSpacing' in g) g.letterSpacing = `${0.4 * q}px`; g.fillText(D.stats, tx, H - 4.5 * q + d); if ('letterSpacing' in g) g.letterSpacing = '0px'; g.globalAlpha = 1;
   const fl = 1 - cl(u / 0.7); if (fl > 0) { g.fillStyle = `rgba(255,255,255,${0.9 * fl})`; g.fillRect(0, 0, W, H); }
   g.restore();
+}
+
+/* ---- the title showdown: F1's video before a final race that decides the title ---- */
+const SD = { busy: false, failed: new Set(), graph: 18, tag: 3.6 };
+const SD_TAGS = ['#HistoryAwaits', '#OneRaceToGo', '#DestinyAwaits', '#ForTheCrown', '#AllOnTheLine', '#TheFinalShowdown'];
+/** A season whose title goes to its final race: the picture before it, { m, P } (or null). */
+function sdOn(s) {
+  const R = activeRounds(s).length; if (R < 3 || roundsDone(s) < R - 1) return null; let m = null; try { m = titleMath(s, 'driver', R - 1); } catch { return null; }
+  if (!m || m.decided) return null; const P = roundPerms(m); return P?.clinch?.length >= 2 ? { m, P } : null;
+}
+const sdId = (s) => `sd-${s.year}-${s.index}`;
+/** F1's post, after the second-to-last race's own posts. */
+function sdPost(c, s, x) {
+  const on = sdOn(s); if (!on) return null; const L = on.P.clinch.map(o => lastName(dName(s, o.x.id))), fin = activeRounds(s)[activeRounds(s).length - 1];
+  return { id: 'ts:' + s.index, seq: (x.seq ?? 0) + 0.06, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), weight: 2.2, showdown: { si: s.index, id: sdId(s) },
+    text: `TITLE SHOWDOWN 🏆 It all comes down to the ${gpTitle(fin)}. ${L.slice(0, -1).join(', ')} and ${L[L.length - 1]}: who will be crowned the ${s.year} World Champion? ${SD_TAGS[Math.floor(seeded(sdId(s))() * SD_TAGS.length)]} #F1` };
+}
+function sdPostHtml(v) {
+  return `<div class="sp-media mt-v sd-v gen"><video controls preload="metadata" playsinline data-sd="${esc(v.id)}" data-si="${v.si}"></video><span class="sd-gen"><b>Still generating…</b><small>F1’s video is being made on this PC. It plays here when it’s ready.</small></span></div>
+    <div class="mt-f"><button class="sp-link" data-act="mt-save" data-id="${esc(v.id)}">⤓ Save MP4</button></div>`;
+}
+/** The showdown's videos on the page: played from where they're kept, else made (one at a time, in the background: drawn in 2D, the 3D view is never used). */
+function sdAfter() {
+  document.querySelectorAll('video[data-sd]:not([src])').forEach(v => mtGet(v.dataset.sd).then(b => { if (b) { if (!v.src) { v.src = URL.createObjectURL(b); v.closest('.sd-v')?.classList.remove('gen'); } } else sdMake(+v.dataset.si); }).catch(() => sdMake(+v.dataset.si)));
+}
+async function sdMake(si) {
+  const c = career(), s = c.seasons[si]; if (!s || SD.busy || SD.failed.has(sdId(s))) return; SD.busy = true; const id = sdId(s);
+  try {
+    const on = sdOn(s); if (!on) return; const D = await tfPrep(s, activeRounds(s).length - 2, []); if (!D) throw new Error('no title fight');
+    const fin = activeRounds(s)[activeRounds(s).length - 1], img = (u) => u ? loadImg(u) : null, cols = [];
+    for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
+    cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
+    const parts = tfParts(D, 0, SD.graph), g0 = parts[parts.length - 1].at + parts[parts.length - 1].to - parts[parts.length - 1].from;
+    parts.push({ gfx: 'perm', at: g0, from: 0, to: pd }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag });
+    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag;
+    const blob = await vid2d(dur, (g, W, H, t) => { let k = parts.length - 1; while (k && parts[k].at > t) k--; const p = parts[k], u = t - p.at; if (p.gfx === 'perm') sdPermDraw(g, W, H, V, u); else if (p.gfx === 'tag') sdTagDraw(g, W, H, V, u); else tfFrame(g, W, H, D, p.gfx ? p : { gfx: 'scr', scr: p.scr }, u); });
+    if (!blob) throw new Error('nothing was encoded'); await mtPut(id, blob); (c.showdowns ||= {})[si] = { id, made: Date.now(), dur }; store.save(); sdAfter();
+  } catch (e) { console.warn('title showdown', e); SD.failed.add(id); document.querySelectorAll(`video[data-sd="${id}"]`).forEach(v => { const b = v.closest('.sd-v'); if (b) b.querySelector('.sd-gen').innerHTML = '<b>The video couldn’t be made</b><small>' + esc(e.message || '') + '</small>'; }); }
+  finally { SD.busy = false; }
+}
+/** One contender's ways to the title, as lines: [what they do, what the others must do]. */
+function sdLines(o) {
+  const x = o.x, L = [], ln = (y) => lastName(y.name).toUpperCase();
+  if (o.table) { const { sure, rest } = sureSplit(o.table), last = o.table[o.table.length - 1]; if (sure) L.push([sure.p === 1 && !sure.fl ? 'WINS' : sureTxt(sure).replace(/^finishes /, '').toUpperCase(), 'champion, whatever the others do']);
+    for (const r of rest) L.push([finTxt(r.p, r.fl).toUpperCase(), r.conds.filter(c => c.q).map(c => `${ln(c.y)} ${orLowerTxt(c)}`).join(' and ')]);
+    if (L.length > 4) { const n = L.length - 4; L.splice(4, n, ['', `…and ${n} more ${n === 1 ? 'way' : 'ways'}, with the others further back`]); } if (last?.p < NO_PTS) L.push(['BELOW ' + posTxt(last.p).toUpperCase(), 'can’t be champion']);
+  } else for (const y of o.rivals) L.push(['', marginTxt(lastName(x.name), lastName(y.y.name), y.need)]);
+  return L;
+}
+/** Every contender's ways to the title on one screen: a column each, coming in one after another. */
+function sdPermDraw(g, W, H, V, u) {
+  const q = Math.min(W, H * 16 / 9) / 100, ox = (W - q * 100) / 2, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', cl = (v) => Math.max(0, Math.min(1, v)), out = (v) => 1 - (1 - cl(v)) ** 3;
+  g.save(); const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#15161d'); bg.addColorStop(1, '#07080b'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; let a = out(u / 0.6); g.globalAlpha = a; g.fillStyle = '#e10600'; g.font = `800 ${1.6 * q}px ${font}`; g.fillText(V.gp, ox + 5 * q, 8 * q); g.fillStyle = '#fff'; g.font = `900 ${4.2 * q}px ${font}`; g.fillText('HOW THEY CAN BE CHAMPION', ox + 5 * q - (1 - a) * 3 * q, 13.5 * q);
+  const n = V.cols.length, gap = 1.6 * q, cw = (90 * q - gap * (n - 1)) / n, top = 17 * q, FH = 9 * q;
+  const wrap = (txt, w) => { const ws = txt.split(' '), L = []; let cur = ''; for (const w2 of ws) { const t = cur ? cur + ' ' + w2 : w2; if (g.measureText(t).width > w && cur) { L.push(cur); cur = w2; } else cur = t; } if (cur) L.push(cur); return L; };
+  // the conditions' size: as big as fits under the shortest-fitting column
+  const room = H - 3.5 * q - (top + FH + 9.6 * q), need = (z) => Math.max(...V.cols.map(x => x.lines.reduce((h, l) => { g.font = `500 ${1.2 * q * z}px ${font}`; return h + (l[0] ? 1.9 * q * z : 0) + wrap(l[1], cw - 2.4 * q).length * 1.6 * q * z + q * z; }, 0))); let z = 1.4; while (z > 0.55 && need(z) > room) z -= 0.05;
+  V.cols.forEach((x, k) => {
+    const t0 = 0.5 + k * 0.35, ca = out((u - t0) / 0.6); if (ca <= 0) return; const cx = ox + 5 * q + k * (cw + gap), dy = (1 - ca) * 4 * q; g.globalAlpha = ca;
+    g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(cx, top + dy, cw, H - top - 2.5 * q); g.fillStyle = x.col; g.fillRect(cx, top + dy, cw, 0.5 * q);
+    const fh = FH; if (x.face) { const im = x.face, sw = im.width, sh = im.height * 0.42, s2 = Math.min(cw / sw, fh / sh); g.save(); g.beginPath(); g.rect(cx, top + dy + 0.5 * q, cw, fh); g.clip(); g.drawImage(im, 0, 0, sw, sh, cx + (cw - sw * s2) / 2, top + dy + 0.5 * q + fh - sh * s2, sw * s2, sh * s2); g.restore(); }
+    let y = top + dy + fh + 4.2 * q; g.fillStyle = '#fff'; g.font = `900 ${Math.min(3.2 * q, cw / 7)}px ${font}`; g.fillText(lastName(x.name).toUpperCase(), cx + 1.2 * q, y); y += 2.4 * q; g.fillStyle = x.col; g.font = `700 ${1.5 * q}px ${font}`; g.fillText(`${x.pts} POINTS`, cx + 1.2 * q, y); y += 3 * q;
+    x.lines.forEach((l, i) => { const la = out((u - t0 - 0.5 - i * 0.18) / 0.4); if (la <= 0) return; g.globalAlpha = ca * la; if (l[0]) { g.fillStyle = '#fff'; g.font = `800 ${1.45 * q * z}px ${font}`; g.fillText(l[0], cx + 1.2 * q, y); y += 1.9 * q * z; } g.fillStyle = 'rgba(255,255,255,.62)'; g.font = `500 ${1.2 * q * z}px ${font}`; for (const w of wrap(l[1], cw - 2.4 * q)) { g.fillText(w, cx + 1.2 * q, y); y += 1.6 * q * z; } y += q * z; });
+  });
+  const fo = cl((u - (4 + n * 0.35 + 3.4)) / 0.6); if (fo > 0) { g.globalAlpha = fo; g.fillStyle = '#2b2d33'; g.fillRect(0, 0, W, H); } // (into the grey of the last screen)
+  g.restore();
+}
+/** The last screen: the hashtag alone, on grey with bars drifting across. */
+function sdTagDraw(g, W, H, V, u) {
+  const q = Math.min(W, H * 16 / 9) / 100, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', a = Math.min(1, u / 0.5);
+  g.save(); g.fillStyle = '#2b2d33'; g.fillRect(0, 0, W, H); g.globalAlpha = 0.07; g.fillStyle = '#fff';
+  for (let k = 0; k < 9; k++) { const x = ((k * 23 + u * (6 + k % 3 * 3)) % 140 - 20) * W / 100, w = (2 + k % 4 * 2.5) * q; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, 0); g.lineTo(x + w - 0.35 * H, H); g.lineTo(x - 0.35 * H, H); g.fill(); }
+  g.globalAlpha = a; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${7 * q}px ${font}`; g.translate(W / 2, H / 2); const sc = 1.06 - 0.06 * (1 - (1 - a) ** 3) + u * 0.006; g.scale(sc, sc); g.fillText(V.tag, 0, 0);
+  g.restore();
+}
+/** A video drawn in 2D only, no sound: draw(g, W, H, t) for each frame. A Blob (MP4). */
+async function vid2d(dur, draw) {
+  if (!window.VideoEncoder) throw new Error('videos can’t be made on this computer'); const [W, H] = clipSize(), fps = CLIP_REC.fps, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); let desc = null, err = null; const chunks = [];
+  const enc = new VideoEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) desc = m.decoderConfig.description; const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push([b, c.type === 'key']); }, error: (e) => { err = e; } });
+  const px = W * H, cfg = { codec: px <= 1920 * 1088 ? 'avc1.640028' : px <= 2560 * 1600 ? 'avc1.640032' : 'avc1.640033', width: W, height: H, bitrate: Math.round(Math.min(80e6, CLIP_REC.bits * Math.max(0.5, px / (1920 * 1080)))), framerate: fps, bitrateMode: 'variable', avc: { format: 'avc' } };
+  let ok = (await VideoEncoder.isConfigSupported(cfg)).supported; for (const c2 of ['avc1.640033', 'avc1.640034', 'avc1.4d0033']) { if (ok) break; cfg.codec = c2; ok = (await VideoEncoder.isConfigSupported(cfg)).supported; } if (!ok) throw new Error(`this computer can’t encode videos ${W} × ${H}`); enc.configure(cfg);
+  try { const N = Math.round(dur * fps); for (let f = 0; f < N; f++) { if (err) throw err; draw(g, W, H, f / fps); const fr = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: f % (fps * 2) === 0 }); fr.close(); while (enc.encodeQueueSize > 3) await yieldNow(); if (!(f % 2)) await yieldNow(); }
+    await enc.flush(); if (err) throw err; } finally { try { enc.state !== 'closed' && enc.close(); } catch { } }
+  if (!desc) return null; const mp4 = mp4Writer({ w: W, h: H, fps, desc }, null); for (const [b, k] of chunks) mp4.video(b, k); return mp4.finish();
 }
 
 /* ---- kept with the career ---- */

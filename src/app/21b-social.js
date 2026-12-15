@@ -218,6 +218,7 @@ function socPosts(c, s) {
     }
     if (x.kind === 'title') out.push(...socChampions(c, s, x));
     // the race's highlights, from its recording
+    if (DEV_MODE && x.kind === 'race' && x.i === rounds.length - 2) { const sd = sdPost(c, s, x); if (sd) out.push(sd); } // (F1's title showdown video, when the final race decides it)
     if (DEV_MODE && x.kind === 'race' && x.r && reelKey(s, x.r)) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `RACE HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)}${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2.4, kind: 'race', reel: { rid: x.r.id }, winner: x.subject || null });
   }
   // fans' own takes, a few a weekend
@@ -625,7 +626,7 @@ function socPostHtml(c, s, p) {
       ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
       ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
       ${(p.videos || []).map(socVideoHtml).join('')}
-      ${x ? clipHtml(s, x) : ''}${p.reel ? reelPostHtml(c, s, p) : ''}${p.montage ? mtPostHtml(p.montage) : ''}
+      ${x ? clipHtml(s, x) : ''}${p.reel ? reelPostHtml(c, s, p) : ''}${p.montage ? mtPostHtml(p.montage) : ''}${p.showdown ? sdPostHtml(p.showdown) : ''}
       ${G.length ? `<div class="sp-gfx">${G.map(gfxSlot).join('')}</div>` : ''}
       ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, { ...x, inPost: true })}</details>` : ''}
       <div class="sp-acts"><button data-act="sp-reply" data-id="${esc(p.id)}">💬 ${socNum(st.replies + mine.length)}</button><span>🔁 ${socNum(st.reposts)}</span><button class="${liked ? 'liked' : ''}" data-act="sp-like" data-id="${esc(p.id)}">♥ ${socNum(st.likes + (liked ? 1 : 0))}</button><span>📊 ${socNum(st.views)}</span></div>

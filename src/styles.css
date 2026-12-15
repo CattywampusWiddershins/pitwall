@@ -2166,6 +2166,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .hl-chap { display: flex; gap: 6px; overflow-x: auto; margin: 6px 0 2px; padding-bottom: 3px; } .hl-chap:empty { display: none; }
 .hl-chap button { all: unset; cursor: pointer; white-space: nowrap; font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--text); } .hl-chap button:hover { border-color: var(--sp, #FF2D55); } .hl-chap em { font-style: normal; color: var(--muted); margin-right: 5px; }
 .mt-v { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; margin-top: 8px; } .mt-v video { width: 100%; height: 100%; display: block; background: #000; }
+.sd-gen { display: none; position: absolute; inset: 0; place-content: center; text-align: center; gap: 4px; color: var(--muted); font-size: 13px; padding: 16px; } .sd-gen b { color: var(--text); font-size: 15px; } .sd-v.gen video { display: none; } .sd-v.gen .sd-gen { display: grid; }
 .mt-gone { display: none; position: absolute; inset: 0; place-items: center; color: var(--muted); font-size: 13px; } .mt-v.gone video { display: none; } .mt-v.gone .mt-gone { display: grid; }
 .mt-f { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; } .mt-music { background: rgba(255, 255, 255, .07); border-radius: 999px; padding: 3px 10px; } .mt-len { color: var(--muted); }
 .modal.mt-modal { width: min(980px, 96vw); max-width: none; } .mt-b { display: grid; gap: 16px; max-height: 72vh; overflow-y: auto; }

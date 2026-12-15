@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.18.0
+
+- Social (dev mode): when a title goes to the final race, F1 posts a TITLE SHOWDOWN video after the second-to-last race, in every season, old ones included. The post is there straight away, marked “Still generating…” while its video is made in the background (about a minute; the 3D view isn't used). The video: the title fight's points graph up to the second-to-last race, with the winners' pictures between its pieces; every contender's ways to the title on one screen, column by column; then a hashtag alone on grey, such as #HistoryAwaits.
+
 ## 8.17.0
 
 - Season Montage (dev mode), once the title is won: it ends on the World Champion. A flash, the gold, the champion rising in and lifting the drivers' trophy over their head (drawn frame by frame from the game's own trophy animation, in that season's suit), then their name, WORLD CHAMPION and their wins, poles and points. The last six seconds; the rest of the montage makes room for it.
