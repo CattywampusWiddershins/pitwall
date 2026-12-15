@@ -224,9 +224,9 @@ function prSedPick(k, e) {
 }
 document.addEventListener('contextmenu', (e) => { const t = e.target.closest?.('.pr-sed [data-sk]'); if (!t) return; e.preventDefault(); e.stopPropagation(); prSedPick(+t.dataset.sk, e); }, true);
 document.addEventListener('pointerdown', (e) => {
-  const t = e.target.closest?.('.pr-sed .sb-stop[data-sk]'); if (!t || e.button !== 0 || t.classList.contains('fixed')) return; e.preventDefault(); const E = PR.sed, k = +t.dataset.sk, bar = t.closest('.stint-bar'), n = PR.B.n;
+  const t = e.target.closest?.('.pr-sed .sb-stop[data-sk]'); if (!t || e.button !== 0 || t.classList.contains('fixed')) return; e.preventDefault(); const E = PR.sed, k = +t.dataset.sk, n = PR.B.n;
   const move = (ev) => {
-    const r = bar.getBoundingClientRect(); let a = 0; for (let j = 0; j < k - 1; j++) a += E.lens[j]; const end = a + E.lens[k - 1] + E.lens[k]; // (the laps the two stints either side of the stop share)
+    const bar = document.querySelector('.pr-sed .stint-bar'); if (!bar) return; const r = bar.getBoundingClientRect(); if (r.width < 10) return; let a = 0; /* (the bar as it is now: it's drawn again at every move) */ for (let j = 0; j < k - 1; j++) a += E.lens[j]; const end = a + E.lens[k - 1] + E.lens[k]; // (the laps the two stints either side of the stop share)
     const lap = Math.max(a + 1, E.min, Math.min(end - 1, Math.round((ev.clientX - r.left) / r.width * n))); if (lap <= a || lap >= end) return; if (a + E.lens[k - 1] === lap) return; E.lens[k - 1] = lap - a; E.lens[k] = end - lap; prSedDraw();
   };
   const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.body.classList.remove('pr-sed-drag'); };

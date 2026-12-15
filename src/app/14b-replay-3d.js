@@ -575,7 +575,7 @@ function r3Aside(W, out, T, key, rawAt) {
   const gap = (a, b) => { let d = ((a - b) % W.len + W.len) % W.len; return d > W.len / 2 ? d - W.len : d; }; // (how far a is ahead of b)
   const rawOf = (k) => { let m = P.raw.get(k); if (!m) { m = new Map(); for (const [i, p] of rawAt(k * dt)) if (!p.w && !p.boxed) m.set(i, p.s); P.raw.set(k, m); } return m; };
   while (P.k < k1) {
-    const k = ++P.k, now = rawOf(k), cars = [...now.entries()].map(([i, s]) => { const st = P.st.get(i); return { i, s: s - (st && st.k === k - 1 ? st.b : 0) }; }).sort((a, b) => gap(b.s, a.s)), done = [];
+    const k = ++P.k, now = rawOf(k), cars = [...now.entries()].map(([i, s]) => { const st = P.st.get(i); return { i, s: s - (st && st.k === k - 1 ? Math.min(2, st.b) : 0) }; }).sort((a, b) => gap(b.s, a.s)), done = []; /* (in the race's own order, not as drawn: a car held back that has got by in the race goes first, and the one it passed makes room; 2 m in hand so two side by side don't keep swapping) */
     for (const c of cars) {
       let st = P.st.get(c.i); if (!st || st.k !== k - 1) st = { o: 0, v: 0, b: 0, vb: 0, free: 0 }; // (a car back on the road starts on the line)
       // the road over the next seconds, and the cars it'll be beside then

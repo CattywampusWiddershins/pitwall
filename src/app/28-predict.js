@@ -330,7 +330,7 @@ function prRecording(B, sim, geo) {
     // driving: the part of the lap this stretch covers, at the lap's own pace
     const lapNo = Math.floor(p[1] / L + 1e-7), f0 = Math.max(0, Math.min(1, (p[1] - lapNo * L) / L)), f1 = q[1] - lapNo * L >= L - 0.01 ? 1 : (q[1] - lapNo * L) / L; const s0 = tOf(f0), s1 = tOf(f1); return lapNo * L + pace(s0 + (s1 - s0) * u) * L;
   };
-  const inLane = (d, T) => { const { K } = way[d]; let a = 0; while (a < K.length - 1 && K[a + 1][0] <= T) a++; return K[a][2] === 1 || K[a][2] >= 4 || K[a][2] === 2 && a > 1 && K[a - 1][2] === 4; };
+  const inLane = (d, T) => { const { K } = way[d]; let a = 0; while (a < K.length - 1 && K[a + 1][0] <= T) a++; return a > 1 && (K[a][2] === 1 || K[a][2] >= 4 || K[a][2] === 2 && K[a - 1][2] === 4); }; /* (the first two knots are the grid box and the run off it to the line: not the pit lane) */
   // when a car (the leader, the car ahead) was at a distance: for the gaps
   const when = (d, D) => { let lo = 0, hi = (way[d].K[way[d].K.length - 1][0]) + 60000; if (at(d, hi) < D) return null; for (let k = 0; k < 32; k++) { const m = (lo + hi) / 2; if (at(d, m) < D) lo = m; else hi = m; } return hi; };
   const end = Math.max(...ids.map(d => way[d].K[way[d].K.length - 1][0])) + 20000; const samples = [];
