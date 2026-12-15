@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.13.0
+
+- Race highlights (dev mode) end as the broadcast does: the race result with the winner, then the drivers' and the constructors' championships after it, ten rows a page, scrolling to the next ten. The champion's row turns gold once a title is decided. They're in the saved video too.
+
 ## 8.12.0
 
 - Saved videos (stories, race highlights and montages) are now drawn a picture at a time, each exactly a 30th of a second on, so a slow moment no longer freezes or stutters the video; they're encoded at a much higher quality (about 20 Mbit/s full HD), with AAC sound, and usually take less time than the video lasts.
