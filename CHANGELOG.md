@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.11.0
+
+- **Race highlights (dev mode).** After every race that has a recording, the F1 account posts the race's highlights in Social. The video runs eight minutes for a full-distance race, and proportionally less for a shorter one. It starts with lights out, picks the race's best moments in race order and ends with the winner crossing the line. Title rivals come first, then passes (higher places count more), battles, contact, undercuts and restarts. An undercut shows the first driver stopping, then the second, then follows the second out of the pit lane to see where they rejoin. It uses the broadcast cameras, with the tower in full screen. Each moment is a chapter mark under the video, and **Save MP4** saves the video with the tower in it.
+- **Create Montage (dev mode).** A new button at the top of Social. Add a song from your PC, pick the season, races, drivers and type: title fight, overtakes, battles, contact and drama, race wins, or one driver's season. The shots change on the song's beats, and a slider sets how strong a beat needs to be. Nothing is drawn over the picture. The montage is made once, kept on this PC and posted, and it can be saved as an MP4 or deleted.
+- **Season Montage (dev mode).** A preset in Create Montage covering every driver and every race so far. About half is moments from the season, then each race winner and podium finisher once (their best finish, the latest time), then the title fight, ending on the champion. F1 posts it as "The Season So Far" until the last race.
+
 ## 8.10.0
 
 - **Save a story's video as an MP4.** Contact and battle videos in Stories have a **Save MP4** button in their controls. The video is played through in full HD with the caption along the bottom, then saved wherever you choose. It takes about as long as the video itself.

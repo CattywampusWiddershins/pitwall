@@ -1,0 +1,341 @@
+/* Pitwall — race highlights and montages. Part of the renderer, split into files that load in order (see index.html). */
+'use strict';
+/* ------------------------------------------------------------ highlights */
+/*
+  After every race with a recording, the F1 account posts its highlights: the race's best moments, one after the other,
+  played from the recording by the 3D replay like a story's video (14d), with the broadcast cameras and the tower. It's
+  eight minutes for a full race distance (less for a shorter race, in proportion): lights out and the first corners,
+  the moments in race order, and the winner over the line. Title rivals come first, then passes (a higher place counts
+  more), battles, contact, undercuts and restarts.
+  Montages (further down) are made from several races to a song, cut on its beats, and kept with the career as a video.
+*/
+const HL = { min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
+/** The recording of a race's session, if Pitwall has it: its key, or null. */
+const reelKey = (s, r, k = 'R') => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; return key && replayList?.some(y => y.key === key) ? key : null; };
+/** A race's recording as a replay (the last three asked for are kept). */
+function reelRace(s, r, k = 'R') {
+  const key = reelKey(s, r, k); if (!key) return Promise.resolve(null); let e = HL.cache.find(x => x.key === key);
+  if (!e) { e = { key, p: replayState({ x: { key }, s, r, k }).catch(() => null) }; } HL.cache = [e, ...HL.cache.filter(x => x !== e)].slice(0, 3); return e.p;
+}
+/** Runs fn with rp as the replay open (what finds a race's moments reads that), then puts things back. */
+function reelWith(rp, fn) { const was = RP, mv = TV.moves; RP = rp; TV.moves = null; try { return fn(); } finally { RP = was; TV.moves = mv; } }
+
+/** Everything worth showing in a race: { start, finish: [{ t, i, pos }], list: [{ t, kind, i, ids, pos, lap, score, from, to, label, seq? }] }. */
+function reelMoments(rp) {
+  if (rp.reelM) return rp.reelM;
+  return rp.reelM = reelWith(rp, () => {
+    const smp = rp.data.samples, s = rp.s, list = [], nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
+    const row = (i, t) => smp[replayIdx(Math.max(0, t))].f.find(x => x[0] === i), posAt = (i, t) => row(i, t)?.[1] || 99, lapAt = (t) => Math.max(1, ...smp[replayIdx(Math.max(0, t))].f.map(x => x[1] === 1 ? x[2] : 0));
+    // who can still win the title (the top three, while they can), and the player
+    const ri = activeRounds(s).findIndex(x => x.id === rp.r.id); let foes = new Set();
+    try { const st = driverStandings(s, seasonStats(s, Math.max(0, ri))), left = activeRounds(s).length - ri; foes = new Set(st.filter(x => x.pts >= (st[0]?.pts || 0) - left * 26).slice(0, 3).map(x => x.id)); } catch { /* no standings */ }
+    const W = { pass: 40, battle: 28, contact: 50, out: 38, undercut: 45, restart: 24 }, WIN = { pass: [8, 4], battle: [10, 6], contact: [6, 6], out: [6, 5], restart: [3, 12] };
+    const add = (m) => { const ids = m.ids.map(i => rp.idOf(i)); m.lap ??= lapAt(m.t); m.score = (W[m.kind] || 20) + Math.max(0, 21 - (m.pos || 20)) * 2 + (m.big ? 50 : 0) + (ids.some(d => foes.has(d)) ? 30 : 0) + (ids.filter(d => foes.has(d)).length > 1 ? 30 : 0) + (ids.includes(PLAYER) ? 12 : 0) + (m.kind === 'battle' ? Math.min(20, (m.len || 0) / 6) : 0);
+      if (!m.seq) { const [b, a] = WIN[m.kind] || [6, 6]; m.from = Math.max(0, m.t - b); m.to = Math.min(rp.dur, m.t + a); } else { m.from = m.seq[0].from; m.to = m.seq[m.seq.length - 1].to; } m.dIds = ids; list.push(m); };
+    // passes, contact, rivals' fights and retirements, as the tower's miniboxes find them
+    let mv = []; try { mv = r3Moves(); } catch (e) { console.warn('moves', e); }
+    for (const e of mv) {
+      if (e.skip || e.why === 'penalty') continue; const [a, b] = e.ids;
+      if (e.why === 'out') add({ t: e.t, kind: 'out', i: a, ids: [a], pos: e.pos, label: `${nm(a)} is out` });
+      else if (/touch|contact/.test(e.why)) add({ t: e.t, kind: 'contact', i: e.i, ids: e.ids, pos: e.pos, big: e.big, label: `${nm(a)} and ${nm(b)} touch` });
+      else if (e.why === 'fight') add({ t: e.t, kind: 'battle', i: e.i, ids: e.ids, pos: e.pos, big: true, len: 30, label: `${nm(e.i)} v ${nm(e.i === a ? b : a)} for P${e.pos}` });
+      else add({ t: e.t, kind: 'pass', i: a, ids: e.ids, pos: e.pos, big: e.big, label: `${nm(a)} passes ${nm(b)} for P${e.pos}` });
+    }
+    // battles: a car within a second of the one ahead for fifteen seconds or more (in the top fifteen, racing, not behind the safety car)
+    const runs = new Map(), close = (R) => { if (R.to - R.from >= 15 && !list.some(m => m.kind === 'battle' && m.ids.includes(R.a) && m.ids.includes(R.b) && Math.abs(m.t - R.best.t) < 60)) add({ t: R.best.t, kind: 'battle', i: R.a, ids: [R.a, R.b], pos: R.best.pos, len: R.to - R.from, label: `${nm(R.a)} v ${nm(R.b)} for P${R.best.pos}` }); };
+    for (const S of smp) {
+      const seen = new Set(); if (!S.sc) { const by = S.f.filter(x => x[1] > 0 && x[7] === 2 && !x[6] && x[2] > 1).sort((p, q) => p[1] - q[1]);
+        for (let j = 1; j < by.length; j++) { const x = by[j], y = by[j - 1]; if (x[1] !== y[1] + 1 || !(x[5] > 0 && x[5] < 1000) || x[1] > 15) continue; const k = y[0] + '>' + x[0]; seen.add(k); let R = runs.get(k); if (!R) runs.set(k, R = { a: x[0], b: y[0], from: S.t, best: null }); if (!R.best || x[5] < R.best.g) R.best = { t: S.t, g: x[5], pos: y[1] }; R.to = S.t; } }
+      for (const [k, R] of runs) if (!seen.has(k)) { close(R); runs.delete(k); }
+    }
+    for (const R of runs.values()) close(R);
+    // undercuts: a car within three seconds of the one ahead stops first, the other a lap or three later, and comes out behind (made) or just ahead (covered)
+    const pits = {}; for (let k = 1; k < smp.length; k++) { const A = smp[k - 1], B = smp[k]; for (const x of B.f) { const p = A.f.find(y => y[0] === x[0]); if (!p) continue; if (x[6] && !p[6]) (pits[x[0]] ||= []).push({ a: B.t, lap: x[2] }); if (!x[6] && p[6]) { const L = pits[x[0]]; if (L?.length && L[L.length - 1].b == null) L[L.length - 1].b = B.t; } } }
+    for (const [xi, L] of Object.entries(pits)) for (const sx of L) {
+      const X = +xi; if (sx.b == null || sx.lap < 3) continue; const bx = row(X, sx.a - 3); if (!bx || bx[1] < 2 || !(bx[5] > 0 && bx[5] < 3000)) continue; const by = smp[replayIdx(sx.a - 3)].f.find(y => y[1] === bx[1] - 1); if (!by) continue; const Y = by[0];
+      const sy = (pits[Y] || []).find(q => q.a > sx.a && q.lap <= sx.lap + 3 && q.b != null); if (!sy) continue; const after = sy.b + 8, px = posAt(X, after), py = posAt(Y, after); const made = px < py; if (!made && !(py === px - 1 && (row(X, after)?.[5] || 9e9) < 2000)) continue;
+      const mid = (sx.a + sx.b) / 2; add({ t: sy.b, kind: 'undercut', i: X, ids: [X, Y], pos: Math.min(px, py), label: made ? `${nm(X)} undercuts ${nm(Y)}` : `${nm(Y)} covers ${nm(X)}’s undercut`, seq: [{ i: X, from: Math.max(0, mid - 9), to: Math.min(sx.b, mid + 5) }, { i: Y, from: Math.max(0, sy.a - 4), to: Math.min(rp.dur, sy.b + 7) }] });
+    }
+    // restarts, and the finish
+    const RM = replayMoments(); const lead = (t) => smp[replayIdx(t)].f.find(x => x[1] === 1)?.[0];
+    for (const e of RM) if (e.kind === 'sc' && /in|ends/i.test(e.label)) { const i = lead(e.t + 2); if (i != null) add({ t: e.t, kind: 'restart', i, ids: [i], pos: 1, label: 'Back to racing' }); }
+    const finish = RM.filter(e => e.kind === 'finish' && e.lap > 0).map(e => ({ t: e.t, i: e.ids[0], pos: smp[replayIdx(e.t)].f.find(x => x[0] === e.ids[0])?.[1] || 99 })).sort((a, b) => a.pos - b.pos).slice(0, 3);
+    // lights out: when the leader first moves
+    let start = 0; for (let k = 1; k < smp.length; k++) { const a = smp[k - 1].f.find(x => x[1] === 1), b = a && smp[k].f.find(x => x[0] === a[0]); if (b && Math.abs(b[3] - a[3]) > 3) { start = smp[k - 1].t; break; } }
+    return { start, finish, list: list.filter(m => m.t > start + 5) };
+  });
+}
+/** A race's highlights: { parts, dur, chapters: [{ at, label }] }, the parts in race order as a video plays them (14d). */
+function reelPlan(rp) { return reelWith(rp, () => reelPlanOf(rp)); }
+function reelPlanOf(rp) {
+  const s = rp.s, r = rp.r, M = reelMoments(rp), smp = rp.data.samples, L = Math.max(90, HL.min * raceLength(s, r.id) / 100), nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
+  const row = (i, t) => smp[replayIdx(Math.max(0, t))].f.find(x => x[0] === i);
+  // lights out: the leader away, then whoever gained most on the first lap
+  const t0 = M.start, len0 = Math.max(20, L * 0.1), pole = smp[replayIdx(t0)].f.find(x => x[1] === 1)?.[0] ?? rp.data.meta.player; const l1 = smp.find(S => S.f.some(x => x[1] === 1 && x[2] >= 2))?.t ?? t0 + 90;
+  const gain = smp[replayIdx(l1)].f.filter(x => x[1] <= 10 && x[0] !== pole).map(x => ({ i: x[0], d: (row(x[0], t0)?.[1] || 20) - x[1] })).sort((a, b) => b.d - a.d)[0];
+  const head = [{ i: pole, from: Math.max(0, t0 - 4), to: t0 + len0 * 0.55, t: t0 + 3, label: 'Lights out', ch: 'Lights out' }]; if (gain) head.push({ i: gain.i, from: head[0].to, to: t0 + len0, t: t0 + len0 * 0.7, label: gain.d > 0 ? `${nm(gain.i)} up ${gain.d} on the first lap` : 'The first lap' });
+  const w = M.finish.find(x => x.pos === 1); const tail = w ? [{ i: w.i, from: Math.max(0, w.t - HL.fin + 3), to: Math.min(rp.dur, w.t + 3), t: w.t, label: `${nm(w.i)} wins the ${gpTitle(r)}`, ch: 'The finish' }] : [];
+  const used = [...head, ...tail].map(p => [p.from, p.to]), budget = L - used.reduce((a, [f, t]) => a + t - f, 0);
+  const free = (f, t) => used.every(([a, b]) => t + 2 <= a || f - 2 >= b);
+  // the best moments, spread over the race: each counts for less with others close to it
+  const pool = M.list.slice(), pick = []; let total = 0;
+  while (total < budget && pool.length) {
+    let best = null, bv = -1; for (const m of pool) { const near = pick.filter(p => Math.abs(p.t - m.t) < 90).length; const v = m.score / (1 + near * 0.8); if (v > bv) { bv = v; best = m; } }
+    pool.splice(pool.indexOf(best), 1); const same = pick.some(p => p.ids.length > 1 && best.ids.length > 1 && p.ids.every(i => best.ids.includes(i)) && Math.abs(p.t - best.t) < 60);
+    if (same || !free(best.from, best.to)) continue; pick.push(best); used.push([best.from, best.to]); total += best.to - best.from;
+  }
+  // too few: each a little longer (the run-up to it, and after)
+  for (let k = 0; k < 6 && total < budget && pick.length; k++) for (const m of pick) { if (total >= budget || m.seq) continue; const u = used.find(x => x[0] === m.from && x[1] === m.to); const f = Math.max(0, m.from - 2), t = Math.min(rp.dur, m.to + 2); u[0] = -1e9; u[1] = -1e9; if (free(f, t)) { total += (m.from - f) + (t - m.to); m.from = f; m.to = t; } u[0] = m.from; u[1] = m.to; }
+  // still too few: the closest fights on track in what's left of the race
+  for (let T = t0 + 60; total < budget && T < rp.dur - 30; T += 45) {
+    const S = smp[replayIdx(T)]; if (S.sc) continue; const c = S.f.filter(x => x[1] > 1 && x[1] <= 12 && x[7] === 2 && !x[6] && x[5] > 0).sort((a, b) => a[5] - b[5])[0]; if (!c || !free(T - 7, T + 7)) continue;
+    const o = S.f.find(x => x[1] === c[1] - 1); pick.push({ t: T, i: c[0], ids: [c[0], o?.[0]].filter(v => v != null), from: T - 7, to: T + 7, score: 0, label: o ? `${nm(c[0])} v ${nm(o[0])} for P${c[1] - 1}` : `${nm(c[0])}`, lap: c[2] }); used.push([T - 7, T + 7]); total += 14;
+  }
+  // and at most half a minute over: the least of them go
+  for (const m of pick.slice().sort((a, b) => a.score - b.score)) if (total - (m.to - m.from) >= budget && total > budget + 30) { pick.splice(pick.indexOf(m), 1); total -= m.to - m.from; }
+  const parts = [...head]; for (const m of pick.sort((a, b) => a.t - b.t)) { const P = m.seq ? m.seq.map((q, k) => ({ ...q, t: m.t, label: m.label, lap: m.lap, ch: k ? null : m.label })) : [{ i: m.i, from: m.from, to: m.to, t: m.t, label: m.label, lap: m.lap, ch: m.label }]; parts.push(...P); }
+  parts.push(...tail); const out = [];
+  for (const p of parts) { const was = out[out.length - 1]; if (was && p.from < was.to) p.from = was.to; if (p.to - p.from >= 2.5) out.push(p); }
+  let at = 0; for (const p of out) { p.at = at; p.lap ??= Math.max(1, ...smp[replayIdx(p.t ?? p.from)].f.map(x => x[1] === 1 ? x[2] : 0)); at += p.to - p.from; }
+  return { parts: out, dur: at, chapters: out.filter(p => p.ch).map(p => ({ at: p.at, label: p.ch })) };
+}
+/** What a highlights video is about (as clipOf is for a story's): { id, si, rid, k, key, reel } or null. */
+function reelOf(s, rid) { const r = s.calendar.find(y => y.id === rid), key = r && r3Can() && R3.game !== false ? reelKey(s, r) : null; return key ? { id: 'hl:' + key, si: s.index, rid, k: 'R', key, pairs: [], moves: null, reel: 'hl' } : null; }
+
+/* ---- in the feed ---- */
+const reelClk = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
+/** A highlights post's video: its picture (the podium) with a play button, its length and its chapters. */
+function reelPostHtml(c, s, p) {
+  const v = reelOf(s, p.reel.rid); if (!v) return ''; const r = s.calendar.find(y => y.id === v.rid), plan = HL.plans.get(v.key), t = D.TRACKS[trackOf(r)];
+  const pod = (s.weekends[r.id]?.sessions?.R?.results || []).filter(x => !OUT.includes(x.st)).slice(0, 3).map(x => x.d).filter(Boolean); const faces = (pod.length ? pod : [p.winner].filter(Boolean)).map(d => `<i style="--c:${teamColor(s, d) || '#888'}">${avatar(c, wearing(s, p.i), d, 84)}</i>`).join('');
+  const len = plan ? reelClk(plan.dur) : '≈ ' + reelClk(Math.max(90, HL.min * raceLength(s, r.id) / 100));
+  const box = R3.clip?.id === v.id ? clipBox() : `<button class="clip-p hl-p" data-act="clip-open" data-reel="hl" data-rid="${esc(r.id)}" data-si="${s.index}"><span class="clip-f" style="grid-template-columns:repeat(${Math.max(1, faces.split('<i').length - 1)},1fr)">${faces}</span><span class="clip-go"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span><span class="hl-len">${len}</span><span class="clip-t"><small class="hl-k">RACE HIGHLIGHTS</small><b>${esc(s.year + ' ' + gpTitle(r))}</b><small>${esc(t?.circuit || r.venue || '')}</small></span></button>`;
+  const ch = plan ? plan.chapters.map(x => `<button data-act="hl-at" data-rid="${esc(r.id)}" data-si="${s.index}" data-at="${x.at}"><em>${reelClk(x.at)}</em>${esc(x.label)}</button>`).join('') : '';
+  return `${box}<div class="hl-chap" data-hl="${esc(v.key)}" data-si="${s.index}" data-rid="${esc(r.id)}">${ch}</div>`;
+}
+/** After a redraw: the chapters of the highlights on the page, worked out one race at a time; montages' videos from where they're kept. */
+async function reelAfter() {
+  document.querySelectorAll('video[data-mt]:not([src])').forEach(v => mtGet(v.dataset.mt).then(b => { if (b && !v.src) v.src = URL.createObjectURL(b); else if (!b) v.closest('.mt-v')?.classList.add('gone'); }).catch(() => v.closest('.mt-v')?.classList.add('gone')));
+  if (HL.prepping) return; HL.prepping = true;
+  try {
+    for (;;) {
+      const el = [...document.querySelectorAll('.hl-chap[data-hl]')].find(e => !HL.plans.has(e.dataset.hl)); if (!el) break; const key = el.dataset.hl, s = career().seasons[+el.dataset.si], r = s?.calendar.find(y => y.id === el.dataset.rid);
+      let plan = { parts: [], dur: 0, chapters: [] }; try { const rp = await reelRace(s, r); if (rp) plan = reelPlan(rp); } catch (e) { console.warn('highlights', e); } HL.plans.set(key, plan);
+      const p = { reel: { rid: r.id }, i: activeRounds(s).findIndex(x => x.id === r.id) };
+      document.querySelectorAll(`.hl-chap[data-hl="${CSS.escape(key)}"]`).forEach(e => { const t = document.createElement('template'); t.innerHTML = reelPostHtml(career(), s, p); const [box, chap] = t.content.children; const old = e.closest('.sp-post')?.querySelector('.hl-p'); if (old && box?.classList.contains('hl-p')) old.replaceWith(box); if (chap) e.replaceWith(chap); });
+      await new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); });
+    }
+  } finally { HL.prepping = false; }
+}
+/** A chapter: its video opened there (or, open already, gone to). */
+function reelChapter(el) {
+  const at = +el.dataset.at, s = career().seasons[+el.dataset.si], v = s && reelOf(s, el.dataset.rid); if (!v) return;
+  if (R3.clip?.id === v.id && R3.clip.parts?.length) { clipTo(at); R3.clip.playing = true; return; }
+  const p = el.closest('.sp-post')?.querySelector('.hl-p'); if (!p) return; p.dataset.at = at; clipOpen(p);
+}
+
+/* ---- the tower, drawn into a saved video ---- */
+/** The timing tower as the broadcast shows it (the order, the gap to the car ahead), drawn into a picture of the video. */
+function reelTowerDraw(g, W, H) {
+  const field = (RP?.L?.field || []).filter(x => x.pos > 0); if (!field.length) return; const out = (x) => x.st !== 2 && x.st !== 3, order = field.slice().sort((a, b) => out(a) - out(b) || a.pos - b.pos), G = raceGaps(field), S = R3.src, n = RP.data.meta.totalLaps || 0, lead = order[0];
+  const k = H / 1080, x0 = Math.round(36 * k), w = Math.round(232 * k), rh = Math.round(Math.min(31, 760 / order.length) * k), fs = Math.round(17 * k), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'; let y = Math.round(36 * k);
+  const box = (x, yy, ww, hh, c) => { g.fillStyle = c; g.fillRect(x, yy, ww, hh); }, txt = (t, x, yy, c, wt = 600, al = 'left', sz = fs) => { g.font = `${wt} ${sz}px ${font}`; g.fillStyle = c; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(t, x, yy); };
+  const hh = Math.round(40 * k); box(x0, y, w, hh, 'rgba(14,15,20,.94)'); box(x0, y, Math.round(54 * k), hh, '#E10600'); txt('F1', x0 + Math.round(27 * k), y + hh / 2, '#fff', 900, 'center', Math.round(20 * k));
+  txt(lead?.st === 3 ? 'FINISH' : `LAP ${Math.max(1, Math.min(n || 99, lead?.lap || 1))} / ${n || '?'}`, x0 + w - Math.round(12 * k), y + hh / 2, '#fff', 700, 'right'); y += hh;
+  const fl = r3Flag(RP.data.samples[replayIdx(RP.T)]); if (fl) { const col = { sc: '#F5C400', vsc: '#F5C400', red: '#E10600', yellow: '#F5C400' }[fl[0]]; box(x0, y, w, Math.round(30 * k), col); txt(fl[1].toUpperCase(), x0 + w / 2, y + Math.round(15 * k), fl[0] === 'red' ? '#fff' : '#111', 800, 'center'); y += Math.round(30 * k); }
+  const focus = R3.f?.i ?? R3.focus;
+  order.forEach((x, j) => {
+    const car = S?.cars?.find(q => q.i === x.i), on = x.i === focus, o = out(x); box(x0, y, w, rh, on ? (car?.col || '#888') : j % 2 ? 'rgba(20,21,28,.9)' : 'rgba(14,15,20,.9)'); const ink = on ? contrastInk(car?.col || '#888888') : '#fff';
+    txt(o ? '' : String(j + 1), x0 + Math.round(20 * k), y + rh / 2, ink, 700, 'center'); box(x0 + Math.round(38 * k), y + Math.round(rh * 0.2), Math.max(2, Math.round(4 * k)), Math.round(rh * 0.6), car?.col || '#888');
+    txt(car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, o ? '#8a8f9c' : ink, 700);
+    let v = ''; if (o) v = 'OUT'; else if (x.pit) v = 'PIT'; else if (!j) v = 'Leader'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
+    txt(v, x0 + w - Math.round(12 * k), y + rh / 2, x.pit && !o ? '#F5C400' : on ? ink : '#d6dae4', 500, 'right'); y += rh;
+  });
+  g.textAlign = 'left';
+}
+
+/* ------------------------------------------------------------ montages */
+/*
+  Made from the Social page (Create Montage): a song of the user's, the races, the drivers and a kind. The song's beats
+  are found here (it's never sent anywhere), and the shots change on them; each shot is a moment from one of the races,
+  as the broadcast shows it. It's played through once and kept as a video file with the career (in this PC's own store,
+  not in the career file), and posted: by the F1 account for a Season Montage, by the user for their own.
+*/
+const MT_KINDS = [['title', 'Title fight', 'Battles between the drivers you picked, each of their wins, their passes on anyone, and the decider.'], ['overtakes', 'Overtakes', 'The best passes, higher places first.'], ['battles', 'Battles', 'Long fights for a place, wheel to wheel.'], ['drama', 'Contact and drama', 'Contact, retirements and restarts.'], ['wins', 'Race wins', 'Each win: the winning move, then over the line.'], ['driver', 'One driver’s season', 'Everything about the first driver picked.']];
+const MT = { song: null, busy: false };
+const mtYield = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); });
+
+/* ---- the song ---- */
+/** A song's beats, from its sound: { dur, bpm, peaks: [{ t, v (how strong: 1 is a usual beat) }], wave (its loudness, 600 steps) }. */
+function mtBeats(buf) {
+  const sr = buf.sampleRate, n = buf.length, ch = buf.numberOfChannels, hop = Math.round(sr * 0.01), F = Math.floor(n / hop), lo = new Float32Array(F), hi = new Float32Array(F), a = Math.exp(-2 * Math.PI * 150 / sr), D0 = [...Array(ch)].map((_, c) => buf.getChannelData(c));
+  let lp = 0; for (let f = 0; f < F; f++) { let s1 = 0, s2 = 0; for (let i = f * hop, e = i + hop; i < e; i++) { let x = 0; for (let c = 0; c < ch; c++) x += D0[c][i]; x /= ch; lp = a * lp + (1 - a) * x; s1 += lp * lp; s2 += x * x; } lo[f] = Math.log1p(s1 * 1e4 / hop); hi[f] = Math.log1p(s2 * 1e4 / hop); }
+  // how suddenly it gets louder (the bass most): a beat is where that's highest for a tenth of a second round it, and well over what's usual there
+  const on = new Float32Array(F); for (let f = 1; f < F; f++) on[f] = Math.max(0, lo[f] - lo[f - 1]) * 0.65 + Math.max(0, hi[f] - hi[f - 1]) * 0.35;
+  const P = new Float64Array(F + 1); for (let f = 0; f < F; f++) P[f + 1] = P[f] + on[f]; const mean = (f) => { const x = Math.max(0, f - 60), y = Math.min(F, f + 60); return (P[y] - P[x]) / (y - x); };
+  const raw = []; for (let f = 10; f < F - 10; f++) { const v = on[f]; if (v <= 0 || v < mean(f) * 1.5) continue; let top = true; for (let k = f - 10; k <= f + 10 && top; k++) if (on[k] > v || on[k] === v && k < f) top = false; if (top) raw.push({ t: f / 100, v }); }
+  const med = raw.map(p => p.v).sort((x, y) => x - y)[raw.length >> 1] || 1; const peaks = raw.map(p => ({ t: p.t, v: p.v / med }));
+  let bpm = 0, bc = -1; for (let L = 33; L <= 100; L++) { let c = 0; for (let f = 0; f + L < F; f += 2) c += on[f] * on[f + L]; if (c > bc) { bc = c; bpm = 6000 / L; } }
+  const wave = Array.from({ length: 600 }, (_, k) => { let m = 0; const x = Math.floor(k * F / 600), y = Math.floor((k + 1) * F / 600); for (let f = x; f < y; f++) m = Math.max(m, hi[f]); return m; }), wm = Math.max(...wave) || 1;
+  return { dur: buf.duration, bpm: Math.round(bpm), peaks, wave: wave.map(v => v / wm) };
+}
+/** Where the shots change: [0, …, len]. sens 0 (only the strongest beats) to 1 (every beat): never closer than 2.5 s, never further apart than 8 s (4.5 s at the top), on the strongest beat there. Without a song, every 3.5 s. */
+function mtCuts(B, sens, len) {
+  if (!B) { const n = Math.max(1, Math.round(len / 3.5)); return Array.from({ length: n + 1 }, (_, k) => k * len / n); }
+  const gap = 2.5, far = 8 - 3.5 * sens, P = B.peaks.filter(p => p.t > 1 && p.t < len - 1.5), byV = P.slice().sort((a, b) => b.v - a.v), thr = byV[Math.min(byV.length - 1, Math.floor(byV.length * (0.04 + 0.5 * sens)))]?.v ?? 0, cut = [];
+  for (const p of byV) if (p.v >= thr && cut.every(t => Math.abs(t - p.t) >= gap)) cut.push(p.t);
+  for (let more = true; more;) { more = false; const C = [0, ...cut.sort((a, b) => a - b), len]; for (let k = 1; k < C.length; k++) if (C[k] - C[k - 1] > far) { const q = byV.find(p => p.t > C[k - 1] + gap && p.t < C[k] - gap); const t = q ? q.t : (C[k - 1] + C[k]) / 2; cut.push(t); more = true; break; } }
+  return [0, ...cut.sort((a, b) => a - b), len];
+}
+
+/* ---- what goes in it ---- */
+/** Every moment of the races picked, with drivers by id: [{ key, si, rid, k, ri, t, kind, i, ids, dIds, pos, score, label }], finishes as kind 'finish'. */
+async function mtPool(s, races, say) {
+  replayList ??= await replayApi().list().catch(() => []); const out = []; let n = 0;
+  for (const r of races) {
+    say(`Reading ${r.name}… (${++n} of ${races.length})`, n / races.length); const rp = await reelRace(s, r); if (!rp) continue; let M; try { M = reelMoments(rp); } catch (e) { console.warn(e); continue; } const base = { key: reelKey(s, r), si: s.index, rid: r.id, k: 'R', ri: activeRounds(s).findIndex(x => x.id === r.id), dur: rp.dur };
+    for (const m of M.list) if (!m.seq) out.push({ ...base, t: m.t, kind: m.kind, i: m.i, ids: m.ids, dIds: m.dIds, pos: m.pos, score: m.score, big: m.big, label: m.label });
+    for (const f of M.finish) out.push({ ...base, t: f.t, kind: 'finish', i: f.i, ids: [f.i], dIds: [rp.idOf(f.i)], pos: f.pos, score: 60 - f.pos * 10, label: f.pos === 1 ? `${lastName(dName(s, rp.idOf(f.i)))} wins` : `P${f.pos}` });
+    await mtYield();
+  }
+  return out;
+}
+/** Who can still win the title (at the end of the races picked): the leader and those within reach, at most three. */
+function mtContenders(s, upTo) { const st = driverStandings(s, seasonStats(s, upTo + 1)), left = activeRounds(s).length - upTo - 1; return st.filter((x, k) => k < 2 || x.pts >= st[0].pts - Math.max(left, 1) * 26).slice(0, 3).map(x => x.id); }
+/** n moments for a kind, best first and spread over the races: [moment]. */
+function mtChoose(pool, n, val, spread = 0.85) {
+  const L = pool.map(m => ({ m, v: val(m) })).filter(x => x.v > 0), out = [], per = {}, pair = {};
+  while (out.length < n && L.length) {
+    let bi = -1, bv = -1; L.forEach((x, k) => { const p = x.m.dIds.slice().sort().join('|'); const v = x.v * spread ** (per[x.m.key] || 0) * 0.6 ** (pair[p] || 0); if (v > bv) { bv = v; bi = k; } });
+    const { m } = L.splice(bi, 1)[0]; if (out.some(o => o.key === m.key && Math.abs(o.t - m.t) < 10)) continue; out.push(m); per[m.key] = (per[m.key] || 0) + 1; const p = m.dIds.slice().sort().join('|'); pair[p] = (pair[p] || 0) + 1;
+  }
+  return out;
+}
+const mtOrder = (L) => L.sort((a, b) => a.ri - b.ri || a.t - b.t);
+/** The shots of a montage, one between each two cuts: [{ key, si, rid, k, from, to, t, i, at }]. o: { s, kind, drivers, races, cuts, end ('champ' | 'last') }. */
+function mtShots(pool, o) {
+  const s = o.s, F = new Set(o.drivers), has = (m) => !F.size || m.dIds.some(d => F.has(d)), both = (m) => m.dIds.filter(d => F.has(d)).length >= 2, place = (m) => Math.max(0, 21 - (m.pos || 20)), lead = (m) => F.has(m.dIds[0]);
+  const N0 = o.cuts.length - 1, lastRi = Math.max(...pool.map(m => m.ri)), champs = mtContenders(s, lastRi);
+  // the last shot: the champion (or the leader) over the line in the last race, or that race's winner
+  const lastFin = pool.filter(m => m.kind === 'finish' && m.ri === lastRi); const end = (o.end === 'champ' && lastFin.find(m => m.dIds[0] === champs[0])) || lastFin.find(m => m.pos === 1) || null;
+  const rest = pool.filter(m => m !== end), N = end ? N0 - 1 : N0; let L;
+  if (o.kind === 'season') {
+    // about half the season's moments, a tenth its winners and podiums, the rest the title fight (the last two races count for more if it went that far)
+    const nA = Math.round(N * 0.5), nB = Math.max(1, Math.round(N * 0.1)), C = new Set(champs), rounds = activeRounds(s).length, done = lastRi >= rounds - 1;
+    let close = false; try { const st = driverStandings(s, seasonStats(s, Math.max(0, rounds - 2))); close = done && st[1] && st[0].pts - st[1].pts <= 50; } catch { }
+    const A = mtChoose(rest, nA, m => m.kind === 'finish' ? 0 : m.score, 0.7), used = new Set(A);
+    // each winner once (their latest win), then each other podium finisher once (their best place, the latest time)
+    const best = {}; for (const m of rest) if (m.kind === 'finish' && m.pos <= 3) { const d = m.dIds[0], o = best[d]; if (!o || m.pos < o.pos || m.pos === o.pos && m.ri > o.ri) best[d] = m; }
+    const B = Object.values(best).filter(m => m !== end).sort((a, b) => a.pos - b.pos || b.ri - a.ri).slice(0, Math.max(nB, Math.min(Object.keys(best).length, Math.round(N * 0.2)))); B.forEach(m => used.add(m));
+    const Cm = mtChoose(rest.filter(m => !used.has(m)), Math.max(0, N - A.length - B.length), m => { const k = m.dIds.filter(d => C.has(d)).length; const v = !k || m.kind === 'finish' ? 0 : k > 1 ? 100 + place(m) : 50 + place(m); return v * (close && m.ri >= rounds - 2 ? 2.5 : 1); }, 0.8);
+    L = [...mtOrder(A), ...mtOrder(B), ...mtOrder(Cm)];
+  } else {
+    const val = {
+      title: (m) => F.size < 2 ? 0 : m.kind === 'finish' ? (m.pos === 1 && lead(m) ? 90 : 0) : both(m) && m.kind !== 'out' ? 100 + place(m) : m.kind === 'pass' && lead(m) ? 60 + place(m) : m.kind === 'contact' && has(m) && F.size ? 45 : 0,
+      overtakes: (m) => m.kind === 'pass' && (!F.size || lead(m)) ? 40 + place(m) * 3 + (m.big ? 30 : 0) : 0,
+      battles: (m) => m.kind === 'battle' && has(m) ? 30 + place(m) * 2 : m.kind === 'pass' && has(m) ? 15 + place(m) : 0,
+      drama: (m) => !has(m) ? 0 : m.kind === 'contact' ? 60 + place(m) : m.kind === 'out' ? 45 + place(m) : m.kind === 'restart' ? 25 : 0,
+      wins: (m) => m.kind === 'finish' ? (m.pos === 1 && (!F.size || lead(m)) ? 100 : 0) : m.kind === 'pass' && m.pos === 1 && (!F.size || lead(m)) ? 70 : 0,
+      driver: (m) => !F.size || !m.dIds.includes(o.drivers[0]) ? 0 : m.kind === 'finish' ? (m.pos <= 3 ? 70 - m.pos * 10 : 0) : m.score,
+    }[o.kind] || ((m) => m.score);
+    L = mtOrder(mtChoose(rest, N, val));
+  }
+  if (end) L.push(end); if (!L.length) return [];
+  // fewer moments than shots: the cuts thin out, the weakest beats going first (here: the shortest shots joined to the next)
+  let cuts = o.cuts.slice(); while (cuts.length - 1 > L.length) { let k = 1, best = 1e9; for (let j = 1; j < cuts.length - 1; j++) { const d = cuts[j + 1] - cuts[j - 1]; if (d < best) { best = d; k = j; } } cuts.splice(k, 1); }
+  // where in its shot the moment falls: a pass most of the way in, the finish nearly at the end
+  const AT = { pass: 0.62, battle: 0.5, contact: 0.45, out: 0.4, restart: 0.25, finish: 0.7 };
+  return L.map((m, k) => { const d = cuts[k + 1] - cuts[k], from = Math.max(0, Math.min(m.dur - d, m.t - d * (AT[m.kind] ?? 0.5))); return { key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + d, t: m.t, i: m.i, at: cuts[k], label: '' }; });
+}
+
+/* ---- kept with the career ---- */
+const mtDb = () => mtDb.p ||= new Promise((res, rej) => { const q = indexedDB.open('pitwall-montages', 1); q.onupgradeneeded = () => q.result.createObjectStore('files'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+async function mtStore(mode, id, blob) { const db = await mtDb(); return new Promise((res, rej) => { const tx = db.transaction('files', mode === 'get' ? 'readonly' : 'readwrite'), st = tx.objectStore('files'); const q = mode === 'get' ? st.get(id) : mode === 'put' ? st.put(blob, id) : st.delete(id); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error); }); }
+const mtGet = (id) => mtStore('get', id), mtPut = (id, b) => mtStore('put', id, b), mtDel = (id) => mtStore('del', id);
+/** A montage's post: its video (from this PC's store), the song it's cut to, and saving or deleting it. */
+function mtPostHtml(m) {
+  return `<div class="sp-media mt-v"><video controls preload="metadata" playsinline data-mt="${esc(m.id)}"></video><span class="mt-gone">This video is kept on the PC it was made on.</span></div>
+    <div class="mt-f">${m.song ? `<span class="mt-music">♪ ${esc(m.song)} · cut on ${m.cuts} beats</span>` : ''}<span class="mt-len">${reelClk(m.dur)}</span><button class="sp-link" data-act="mt-save" data-id="${esc(m.id)}">⤓ Save MP4</button><button class="sp-link" data-act="mt-del" data-id="${esc(m.id)}">Delete</button></div>`;
+}
+/** The montages as posts in the feed of their season. */
+function mtPosts(c, s) {
+  const rounds = activeRounds(s); return (c.montages || []).filter(m => m.si === s.index).map(m => ({ id: 'mt:' + m.id, seq: m.seq, i: m.ri, r: rounds[m.ri] || null, acct: socAcct(c, s, m.by === 'f1' ? 'f1' : 'me'), text: m.text || '', weight: 2, kind: 'montage', montage: m }));
+}
+
+/* ---- Create Montage ---- */
+function mtOpen(preset) {
+  const c = career(), s = curSeason(); const m = ui.modal?.kind === 'montage' ? ui.modal : { kind: 'montage', si: s.index, races: null, drivers: [], type: 'title', len: 'song', end: 'champ', sens: 0.35, text: '' };
+  if (preset === 'season') Object.assign(m, { races: null, drivers: [], type: 'season', end: 'champ' }); else if (!m.drivers.length && m.type === 'title') { const st = driverStandings(s); m.drivers = [...new Set([PLAYER, ...st.slice(0, 3).map(x => x.id)])].filter(d => s.drivers[d]).slice(0, 3); }
+  ui.modal = m; if (replayList == null) replayApi().list().then(l => { replayList = l || []; if (ui.modal === m && !MT.busy) mtDraw(); }).catch(() => { replayList = []; }); mtDraw();
+}
+/** The races of a season that can go in one: done, with a recording. */
+const mtRaces = (s) => activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.done);
+function mtDraw() {
+  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], all = mtRaces(s), withRec = all.filter(r => reelKey(s, r)), pick = m.races ? withRec.filter(r => m.races.includes(r.id)) : withRec;
+  const S = MT.song, len = S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length;
+  const st = driverStandings(s), ids = [...new Set([...st.map(x => x.id)])].filter(d => s.drivers[d]);
+  const chip = (on, act, v, label, col) => `<button class="${on ? 'on' : ''}${col ? ' drv' : ''}" data-act="${act}" data-v="${esc(v)}">${col ? `<i style="background:${col}"></i>` : ''}${esc(label)}</button>`;
+  const wave = S ? `<svg viewBox="0 0 600 70" preserveAspectRatio="none">${S.B.wave.map((v, k) => k * S.B.dur / 600 > len ? '' : `<rect x="${k}" y="${35 - v * 30}" width="0.8" height="${Math.max(1, v * 60)}"/>`).join('')}${cuts.slice(1, -1).map(t => `<line x1="${t / S.B.dur * 600}" x2="${t / S.B.dur * 600}" y1="3" y2="67"/>`).join('')}</svg>` : '';
+  const season = m.type === 'season', title = season ? (done ? `The ${s.year} season` : 'The season so far') : '';
+  modal(`<div class="modal-h"><h2>Create Montage</h2><button class="icon-btn" data-act="modal-close">${ICON.x}</button></div>
+    <div class="modal-b mt-b">
+      <button class="mt-preset ${season ? 'on' : ''}" data-act="mt-season"><span>🏆</span><div><b>Season Montage${season ? ' · picked' : ''}</b><small>Every driver, every race so far: about half moments from the season, then the race winners and podiums, then the title fight and the ${done ? 'champion' : 'leader'}. Posted by F1 as “${done ? `The ${s.year} season` : 'The Season So Far'}”.</small></div></button>
+      <div class="mt-fld"><label>Song</label>
+        <div class="mt-song"><span class="mt-ic">♪</span><div><b>${S ? esc(S.name) : 'No song yet'}</b><small>${S ? `${reelClk(S.B.dur)} · about ${S.B.bpm} beats a minute · stays on this computer` : 'An MP3, WAV, OGG or M4A file from this PC. Without one the shots change every few seconds, with no sound.'}</small></div><label class="btn sm ghost">${S ? 'Change' : 'Add a song'}<input type="file" accept="audio/*" data-ch="mt-song" hidden></label>${S ? '<button class="btn sm ghost" data-act="mt-song-rm">Remove</button>' : ''}</div>
+        ${S ? `<div class="mt-wave">${wave}</div><div class="mt-sens"><span>Strong beats only</span><input type="range" min="0" max="100" value="${Math.round(m.sens * 100)}" data-ch="mt-sens"><span>Every beat</span></div><small class="muted">The red lines are where the shots change: ${cuts.length - 2} cuts, never closer than 2.5 s apart.</small>` : ''}
+      </div>
+      <div class="mt-two">
+        <div class="mt-fld"><label>Season</label><div class="mt-chips">${c.seasons.filter(x => mtRaces(x).some(r => reelKey(x, r))).map(x => chip(x.index === m.si, 'mt-si', x.index, String(x.year))).join('') || chip(true, 'mt-si', s.index, String(s.year))}</div>
+          <label>Races</label><div class="mt-chips">${chip(!m.races, 'mt-race', '*', 'Every race')}${withRec.map(r => chip(!!m.races?.includes(r.id), 'mt-race', r.id, `R${activeRounds(s).indexOf(r) + 1} ${r.name}`)).join('')}</div></div>
+        <div class="mt-fld"><label>Drivers to focus on</label><div class="mt-chips">${chip(!m.drivers.length, 'mt-drv', '*', 'Everyone')}${ids.map(d => chip(m.drivers.includes(d), 'mt-drv', d, d === PLAYER ? 'You' : lastName(dName(s, d)), teamColor(s, d))).join('')}</div></div>
+      </div>
+      <div class="mt-fld"><label>Type</label><div class="mt-types">${MT_KINDS.map(([k, l, d]) => `<button class="${m.type === k ? 'on' : ''}" data-act="mt-type" data-v="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div></div>
+      <div class="mt-two">
+        <div class="mt-fld"><label>Length</label><div class="seg">${[['song', S ? 'The whole song' : '2 min'], ['60', '1 min'], ['120', '2 min'], ['180', '3 min']].filter((x, k) => k === 0 || !S || +x[0] < S.B.dur).filter((x, k) => S || x[0] !== '120').map(([v, l]) => `<button class="${String(m.len) === v ? 'on' : ''}" data-act="mt-len" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="mt-fld"><label>Ending</label><div class="seg">${[['champ', done ? 'The champion' : 'The leader'], ['last', 'The last race’s winner']].map(([v, l]) => `<button class="${m.end === v ? 'on' : ''}" data-act="mt-end" data-v="${v}">${l}</button>`).join('')}</div></div>
+      </div>
+      ${season ? '' : `<div class="mt-fld"><label>Your post</label><input class="no-caps" data-ch="mt-text" maxlength="280" placeholder="Say something with it (or leave it empty)" value="${esc(m.text || '')}"></div>`}
+    </div>
+    <div class="modal-f mt-foot"><small class="muted">${replayList == null ? 'Looking for the races’ recordings…' : `Uses ${pick.length} race${pick.length === 1 ? '' : 's'} with a recording${all.length > withRec.length ? ` (${all.length - withRec.length} without one ${all.length - withRec.length === 1 ? 'is' : 'are'} left out)` : ''}. It plays through once to be made: about ${reelClk(len)}${pick.length > 1 ? ', plus reading each track' : ''}.`}${!r3Can() ? ' Montages are made on the PC with F1 25.' : ''}</small><button class="btn" data-act="mt-make" ${pick.length && r3Can() && (m.type === 'season' || m.type !== 'title' || m.drivers.length >= 2) ? '' : 'disabled'}>${m.type === 'title' && m.drivers.length < 2 ? 'Pick two drivers or more' : 'Make montage'}</button></div>`, 'mt-modal');
+}
+async function mtSong(file) {
+  if (!file) return; try { const ac = new AudioContext(), buf = await ac.decodeAudioData(await file.arrayBuffer()); ac.close(); MT.song = { name: file.name, buf, B: mtBeats(buf) }; } catch (e) { toast('That song couldn’t be read: ' + e.message); } mtDraw();
+}
+/** Makes it: the moments found, the shots cut to the song, played through into a file, kept, and posted. */
+async function mtMake() {
+  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], races = mtRaces(s).filter(r => reelKey(s, r) && (!m.races || m.races.includes(r.id))); if (!races.length) return;
+  const S = MT.song, len = S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length, season = m.type === 'season';
+  MT.busy = true; MT.stop = false; const id = Date.now().toString(36);
+  modal(`<div class="modal-h"><h2>Making your montage</h2><button class="btn sm ghost" data-act="mt-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Finding the moments…</small></div>`, 'mt-modal');
+  const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
+  let C = null;
+  try {
+    const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts, end: m.end }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
+    const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
+    R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = 0; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
+    const blob = await clipRecord(C, { song: S?.buf, bits: 8e6, progress: (f) => say(`Making it… ${Math.round(f * 100)}%${C.want != null ? ' (reading the next track)' : ''}`, 0.15 + f * 0.85) });
+    if (!blob || MT.stop) return; await mtPut(id, blob);
+    const top = socPosts(c, s)[0], seqTop = (top ? top.seq : 0) + 0.001, ri = Math.max(...races.map(r => activeRounds(s).indexOf(r)));
+    (c.montages ||= []).push({ id, si: s.index, ri, seq: seqTop, by: season ? 'f1' : 'me', kind: m.type, dur: C.dur, song: S?.name || '', cuts: cuts.length - 2, races: m.races, drivers: m.drivers, made: Date.now(),
+      text: season ? `${done ? `THE ${s.year} SEASON` : 'THE SEASON SO FAR'} 🍿 ${done ? `${roundsDone(s)} rounds, one champion` : `${roundsDone(s)} rounds in`}: every pass, every scrap, every win, and the fight for the title 🏆 #F1` : (m.text || '').trim() });
+    store.save(); ui.modal = null; closeModal(); ui.socProfile = null; render(); toast(season ? 'F1 has posted your season montage' : 'Your montage is posted');
+  } catch (e) { console.error(e); toast('The montage couldn’t be made: ' + e.message); }
+  finally { MT.busy = false; if (C && R3.clip === C) clipEnd(); if (ui.modal?.kind === 'montage') mtDraw(); }
+}
+const MT_ACTIONS = {
+  'mt-new'() { mtOpen(); }, 'mt-season'() { mtOpen('season'); },
+  'mt-si'(el) { Object.assign(ui.modal, { si: +el.dataset.v, races: null, drivers: [] }); mtDraw(); },
+  'mt-race'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.races = null; else { const L = new Set(m.races || []); L.has(v) ? L.delete(v) : L.add(v); m.races = L.size ? [...L] : null; } mtDraw(); },
+  'mt-drv'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.drivers = []; else m.drivers = m.drivers.includes(v) ? m.drivers.filter(d => d !== v) : [...m.drivers, v]; if (m.type === 'season' && m.drivers.length) m.type = 'title'; mtDraw(); },
+  'mt-type'(el) { ui.modal.type = el.dataset.v; mtDraw(); }, 'mt-len'(el) { ui.modal.len = el.dataset.v; mtDraw(); }, 'mt-end'(el) { ui.modal.end = el.dataset.v; mtDraw(); },
+  'mt-song-rm'() { MT.song = null; mtDraw(); }, 'mt-make'() { mtMake(); },
+  'mt-stop'() { MT.stop = true; if (R3.clip?.reel === 'mt') clipEnd(); },
+  async 'mt-save'(el) { const b = await mtGet(el.dataset.id).catch(() => null); if (!b) { toast('This video is kept on the PC it was made on'); return; } const m = (career().montages || []).find(x => x.id === el.dataset.id), s = career().seasons[m?.si]; clipDownload(b, `pitwall-${s?.year || ''}-montage-${m?.kind || ''}-${el.dataset.id}.${b.type.includes('mp4') ? 'mp4' : 'webm'}`); },
+  'mt-del'(el) { const id = el.dataset.id; confirmBox('Delete this montage?', 'Its post and its video go. This can’t be undone.', 'Delete', () => { const c = career(); c.montages = (c.montages || []).filter(x => x.id !== id); mtDel(id).catch(() => { }); store.save(); render(); }); },
+  'hl-at'(el) { reelChapter(el); },
+};
+const MT_CHANGES = {
+  'mt-song'(el) { mtSong(el.files?.[0]); },
+  'mt-sens'(el) { ui.modal.sens = +el.value / 100; mtDraw(); },
+  'mt-text'(el) { ui.modal.text = el.value.slice(0, 280); },
+};

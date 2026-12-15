@@ -217,6 +217,8 @@ function socPosts(c, s) {
       out.push({ id: 'sd:' + x.id, seq: (x.seq ?? 0) + 0.05, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `CHAMPIONSHIP STANDINGS 📈 After round ${x.i + 1} of ${rounds.length}: ${socTop3(s, x.i)} ${socTag(x.r)}`, weight: 1.1, videos: [{ type: 'standings', si: s.index, ri: x.i }], kind: 'standings' });
     }
     if (x.kind === 'title') out.push(...socChampions(c, s, x));
+    // the race's highlights, from its recording
+    if (DEV_MODE && x.kind === 'race' && x.r && reelKey(s, x.r)) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `RACE HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)}${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2.4, kind: 'race', reel: { rid: x.r.id }, winner: x.subject || null });
   }
   // fans' own takes, a few a weekend
   for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);
@@ -229,6 +231,7 @@ function socPosts(c, s) {
     const at = about ? { seq: about.seq + 0.045 + mk * 0.00001, i: about.i } : { seq: m.seq, i: m.ri }; // (the newer of two on top)
     out.push({ id: 'me:' + m.id, seq: at.seq, i: at.i, r: rounds[at.i] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: about ? 1.6 : m.about?.rival ? 1.4 : 1, about, rival: m.about?.rival || null, videos: about ? socVideosFor(c, s, about) : [] });
   }
+  if (DEV_MODE) out.push(...mtPosts(c, s)); // (highlights and montages: dev mode only for now)
   return out.sort((a, b) => b.seq - a.seq || (b.weight - a.weight));
 }
 /**
@@ -558,6 +561,7 @@ function renderStories() {
         <button class="sp-classic" data-act="sp-classic">Classic view</button>
       </nav>
       <main class="sp-feed">
+        ${prof || !DEV_MODE ? '' : `<div class="mt-cta"><span class="mt-ic">🎬</span><div><b>Create Montage</b><small>Your song, your races, your drivers, cut to the beat. Or the whole season in one go.</small></div><button class="sp-btn" data-act="mt-new">Create Montage</button></div>`}
         ${prof ? socProfileHead(c, s, prof) : `<div class="sp-tabs"><span class="on">For you</span>${seasonPicker(c, s.index)}</div>
         ${isHist(s) ? '' : `<div class="sp-compose">${socFace(c, s, PLAYER, 44)}<div><textarea class="no-caps" id="sp-new" rows="2" maxlength="280" placeholder="What's on your mind, ${esc(c.profile.first)}?">${esc(ui.socDraft || '')}</textarea>${(() => { const O = socAboutOptions(c, s); const grp = (g) => O.filter(o => o.group === g).map(o => `<option value="${esc(o.v)}">${esc(o.label)}</option>`).join('');
           return `<select class="sp-about" id="sp-about" data-ch="sp-about" title="Post about one of your moments (its graphics and video come with it) or a rivalry"><option value="">About… nothing in particular</option>${grp('Your season') ? `<optgroup label="Your season">${grp('Your season')}</optgroup>` : ''}<optgroup label="Rivalries">${grp('Rivalries')}<option value="rv-new">Start a new rivalry…</option></optgroup></select>`; })()}
@@ -621,7 +625,7 @@ function socPostHtml(c, s, p) {
       ${p.card ? `<div class="sp-card"><div class="sp-card-t"><span>${esc(p.card.kicker || '')}</span><b>${esc(p.card.headline)}</b></div><div class="sp-card-f">${esc(p.acct.handle)} · ${Math.max(2, Math.round((x?.body?.join(' ').length || 400) / 900))} min read</div></div>` : ''}
       ${p.media?.type === 'pic' ? `<div class="sp-media pic" style="background:${esc(p.media.col || '#222')}"><img src="${esc(p.media.url)}" alt=""></div>` : ''}
       ${(p.videos || []).map(socVideoHtml).join('')}
-      ${x ? clipHtml(s, x) : ''}
+      ${x ? clipHtml(s, x) : ''}${p.reel ? reelPostHtml(c, s, p) : ''}${p.montage ? mtPostHtml(p.montage) : ''}
       ${G.length ? `<div class="sp-gfx">${G.map(gfxSlot).join('')}</div>` : ''}
       ${x ? `<details class="sp-read"><summary>${p.card ? 'Read the article' : 'More'}</summary>${storyHtml(c, s, { ...x, inPost: true })}</details>` : ''}
       <div class="sp-acts"><button data-act="sp-reply" data-id="${esc(p.id)}">💬 ${socNum(st.replies + mine.length)}</button><span>🔁 ${socNum(st.reposts)}</span><button class="${liked ? 'liked' : ''}" data-act="sp-like" data-id="${esc(p.id)}">♥ ${socNum(st.likes + (liked ? 1 : 0))}</button><span>📊 ${socNum(st.views)}</span></div>

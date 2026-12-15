@@ -9,7 +9,7 @@
 */
 const R3_TOWER = [['int', 'Interval'], ['gap', 'Gap to leader'], ['last', 'Last lap'], ['best', 'Fastest lap'], ['age', 'Tyre age'], ['stops', 'Pit stops']];
 const TV = { mode: 0, at: 0, rows: new Map(), was: {}, T: 0, mini: null, moves: null, hud: null, champAt: null };
-const r3TvOn = () => R3.clip ? { tower: R3.el.clientHeight >= 560, speed: false, champ: false, mini: false, times: false } : ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true, times: true };
+const r3TvOn = () => R3.clip ? { tower: R3.el.clientHeight >= (R3.clip.tower ? 400 : 560), speed: false, champ: false, mini: false, times: false } : ui.r3tv ||= { tower: true, speed: false, champ: false, mini: true, times: true };
 const r3TvHtml = () => `<div class="r3-grp r3-tvb">${[['tower', 'Tower', 'The timing tower'], ['speed', 'Speeds', 'The speeds of the driver in view and the one closest to them'], ['times', 'Lap times', 'Both laps’ clocks, with each sector against the other’s as it ends'], ['champ', 'Standings', 'The championship as it stands'], ['mini', 'Miniboxes', 'Other drivers’ big moments, onboard, in the tower']].map(([k, l, t]) => `<button class="r3-b" data-r3="tv" data-v="${k}" title="${t}">${l}</button>`).join('')}</div>
   <div class="tv"><div class="tv-head"></div><div class="tv-mode"><button data-tv="-1" title="Before">‹</button><span></span><button data-tv="1" title="Next">›</button></div><div class="tv-rows"></div></div>
   <div class="tv-low"><div class="tv-champ"></div><div class="tv-speed"></div></div><div class="tv-times"></div><div class="r3-frames"></div><div class="r3-scp"></div>`;

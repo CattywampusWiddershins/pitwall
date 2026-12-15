@@ -63,36 +63,36 @@ function clipParts(v, rp) {
 /* ---- playing it ---- */
 /** Opens a story's video where its picture was clicked. */
 async function clipOpen(el) {
-  const c = career(), s = c.seasons[+el.dataset.si], x = s && socStories(c, s).find(q => q.id === el.dataset.id), v = x && clipOf(s, x); if (!v) return; clipEnd();
+  const c = career(), s = c.seasons[+el.dataset.si], x = s && !el.dataset.reel && socStories(c, s).find(q => q.id === el.dataset.id), v = el.dataset.reel ? s && reelOf(s, el.dataset.rid) : x && clipOf(s, x); if (!v) return; clipEnd(); const at0 = +el.dataset.at || 0; delete el.dataset.at; /* (a highlights video: from a chapter) */
   document.querySelectorAll('.r3.clip').forEach(e => e.remove()); // (one of another story: its picture is back at the next redraw)
   const C = R3.clip = { ...v, view: ui.view, at: 0, playing: true, part: -1, idx: -1, was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
   const old = C.poster = el.outerHTML; const tpl = document.createElement('template'); tpl.innerHTML = clipBox(); el.replaceWith(tpl.content.firstElementChild); r3Mount(); if (!old) return;
-  const r = s.calendar.find(y => y.id === v.rid); let rp = null; try { rp = await replayState({ x: { key: v.key }, s, r, k: v.k }); } catch (e) { console.error(e); } if (R3.clip !== C) return;
-  C.parts = rp ? clipParts(v, rp) : []; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
-  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; { const v1 = v.moves ? 'onboard' : 'cast'; R3.cam = { view: v1, ...R3_VIEWS[v1][1] }; R3.cast = null; } R3.names = true; R3.lines = false; clipTo(0); r3Mount();
+  const r = s.calendar.find(y => y.id === v.rid); let rp = null; try { rp = v.reel ? await reelRace(s, r, v.k) : await replayState({ x: { key: v.key }, s, r, k: v.k }); } catch (e) { console.error(e); } if (R3.clip !== C) return;
+  let plan = null; if (v.reel && rp) { plan = HL.plans.get(v.key) || reelPlan(rp); HL.plans.set(v.key, plan); } C.parts = rp ? plan ? plan.parts.map(p => ({ ...p })) : clipParts(v, rp) : []; C.tower = !!v.reel; if (!C.parts.length) { C.bad = rp ? 'This moment isn’t in the race’s recording' : 'That recording couldn’t be read'; r3Msg(C.bad); return; }
+  const z = C.parts[C.parts.length - 1]; C.dur = z.at + z.to - z.from; C.rp = RP = rp; rp.speed = 1; rp.T = C.parts[0].from; { const v1 = v.moves ? 'onboard' : 'cast'; R3.cam = { view: v1, ...R3_VIEWS[v1][1] }; R3.cast = null; } R3.names = true; R3.lines = false; clipTo(Math.min(at0, C.dur - 1)); r3Mount();
 }
 /** The video's closed: the replay that was open (if any) and its view are as they were. */
 function clipEnd() {
   const C = R3.clip; if (!C) return; R3.clip = null; RP = C.was.RP; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
-  if (b) { const t = document.createElement('template'); t.innerHTML = C.poster; b.replaceWith(t.content.firstElementChild); }
+  if (b && C.poster) { const t = document.createElement('template'); t.innerHTML = C.poster; b.replaceWith(t.content.firstElementChild); }
 }
 /** Goes to a moment of the video: the race's clock, its state, and whose car it is. */
 function clipTo(at) {
-  const C = R3.clip; C.at = Math.max(0, Math.min(C.dur, at)); let k = C.parts.length - 1; while (k > 0 && C.parts[k].at > C.at) k--; const p = C.parts[k], T = Math.min(p.to, p.from + C.at - p.at), cut = k !== C.part, gap = Math.abs(T - RP.T) > 2;
+  const C = R3.clip; C.at = Math.max(0, Math.min(C.dur, at)); let k = C.parts.length - 1; while (k > 0 && C.parts[k].at > C.at) k--; if (C.parts[k].key && C.parts[k].key !== RP?.data?.meta?.key) { C.want = k; return; } /* (another race's: clipSwap reads it) */ const p = C.parts[k], T = Math.min(p.to, p.from + C.at - p.at), cut = k !== C.part, gap = Math.abs(T - RP.T) > 2;
   RP.T = T; const idx = replayIdx(T); if (idx !== C.idx) { C.idx = idx; replayTo(idx); }
   if (cut) { C.part = k; R3.cast = null; R3.focus = p.i; R3.headSet = false; R3.cam.yaw = 0; R3.cam.pitch = R3_VIEWS.onboard[1].pitch; if (gap && R3.world) R3.el.querySelector('.clip-cut')?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 500 }); }
   R3.dirty = true;
 }
 /** The video as what the 3D view shows: the race, with a clock of its own. */
 function clipSource(c) {
-  const C = R3.clip, base = r3Race(c); C.key3 ||= `clip:${C.id}`; const live = () => R3.clip === C;
+  const C = R3.clip, base = r3Race(c); C.key3 = `clip:${C.id}:${C.rp?.data?.meta?.key || ''}`; const live = () => R3.clip === C;
   return { ...base, key: C.key3, clip: true, dur: C.dur, end: C.rp.dur, note: '', at: () => C.at, speed: () => 1, setSpeed() { }, playing: () => C.playing, seek: (t) => { if (live()) clipTo(t); }, play() { if (!live()) return; C.playing = !C.playing; if (C.playing && C.at >= C.dur - 0.05) clipTo(0); },
     skip(d) { const p = C.parts[C.part]; clipTo(d < 0 ? (C.at - p.at > 2 ? p.at : C.parts[Math.max(0, C.part - 1)].at) : C.parts[C.part + 1]?.at ?? C.dur); },
-    tick(dt) { if (!live() || !C.playing || document.hidden) return; if (C.at + dt >= C.dur) { clipTo(C.dur); C.playing = false; return; } clipTo(C.at + dt); } };
+    tick(dt) { if (C.want != null) { clipSwap(); return; } if (!live() || !C.playing || document.hidden) return; if (C.at + dt >= C.dur) { clipTo(C.dur); C.playing = false; return; } clipTo(C.at + dt); } };
 }
 /** The words along the bottom, as they are now: { lap, long, short, n (which part, of how many) }, or null. */
 function clipWords() {
-  const C = R3.clip, p = C?.parts?.[C.part]; if (!p) return null; const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
+  const C = R3.clip, p = C?.parts?.[C.part]; if (!p || C.reel === 'mt') return null; if (p.label) return { lap: p.lap, long: p.label, short: p.label, n: '' }; const done = RP.T >= p.t; const say = (n) => !done ? `${n(p.i)} v ${n(p.o)}` : p.hit ? `${n(p.i)} and ${n(p.o)} touch` : `${n(p.i)} passes ${n(p.o)} for P${p.pos}`;
   return { lap: p.lap, long: say((i) => lastName(dName(RP.s, RP.idOf(i)))), short: say((i) => dAbbr(RP.s, RP.idOf(i))), n: C.parts.length > 1 ? `${C.part + 1} / ${C.parts.length}` : '' };
 }
 /** The words along the bottom: the lap, who's fighting, and what happened once it has. */
@@ -110,25 +110,58 @@ function clipCapDraw(g, W, H) {
   const x = Math.round((W - aw - bw - cw) / 2); g.fillStyle = 'rgba(14, 15, 20, .93)'; g.fillRect(x, y, aw + bw + cw, lh); g.fillStyle = '#E10600'; g.fillRect(x, y, aw, lh); g.fillStyle = '#fff'; g.textBaseline = 'middle';
   g.font = `700 ${fs}px ${font}`; g.fillText(a, x + pad, y + lh / 2); g.font = `600 ${fs}px ${font}`; g.fillText(w.long, x + aw + pad, y + lh / 2); if (w.n) { g.font = `400 ${Math.round(fs * 0.8)}px ${font}`; g.fillStyle = '#aeb4c2'; g.fillText(w.n, x + aw + bw, y + lh / 2); }
 }
-/** Saves the open video as a file (MP4; WebM where the system can't make one): played through a picture at a time, full HD, with its words, then saved where the user picks. */
-async function clipSave() {
-  const C = R3.clip; if (!C?.parts?.length || C.saving) return; if (!R3.ready) { toast('Still reading the cars from F1 25 — try again in a moment'); return; }
-  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); if (!type) { toast('Videos can’t be made on this computer'); return; }
+/** Another race's part is next (a montage): its recording read, and the 3D view on its track with its cars. */
+async function clipSwap() {
+  const C = R3.clip, k = C?.want; if (k == null || C.swapping) return; C.swapping = true; const p = C.parts[k];
+  try {
+    const s = career().seasons[p.si], r = s?.calendar.find(y => y.id === p.rid); r3Msg(`Reading ${r?.name || 'the race'}…`); const rp = r ? await reelRace(s, r, p.k || 'R') : null; if (R3.clip !== C) return;
+    if (!rp) { C.parts = C.parts.filter(q => q.key !== p.key); let at = 0; for (const q of C.parts) { q.at = at; at += q.to - q.from; } C.dur = at; C.want = null; if (!C.parts.length) { C.bad = 'Those recordings couldn’t be read'; r3Msg(C.bad); return; } clipTo(Math.min(C.at, C.dur)); return; }
+    rp.speed = 1; C.rp = RP = rp; C.want = null; C.part = -1; C.idx = -1; R3.cast = null; clipTo(C.at); r3Mount();
+  } finally { C.swapping = false; }
+}
+/** Waits until the 3D view has the race now playing ready to draw (false: it couldn't be, or the video was closed). */
+async function clipReady(C) {
+  const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
+  while (R3.clip === C && (C.want != null || C.swapping || R3.loading || !R3.world || !R3.ready || R3.src?.key !== `clip:${C.id}:${C.rp?.data?.meta?.key || ''}`)) { if (C.want != null && !C.swapping) clipSwap(); if (C.bad || performance.now() - t0 > 180e3) return false; await yieldNow(); }
+  return R3.clip === C;
+}
+/**
+ * Plays the open video through, a picture at a time, into a video file (MP4; WebM where the system can't make one):
+ * full HD with its words, and the tower for highlights. o: { song (an AudioBuffer: played under it, faded out at the
+ * end), bits, progress(f) }. Another race's part waits while it's read, the file and the song paused. Returns the file, or null.
+ */
+async function clipRecord(C, o = {}) {
+  const type = (o.song ? /* (Opus sound: this Chromium can't make AAC) */ ['video/mp4;codecs=avc1,opus', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']).find(t => window.MediaRecorder?.isTypeSupported?.(t)); if (!type) { toast('Videos can’t be made on this computer'); return null; }
   const { w: W, h: H, fps } = CLIP_REC, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), stream = cv.captureStream(0), tr = stream.getVideoTracks()[0];
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: CLIP_REC.bits }), parts = []; rec.ondataavailable = (e) => e.data.size && parts.push(e.data); const done = new Promise(res => { rec.onstop = res; });
-  const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving');
+  let ac = null, dst = null, song = null; if (o.song) { ac = new AudioContext(); dst = ac.createMediaStreamDestination(); stream.addTrack(dst.stream.getAudioTracks()[0]); }
+  // the song, from where it got to: stopped while another race is read and started again from there (suspending the sound instead leaves the file's clock wrong)
+  const songOn = (pos) => { const src = ac.createBufferSource(), gain = ac.createGain(), at = ac.currentTime, end = at + C.dur - pos; src.buffer = o.song; src.connect(gain).connect(dst); gain.gain.setValueAtTime(1, Math.max(at, end - 2.5)); gain.gain.linearRampToValueAtTime(0, Math.max(at + 0.01, end)); src.start(0, pos); song = src; }, songOff = () => { try { song?.stop(); } catch { } song = null; };
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: o.bits || CLIP_REC.bits, ...(ac ? { audioBitsPerSecond: 192e3 } : {}) }), parts = []; rec.ondataavailable = (e) => e.data.size && parts.push(e.data); let bad = null; rec.onerror = (e) => { bad = e.error || new Error('the recorder stopped'); }; const done = new Promise(res => { rec.onstop = res; });
+  const was = { at: C.at, playing: C.playing, ratio: R3.R.getPixelRatio() }; C.saving = true; C.playing = false; R3.el.classList.add('saving'); let ok = true;
   const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }); // (not a timer: a window in the background slows those down)
   try {
-    R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); rec.start();
-    const n = Math.ceil(C.dur * fps), t0 = performance.now(); clipTo(0);
-    for (let f = 0; f <= n && R3.clip === C; f++) {
-      clipTo(f / fps); r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, W, H); clipCapDraw(g, W, H); tr.requestFrame();
-      r3Msg(`Making the video… ${Math.round(f / n * 100)}%`); while (performance.now() - t0 < (f + 1) * 1000 / fps) await yieldNow(); // (a picture every 30th of a second: the file's clock is the real one)
+    R3.R.setPixelRatio(1); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); clipTo(0); if (!await clipReady(C)) throw new Error('the race couldn’t be read');
+    // the video's clock: the real one, less the waits (the sound's own can stall and then jump); the song is started again from where the pictures got to after each
+    let t0 = performance.now(), held = 0; const clock = () => (performance.now() - t0 - held) / 1000;
+    if (ac) await ac.resume(); rec.start(); t0 = performance.now(); if (ac) songOn(0);
+    let last = -1;
+    for (;;) {
+      if (R3.clip !== C) throw new Error('it was closed'); if (bad) throw bad; let at = Math.min(C.dur, clock()); const f = Math.floor(at * fps); if (f === last) { await yieldNow(); continue; } last = f;
+      clipTo(at);
+      if (C.want != null) { rec.pause(); const h0 = performance.now(); if (ac) songOff(); if (!await clipReady(C)) throw new Error('a race couldn’t be read'); clipTo(at); held += performance.now() - h0; rec.resume(); if (ac) songOn(at); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); }
+      r3Draw(1 / fps); g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H); tr.requestFrame();
+      const pc = Math.round(at / C.dur * 100); if (o.progress) o.progress(at / C.dur); else r3Msg(`Making the video… ${pc}%`); if (at >= C.dur) break;
     }
     rec.stop(); await done;
-  } catch (e) { console.error(e); toast('The video couldn’t be made: ' + e.message); try { rec.state !== 'inactive' && rec.stop(); } catch { } C.failed = true; }
-  finally { C.saving = false; R3.el?.classList.remove('saving'); r3Msg(''); if (R3.R) { R3.R.setPixelRatio(was.ratio); r3Size(); } } // (back to the size of the view on the page)
-  if (C.failed) { C.failed = false; return; } if (R3.clip !== C) return; clipTo(was.at); C.playing = false;
-  const blob = new Blob(parts, { type }), s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.moves ? 'contact' : 'battle', duels = [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { console.error(e); if (R3.clip === C) toast('The video couldn’t be made: ' + e.message); try { rec.state !== 'inactive' && rec.stop(); } catch { } ok = false; }
+  finally { C.saving = false; if (ac) { songOff(); ac.close(); } R3.el?.classList.remove('saving'); r3Msg(''); if (R3.R) { R3.R.setPixelRatio(was.ratio); r3Size(); } } // (back to the size of the view on the page)
+  if (!ok || R3.clip !== C) return null; clipTo(Math.min(was.at, C.dur)); C.playing = false; return new Blob(parts, { type });
 }
+/** Saves the open video as a file where the user picks. */
+async function clipSave() {
+  const C = R3.clip; if (!C?.parts?.length || C.saving) return; if (!R3.ready) { toast('Still reading the cars from F1 25 — try again in a moment'); return; }
+  const blob = await clipRecord(C, C.tower ? { bits: 10e6 } : {}); if (!blob) return; const type = blob.type;
+  const s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.reel === 'hl' ? 'highlights' : C.moves ? 'contact' : 'battle', duels = C.reel ? [] : [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
+  clipDownload(blob, `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+}
+function clipDownload(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }

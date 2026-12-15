@@ -167,6 +167,7 @@ function render() {
   if (typeof fillGraphics === 'function') setTimeout(fillGraphics, 0);
   fitText(main);
   if (typeof socVideoPosters === 'function') setTimeout(socVideoPosters, 0); // the videos' first frames in Stories
+  if (typeof reelAfter === 'function') setTimeout(reelAfter, 0); // highlights' chapters, montages' videos
   if (typeof flAnimate === 'function') flAnimate();
   if (typeof r3Mount === 'function') r3Mount(); // the 3D replay's view, kept alive across redraws
   if (ui.modal?.kind === 'next' && typeof drawNextSeasonModal === 'function') drawNextSeasonModal(); // the calendar edited inside it

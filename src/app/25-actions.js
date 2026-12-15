@@ -287,7 +287,7 @@ const actions = {
   },
   'goals-save'() { const s = curSeason(); s.goals = ui.modal.goals; closeModal(); store.save(); render(); },
   'modal-close'() { closeModal(); },
-  'modal-bg'(el, e) { if (e.target === el) closeModal(); },
+  'modal-bg'(el, e) { if (e.target === el && !MT.busy) closeModal(); }, // (not while a montage is being made in it)
   'confirm-ok'() { const f = ui.confirmFn; closeModal(); f && f(); },
   'next-season'() { nextSeasonModal(); },
   'next-tab'(el) { ui.modal.tab = el.dataset.v; drawNextSeasonModal(); },
@@ -871,7 +871,7 @@ Object.assign(actions, {
 // the race engineer's buttons and fields (13c-engineer.js)
 Object.assign(actions, ENG_ACTIONS); Object.assign(changes, ENG_CHANGES);
 // the social platform (21b-social.js)
-Object.assign(actions, SOC_ACTIONS); Object.assign(changes, SOC_CHANGES);
+Object.assign(actions, SOC_ACTIONS, MT_ACTIONS); Object.assign(changes, SOC_CHANGES, MT_CHANGES);
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
