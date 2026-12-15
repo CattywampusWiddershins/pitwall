@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.15.0
+
+- Season Montage (dev mode): the title section is now the title fight, told in turns. A points graph, tilted back, grows a few races at a time, smoothly, with each race's points and a POINTS box; between its pieces, a big screen in a dark, wet night shows a race a contender won beside a WINNER panel with the winner's face. On the screen: the contenders fighting each other, else the winner passing someone, else the winner over the line; a race with no recording shows the winner's picture. Everyone still in the fight going into the second-to-last race is on the graph (before then, the leader and those in reach); a line goes grey after its driver drops out.
+
 ## 8.14.0
 
 - Race highlights (dev mode) put every move for the lead in first, the eventual winner's before any other.
