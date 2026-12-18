@@ -204,3 +204,241 @@ function tsDraw(g, W, H, D, at) {
   }
   g.restore();
 }
+
+/* ---- the title showdown's title scene, shot by shot (after F1's 2021 showdown) ---- */
+/*
+  Cut as F1's is: the gantry first, the hashtag's words across it and the contenders' cars on the line under it (the
+  light cars: plain gloss black, their colours streaming out behind them). Then, in turn: big screens in a dark, wet
+  night, each a contender's win (the WINNER panel, the race playing beside it), the light trails flying past in front;
+  the points graph on its own, its lines growing race by race (a value by each point, the POINTS box at their ends, the
+  race numbers big along the floor); the light cars racing down a wet road past the screens, the leader a little ahead.
+  The last graph has the names, up to the decider; then the road, empty.
+*/
+const TFX = { open: 1.9, scr: 3, pic: 2, light: 2.2, end: 3.2, road: 1.8, max: 5, gap: 6 }; // s: the cars under the gantry, a screen with its race, a screen with a picture, a light-car shot, the last graph, the empty road; screens at most; m between races on the graph
+const tfWords = (tag) => String(tag || '').replace(/^#/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); // (#HistoryAwaits: HISTORY AWAITS)
+/** A colour as [r, g, b], mixed toward white by k. */
+function tfMix(c, k = 0) {
+  let r = 128, gg = 128, b = 128; const h = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c || '').trim()), m = /rgba?\(([^)]+)\)/.exec(c || '');
+  if (h) { const s = h[1].length === 3 ? h[1].split('').map(x => x + x).join('') : h[1], n = parseInt(s, 16); r = n >> 16; gg = (n >> 8) & 255; b = n & 255; } else if (m) [r, gg, b] = m[1].split(',').map(Number);
+  return [r, gg, b].map(v => Math.round(v + (255 - v) * k));
+}
+const tfCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+/** The lines' colours: the team's; a second driver of the same team's lighter. */
+function tfLineCols(D) { const seen = new Map(), out = {}; for (const id of D.ids) { const c = D.col[id] || '#888', n = seen.get(c) || 0; seen.set(c, n + 1); out[id] = n ? tfCss(tfMix(c, Math.min(0.7, 0.5 * n))) : c; } return out; }
+/** Points after x races (between races: on the way). */
+const tfAt = (D, id, x) => { const L = D.pts[id], N = D.plan.N, i = Math.floor(x), f = x - i; if (i >= N) return L[N - 1]; const a = i <= 0 ? 0 : L[i - 1]; return a + (L[i] - a) * f; };
+const tfIsOut = (D, id, x) => D.out[id] != null && x > D.out[id] + 1;
+/** A camera at cp looking at ct (focal length FL px): P(x, y, z) is [px, py, depth] or null (behind it); P.seg(a, b) and P.poly(points) cut at the near plane. */
+function tfCam(W, H, cp, ct, FL) {
+  const nv = (v) => { const l = Math.hypot(...v) || 1; return v.map(a => a / l); }, cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const fw = nv([ct[0] - cp[0], ct[1] - cp[1], ct[2] - cp[2]]), rt = nv(cr([0, 1, 0], fw)), up = cr(fw, rt), NR = 0.3;
+  const V = (x3, y3, z3) => { const d = [x3 - cp[0], y3 - cp[1], z3 - cp[2]]; return [dt(d, rt), dt(d, up), dt(d, fw)]; }, Pv = (v) => [W / 2 + v[0] * FL / v[2], H / 2 - v[1] * FL / v[2], v[2]];
+  const P = (x3, y3, z3) => { const v = V(x3, y3, z3); return v[2] < NR ? null : Pv(v); };
+  P.seg = (a, b) => { let va = V(...a), vb = V(...b), fa = 0, fb = 1; if (va[2] < NR && vb[2] < NR) return null; if (va[2] < NR) { const f = (NR - va[2]) / (vb[2] - va[2]); va = va.map((v, i) => v + (vb[i] - v) * f); fa = f; } else if (vb[2] < NR) { const f = (NR - va[2]) / (vb[2] - va[2]); vb = va.map((v, i) => v + (vb[i] - v) * f); fb = f; } return [Pv(va), Pv(vb), fa, fb]; };
+  P.poly = (pts) => { const v = pts.map(p => V(...p)), out = []; for (let i = 0; i < v.length; i++) { const a = v[i], b = v[(i + 1) % v.length], ia = a[2] >= NR, ib = b[2] >= NR; if (ia) out.push(a); if (ia !== ib) { const f = (NR - a[2]) / (b[2] - a[2]); out.push(a.map((x, k) => x + (b[k] - x) * f)); } } return out.length >= 3 ? out.map(Pv) : null; };
+  const hf = nv([fw[0], 0, fw[2]]), hp = Pv(V(cp[0] + hf[0] * 1e5, cp[1], cp[2] + hf[2] * 1e5)); P.hz = hp[1]; P.cp = cp; P.ct = ct; P.FL = FL; P.W = W; P.H = H; return P;
+}
+function tfPolyD(g, P, pts, fill, a = 1) { const v = P.poly(pts); if (!v) return; g.globalAlpha = a; g.beginPath(); v.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); g.globalAlpha = 1; }
+/** A picture on a flat rectangle in the scene (its corners TL, TR, BL, BR), in strips so it narrows with the distance. */
+function tfQuad(g, P, TL, TR, BL, BR, cv, a = 1, n = 14) {
+  const L = (p, q2, f) => p.map((v, i) => v + (q2[i] - v) * f), w = cv.width, h = cv.height;
+  for (let i = 0; i < n; i++) { const u0 = i / n, u1 = (i + 1) / n, a0 = P(...L(TL, TR, u0)), a1 = P(...L(TL, TR, u1)), b0 = P(...L(BL, BR, u0)); if (!a0 || !a1 || !b0) continue; const sx = Math.floor(u0 * w), sw0 = (u1 - u0) * w, sw = Math.min(w - sx, Math.ceil(sw0) + 1);
+    g.save(); g.globalAlpha = a; g.setTransform((a1[0] - a0[0]) / sw0, (a1[1] - a0[1]) / sw0, (b0[0] - a0[0]) / h, (b0[1] - a0[1]) / h, a0[0], a0[1]); g.drawImage(cv, sx, 0, sw, h, 0, 0, sw, h); g.restore(); }
+}
+function tfGlow(g, x, y, r, c, a = 1) { if (!(r > 0.5)) return; const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, tfCss(c, a)); rg.addColorStop(0.25, tfCss(c, a * 0.35)); rg.addColorStop(1, tfCss(c, 0)); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+/** The night they're all in: a deep blue sky with clouds lit from below, the town dark along the horizon, the wet ground. */
+function tfNight(g, W, H, P, o = {}) {
+  const hz = Math.max(-H, Math.min(2 * H, P.hz));
+  if (hz > 0) { const sky = g.createLinearGradient(0, hz - H * 1.2, 0, hz); sky.addColorStop(0, '#071020'); sky.addColorStop(0.55, '#14305a'); sky.addColorStop(0.88, '#2b5285'); sky.addColorStop(1, '#3d6593'); g.fillStyle = sky; g.fillRect(0, 0, W, hz + 1);
+    g.save(); g.beginPath(); g.rect(0, 0, W, hz); g.clip(); for (let k = 0; k < 9; k++) { const p = P(-3000 + k * 760, 380 + (k * 137 % 5) * 120, 3200); if (!p) continue; const rx = W * (0.3 + (k % 3) * 0.1); g.save(); g.translate(p[0], p[1]); g.scale(1, 0.2); tfGlow(g, 0, 0, rx, [110, 150, 205], 0.32); g.restore(); } g.restore(); }
+  if (hz < H) { const gr = g.createLinearGradient(0, hz, 0, H); gr.addColorStop(0, '#0d1729'); gr.addColorStop(0.1, '#070b13'); gr.addColorStop(1, '#020304'); g.fillStyle = gr; g.fillRect(0, Math.max(0, hz), W, H - Math.max(0, hz)); }
+  for (let k = 0; k < 46; k++) { const x0 = -1400 + k * 62 + (k * 53 % 17), h = 10 + (k * 97 % 41), w = 30 + (k * 31 % 25); tfPolyD(g, P, [[x0, 0, 1400], [x0 + w, 0, 1400], [x0 + w, h, 1400], [x0, h, 1400]], '#04070c'); } // (the town, far off)
+  if (o.lamps !== false) for (let k = 0; k < 16; k++) { const p = P(-420 + k * 56, 13 + (k % 3) * 3, 520 + (k % 4) * 70); if (!p) continue; const r = Math.min(W * 0.016, W * 5 / p[2]); tfGlow(g, p[0], p[1], r, [235, 242, 255], 0.9); }
+}
+/** The gantry's words in lights, the logo and the start lights: drawn once. */
+function tfGateCv(D, words) {
+  if (D.gateCv?.words !== words) { const font = bcFont(), a = document.createElement('canvas'); a.width = 1200; a.height = 140; const g = a.getContext('2d'); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 112px ${font}`; g.shadowColor = 'rgba(205,222,255,.85)'; g.shadowBlur = 16; g.fillText(words, 600, 74, 1150);
+    const b = document.createElement('canvas'); b.width = 600; b.height = 280; const h = b.getContext('2d'); h.fillStyle = '#060607'; h.fillRect(0, 0, 600, 280); if (D.mark) { const mh = 78, mw = Math.min(300, mh * D.mark.width / D.mark.height), mh2 = mw * D.mark.height / D.mark.width; h.drawImage(D.mark, 300 - mw / 2, 18 + (mh - mh2) / 2, mw, mh2); }
+    for (let j = 0; j < 5; j++) for (let r = 0; r < 2; r++) { h.fillStyle = '#ff2a12'; h.shadowColor = '#ff2000'; h.shadowBlur = 24; h.beginPath(); h.arc(100 + j * 100, 152 + r * 72, 26, 0, Math.PI * 2); h.fill(); }
+    D.gateCv = { words, a, b }; }
+  return D.gateCv;
+}
+/** The gantry across the road at z = GZ (refl: its reflection in the wet road). */
+function tfGantry(g, P, D, GZ, words, refl) {
+  const s = refl ? -1 : 1, A = refl ? 0.2 : 1, q = (x0, x1, y0, y1, z, fill) => tfPolyD(g, P, [[x0, y0 * s, z], [x1, y0 * s, z], [x1, y1 * s, z], [x0, y1 * s, z]], fill, A), C = tfGateCv(D, words);
+  q(-13.8, -12.9, 0, 10.8, GZ, '#171a21'); q(12.9, 13.8, 0, 10.8, GZ, '#171a21'); q(-13.8, 13.8, 9.5, 10.9, GZ, '#1e2129');
+  { const ar = (x) => 10.9 + 1.5 * (1 - (x / 13.8) ** 2), pts = []; for (let i = 0; i <= 24; i++) { const x = -13.8 + i * 27.6 / 24; pts.push([x, ar(x)]); } /* (the arch over it, a truss) */
+    g.save(); g.globalAlpha = A; g.strokeStyle = '#1b1e25'; g.lineCap = 'round'; const ln = (L, w) => { const v = L.map(([x, y]) => P(x, y * s, GZ + 0.1)); if (v.some(p => !p)) return; g.lineWidth = Math.max(1, w * P.FL / v[0][2]); g.beginPath(); v.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); };
+    ln(pts, 0.32); for (const x of [-9.2, 0, 9.2]) ln([[x - 1.4, 10.9], [x, ar(x)], [x + 1.4, 10.9]], 0.2); g.restore(); } q(-12.6, 12.6, 6.3, 9.5, GZ - 0.05, '#0a0b0f');
+  tfQuad(g, P, [-12.2, 9.4 * s, GZ - 0.1], [12.2, 9.4 * s, GZ - 0.1], [-12.2, 6.4 * s, GZ - 0.1], [12.2, 6.4 * s, GZ - 0.1], C.a, A, 12);
+  q(-12.6, 12.6, 6.08, 6.26, GZ - 0.1, 'rgba(235,240,255,.85)'); q(-3.05, 3.05, 3.2, 6.05, GZ - 0.05, '#050506');
+  tfQuad(g, P, [-2.9, 5.95 * s, GZ - 0.1], [2.9, 5.95 * s, GZ - 0.1], [-2.9, 3.3 * s, GZ - 0.1], [2.9, 3.3 * s, GZ - 0.1], C.b, A, 4);
+  g.save(); g.globalCompositeOperation = 'lighter'; for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) { const p = P(sx * (4.3 + i * 1.45), (5.7 - i * 0.16) * s, GZ - 0.2); if (p) tfGlow(g, p[0], p[1], Math.min(P.FL * 0.6 / p[2], 60), [255, 255, 255], A); } g.restore();
+}
+/** A light car where it is (x, z: heading down the road), in 3D with the shot's camera, with its reflection and the glow of its colour under it. */
+function tfCarDraw(g, P, D, c, col) {
+  const cp = P.cp, p = P(c.x, 0.45, c.z), p0 = P(c.x, 0, c.z); if (!p || !p0 || p[2] < 1.2) return;
+  if (typeof tfCarLive === 'function' && D.cars?.[c.id]) { const cw = 7.2 * P.FL / p[2]; g.save(); g.globalCompositeOperation = 'lighter'; g.translate(p0[0], p0[1]); g.scale(1, 0.25); tfGlow(g, 0, 0, cw * 0.42, tfMix(col), 0.5); g.restore(); tfCarLive(g, P, D, c, 0.16, true); tfCarLive(g, P, D, c, 1); return; }
+  const rel = Math.atan2(cp[0] - c.x, -(cp[2] - c.z)) - Math.PI, el = Math.atan2(cp[1] - 0.45, Math.hypot(cp[0] - c.x, cp[2] - c.z)) * 180 / Math.PI, az = ((Math.round(rel / (Math.PI * 2) * 64) % 64) + 64) % 64, ev = Math.max(5, Math.min(75, Math.round(el / 10) * 10)), cw = 7.2 * P.FL / p[2];
+  g.save(); g.globalCompositeOperation = 'lighter'; g.translate(p0[0], p0[1]); g.scale(1, 0.25); tfGlow(g, 0, 0, cw * 0.42, tfMix(col), 0.5); g.restore();
+  const im = typeof tfCarPic === 'function' ? tfCarPic(D, c.id, az, ev, cw > 560 ? 1024 : 512) : null; if (!im) return;
+  g.save(); g.globalAlpha = 0.16; g.translate(0, p0[1] * 2); g.scale(1, -1); g.drawImage(im, p[0] - cw / 2, p[1] - cw / 4, cw, cw / 2); g.restore(); /* (in the wet road) */
+  g.drawImage(im, p[0] - cw / 2, p[1] - cw / 4, cw, cw / 2);
+}
+/** A light car's trails, as F1's: a stack of lines close together straight up the middle of its back, from just above the road to the top of its rear wing, streaming straight back in its colours (its team's, their second colour, lighter), mirrored in the road. */
+function tfTrails(g, P, c, col, len = 60, col2 = null) {
+  const T = [0, 1, 0, 2, 0, 1, 0, 3, 0].map((w, i) => [(i % 2 ? 0.03 : -0.03), 0.12 + i * 0.1, w]), c2 = col2 && String(col2).toLowerCase() !== String(col).toLowerCase() ? tfMix(col2, 0.15) : tfMix(col, 0.5), cs = [tfMix(col), c2, tfMix(col, 0.82), tfMix(col, 0.35)], H = P.FL;
+  g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  for (const refl of [1, 0]) for (const [dx, hy, w] of T) { const y = refl ? -hy : hy, sg = P.seg([c.x + dx, y, c.z - 1.9], [c.x + dx, y, c.z - 1.9 - len]); if (!sg) continue; const [a, b, fa, fb] = sg, A = refl ? 0.28 : 1, lw = Math.min(H * 0.0055, Math.max(1, 0.035 * H / a[2]));
+    for (const [k, al] of [[3.2, 0.14], [1, 0.95]]) { const gr = g.createLinearGradient(a[0], a[1], b[0], b[1]); gr.addColorStop(0, tfCss(cs[w], A * al * (1 - fa) ** 1.5)); gr.addColorStop(1, tfCss(cs[w], A * al * (1 - fb) ** 1.5)); g.strokeStyle = gr; g.lineWidth = lw * k; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
+  g.restore();
+}
+/** The title scene's plan, from at (s): its shots in D.plan; the video's parts (a screen's race read in its part). [part] */
+function tfShotPlan(D, at) {
+  const N = D.last + 1, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  const pick = (k) => { const L = []; for (let b = 0; b < k; b++) { const inn = D.screens.filter(sc => sc.j >= b * N / k && sc.j < (b + 1) * N / k && !L.includes(sc)).sort((a, b2) => b2.rank - a.rank || b2.j - a.j); if (inn[0]) L.push(inn[0]); } return L; };
+  const F = pick(Math.min(D.screens.length, TFX.max)).sort((a, b) => a.j - b.j), G = [];
+  for (let i = 0; i < F.length;) { const n = F.length > 3 && G.length % 2 === 0 && F.length - i > 1 ? 2 : 1; G.push(F.slice(i, i + n)); i += n; } // (a screen or two, then the graph on to the next one's race)
+  const S = []; let t = 0, ns = 0, nl = 0, xa = 0; const add = (o) => { o.t0 = t; t += o.len; o.t1 = t; S.push(o); };
+  add({ type: 'light', cam: 0, len: TFX.open, x: 0 });
+  G.forEach((grp, gi) => {
+    for (const sc of grp) add({ type: 'scr', sc, cam: ns++ % 3, len: sc.m ? TFX.scr : TFX.pic });
+    if (gi === G.length - 1) return; const xb = cl(G[gi + 1][0].j, xa + 1, N); add({ type: 'graph', xa, xb, len: cl(1.5 + (xb - xa) * 0.14, 1.9, 3) }); xa = xb;
+    if (gi % 2 === 0) add({ type: 'light', cam: 1 + nl++ % 4, len: TFX.light, x: xa });
+  });
+  add({ type: 'graph', xa, xb: N, len: TFX.end, fin: true }); add({ type: 'road', len: TFX.road });
+  D.plan = { t0: at, len: t, N, shots: S }; D.snap = new Map(); D.faces = new Map();
+  const out = []; let tp = 0; const gap = (t1) => { if (t1 - tp > 1e-3) out.push({ gfx: 'tfs', from: 0, to: t1 - tp, at: at + tp, label: '' }); tp = t1; };
+  for (const sh of S) { const m = sh.type === 'scr' && sh.sc.m; if (!m) continue; gap(sh.t0); const from = Math.max(0, Math.min(m.dur - sh.len, m.t - sh.len * (m.kind === 'finish' ? 0.75 : 0.6))); out.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + sh.len, t: m.t, i: m.i, at: at + sh.t0, label: '', tfs: true, scr: sh.sc }); tp = sh.t1; }
+  gap(t); return out;
+}
+/** The title scene at a moment of the video (at, in s); src: the race playing on the screen in shot, if any. */
+function tfSceneDraw(g, W, H, D, at, src) {
+  const P0 = D.plan; if (!P0?.shots) return; const t = Math.max(0, Math.min(P0.len - 1e-3, at - P0.t0)), sh = P0.shots.find(x => t < x.t1) || P0.shots[P0.shots.length - 1], u = t - sh.t0;
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  if (sh.type === 'scr') tfScreenDraw(g, W, H, D, sh, u, src); else if (sh.type === 'graph') tfGraphDraw(g, W, H, D, sh, u); else if (sh.type === 'light') tfLightDraw(g, W, H, D, sh, u); else tfRoadDraw(g, W, H, D, sh, u);
+  g.restore();
+}
+/** A screen's face, its frame round it: the WINNER panel (the race, the winner's colour, their picture), the race beside it (live, or as it was last seen, or the winner's picture). Kept until it changes. */
+function tfFace(D, sc, src) {
+  D.faces ||= new Map(); let F = D.faces.get(sc.j); if (!F) { const cv = document.createElement('canvas'); cv.width = 1068; cv.height = 668; F = { cv, v: null }; D.faces.set(sc.j, F); }
+  if (src) { let c2 = D.snap.get(sc.j); if (!c2) { c2 = document.createElement('canvas'); c2.width = 768; c2.height = 432; D.snap.set(sc.j, c2); } c2.getContext('2d').drawImage(src, 0, 0, 768, 432); }
+  const snap = D.snap.get(sc.j), v = src ? (F.n = (F.n || 0) + 1) : snap ? 'snap' : 'pic'; if (F.v === v) return F.cv; F.v = v;
+  const g = F.cv.getContext('2d'), font = bcFont(), im = src || snap, rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 1068, 668); rr(0, 0, 1068, 668, 30); g.fillStyle = '#09090b'; g.fill(); rr(2, 2, 1064, 664, 28); g.strokeStyle = 'rgba(125,130,145,.35)'; g.lineWidth = 3; g.stroke();
+  g.translate(34, 34); g.save(); g.beginPath(); g.rect(0, 0, 1000, 600); g.clip();
+  g.fillStyle = '#0e1015'; g.fillRect(0, 0, 236, 600); g.fillStyle = sc.col || '#555'; g.globalAlpha = 0.95; for (const P2 of [[[236, 300], [236, 400], [118, 600], [52, 600]], [[236, 452], [236, 486], [190, 600], [168, 600]]]) { g.beginPath(); P2.forEach((p, k) => k ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.fill(); } g.globalAlpha = 1;
+  if (sc.face) { const f = sc.face, sh2 = f.height * 0.42, w2 = 300, h2 = w2 * sh2 / f.width; g.drawImage(f, 0, 0, f.width, sh2, 118 - w2 / 2, 600 - h2, w2, h2); }
+  const sd = g.createLinearGradient(0, 0, 0, 230); sd.addColorStop(0, 'rgba(14,16,21,1)'); sd.addColorStop(0.6, 'rgba(14,16,21,.85)'); sd.addColorStop(1, 'rgba(14,16,21,0)'); g.fillStyle = sd; g.fillRect(0, 0, 236, 230);
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `600 21px ${font}`; g.fillText(sc.name, 16, 46, 206); g.font = `900 48px ${font}`; g.fillText('WINNER', 14, 98, 210);
+  if (im) { const iw = im.width, ih = im.height, s2 = Math.max(764 / iw, 600 / ih), sw = 764 / s2, sh3 = 600 / s2; g.drawImage(im, (iw - sw) / 2, (ih - sh3) / 2, sw, sh3, 236, 0, 764, 600); }
+  else { const bg = g.createRadialGradient(618, 300, 0, 618, 300, 520); bg.addColorStop(0, '#2a2e3a'); bg.addColorStop(1, '#0c0d12'); g.fillStyle = bg; g.fillRect(236, 0, 764, 600); const p2 = sc.pic || sc.face; if (p2) { const k2 = Math.min(560 / p2.height, 700 / p2.width); g.drawImage(p2, 618 - p2.width * k2 / 2, 590 - p2.height * k2, p2.width * k2, p2.height * k2); } }
+  g.fillStyle = '#e10600'; g.fillRect(0, 0, 1000, 5); g.restore(); return F.cv;
+}
+/** A screen standing in the night (centre x, z; turned by a; its bottom 2.2 m up on two legs), mirrored in the wet ground. */
+function tfScreenPut(g, P, cx, cz, a, cv, sz = 1) {
+  const SW = 16.6 * sz, SH = 10.4 * sz, BY = 2.2 * sz, ca = Math.cos(a), sa = Math.sin(a), TL = [cx - ca * SW / 2, BY + SH, cz - sa * SW / 2], TR = [cx + ca * SW / 2, BY + SH, cz + sa * SW / 2], BL = [TL[0], BY, TL[2]], BR = [TR[0], BY, TR[2]], m = (p) => [p[0], -p[1], p[2]];
+  const nrm = [sa, 0, -ca], toCam = [P.cp[0] - cx, 0, P.cp[2] - cz]; if (nrm[0] * toCam[0] + nrm[2] * toCam[2] < 0) { tfPolyD(g, P, [TL, TR, BR, BL], '#0b0c0f'); return; } // (from behind: its back)
+  tfQuad(g, P, m(TL), m(TR), m(BL), m(BR), cv, 0.17, 10);
+  for (const s of [-0.28, 0.28]) { const lx = cx + ca * SW * s, lz = cz + sa * SW * s, w = 0.32 * sz; tfPolyD(g, P, [[lx - ca * w, 0, lz - sa * w], [lx + ca * w, 0, lz + sa * w], [lx + ca * w, BY, lz + sa * w], [lx - ca * w, BY, lz - sa * w]], '#08090b'); }
+  tfQuad(g, P, TL, TR, BL, BR, cv, 1, 16);
+}
+/** Light trails flying past low in front of the camera (at depth z), one bundle a contender. */
+function tfFlyBy(g, P, D, u, z, x) {
+  const ids = D.ids.filter(id => !tfIsOut(D, id, x)).slice(0, 5); g.save(); g.globalCompositeOperation = 'lighter';
+  ids.forEach((id, k) => { const hx = 90 - (u - 0.15 - k * 0.12) * 120, cs = [tfMix(D.lc[id]), tfMix(D.lc[id], 0.45), tfMix(D.lc[id], 0.85)]; if (hx < -150 || hx > 95) return;
+    for (let i = 0; i < 8; i++) { const y = 0.12 + i * 0.1, zz = z + k * 2.6, sg = P.seg([hx, y, zz], [hx + 70, y, zz]); if (!sg) continue; const [a, b] = sg, c = cs[i % 3], lw = Math.max(1, Math.min(P.FL * 0.012, 0.05 * P.FL / a[2]));
+      const gr = g.createLinearGradient(a[0], a[1], b[0], b[1]); gr.addColorStop(0, tfCss(c, 0.95)); gr.addColorStop(1, tfCss(c, 0)); g.strokeStyle = gr; g.lineWidth = lw; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } });
+  g.restore();
+}
+/** A contender's win on a big screen: a row of them (the wins before it further along), one turned to the camera, or close on it; the light trails flying past. */
+function tfScreenDraw(g, W, H, D, sh, u, src) {
+  const sc = sh.sc, S = D.screens, i0 = S.indexOf(sc), cv = tfFace(D, sc, src), cam = sh.cam % 3, x = sc.j + 1; let cp, ct, list;
+  if (cam === 0) { cp = [-10.5 + u * 1.4, 3.2, 11]; ct = [7, 6.6, 36]; list = [[0, 30, -0.42, sc], [19.5, 38.8, -0.42, S[i0 - 1]], [39, 47.6, -0.42, S[i0 - 2]]]; }
+  else if (cam === 1) { cp = [-10.5 + u * 1.4, 2.5, 9 + u * 0.9]; ct = [1.8, 6.8, 30]; list = [[0, 30, -0.62, sc], [-38, 80, 0.3, S[i0 - 1]]]; }
+  else { cp = [-1.4 + u * 0.5, 7.4, 13.2 - u * 1.1]; ct = [0.4, 7.4, 30]; list = [[0, 30, -0.1, sc]]; }
+  const P = tfCam(W, H, cp, ct, H * 1.05); tfNight(g, W, H, P);
+  list.filter(o => o[3]).sort((a, b) => Math.hypot(b[0] - cp[0], b[1] - cp[2]) - Math.hypot(a[0] - cp[0], a[1] - cp[2])).forEach(([x3, z3, a, s2]) => tfScreenPut(g, P, x3, z3, a, s2 === sc ? cv : tfFace(D, s2, null)));
+  if (cam !== 2) tfFlyBy(g, P, D, u, cam === 0 ? 11 : 15, x);
+}
+/** The points graph on its own, in the dark: the lines growing race by race to the shot's last, a value by each point (the top line's above, the bottom's below), the POINTS box at the ends, the race numbers big along the floor; the last one with the names. */
+function tfGraphDraw(g, W, H, D, sh, u) {
+  const N = D.plan.N, cl = (v) => Math.max(0, Math.min(1, v)), k = cl(u / Math.max(0.5, sh.len - (sh.fin ? 1.4 : 0.35))), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2, x = sh.xa + (sh.xb - sh.xa) * e, font = bcFont();
+  const GP = TFX.gap, maxP = Math.max(1, ...D.ids.map(id => D.pts[id][N - 1] || 0)), HG = N * GP * 0.3, X = (j) => j * GP, Y = (p) => 0.8 + p / maxP * HG, ids = D.ids.slice(0, 5);
+  const v = Object.fromEntries(ids.map(id => [id, tfAt(D, id, x)])), ys = ids.map(id => Y(v[id])), top = Math.max(...ys), bot = Math.min(...ys), tx = X(x), ty = (top + bot) / 2;
+  const cp = sh.fin ? [tx - 24 + u * 1.2, ty + 6.5, -34] : [tx - 15 + u * 1.2, ty + 3.6, -25], ct = sh.fin ? [tx - 5, ty - 2.5, 0] : [tx - 1.5, ty - 1.2, 0], P = tfCam(W, H, cp, ct, H * 1.3), sc = (d) => P.FL / d;
+  g.fillStyle = '#111215'; g.fillRect(0, 0, W, H); { const rg = g.createRadialGradient(W * 0.55, H * 0.4, 0, W * 0.55, H * 0.4, W * 0.75); rg.addColorStop(0, 'rgba(68,70,78,.5)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H); }
+  tfPolyD(g, P, [[-80, 0, -60], [X(N) + 80, 0, -60], [X(N) + 80, 0, 50], [-80, 0, 50]], 'rgba(34,35,40,.7)');
+  // the race numbers, big along the floor in front
+  g.textAlign = 'center'; g.textBaseline = 'bottom'; for (let j = 1; j <= N; j++) { const p = P(X(j), 0.05, -6.5); if (!p) continue; const s2 = 2.6 * sc(p[2]); if (s2 < 5 || p[0] < -s2 || p[0] > W + s2) continue; g.fillStyle = 'rgba(232,233,238,.9)'; g.font = `700 ${s2}px ${font}`; g.fillText(String(j), p[0], p[1]); }
+  // the lines: those out of it grey, under the others; the leader's on top
+  const out = (id) => tfIsOut(D, id, x), ord = ids.slice().sort((a, b) => (out(a) ? 0 : 1) - (out(b) ? 0 : 1) || v[a] - v[b]), xs = []; for (let j = 0; j <= Math.floor(x); j++) xs.push(j); if (x > Math.floor(x) + 1e-3) xs.push(x);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  for (const id of ord) { const col = out(id) ? '#5d5f66' : D.lc[id], pp = xs.map(xx => P(X(xx), Y(tfAt(D, id, xx)), 0));
+    g.beginPath(); let st = false; for (const p of pp) { if (!p) continue; st ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); st = true; } g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = out(id) ? 0 : H * 0.008; g.lineWidth = Math.max(1.5, H * 0.003); g.stroke(); g.shadowBlur = 0;
+    pp.forEach((p, j) => { if (!p || !j || xs[j] % 1) return; g.fillStyle = col; g.beginPath(); g.arc(p[0], p[1], Math.max(2, 0.2 * sc(p[2])), 0, Math.PI * 2); g.fill(); });
+    const tp = pp[pp.length - 1]; if (tp && x > 0) { g.fillStyle = '#fff'; g.beginPath(); g.arc(tp[0], tp[1], Math.max(2.5, 0.27 * sc(tp[2])), 0, Math.PI * 2); g.fill(); } }
+  // the values: the top line's above its points, the bottom line's below
+  g.textBaseline = 'middle'; for (let j = 1; j <= Math.floor(x); j++) { const live = ids.filter(id => !tfIsOut(D, id, j)); if (!live.length) continue; const vs = live.map(id => [id, D.pts[id][j - 1]]).sort((a, b) => b[1] - a[1]), L = vs.length > 1 ? [[vs[0], 1.15], [vs[vs.length - 1], -1.25]] : [[vs[0], 1.15]];
+    for (const [[, val], dy] of L) { const p = P(X(j), Y(val) + dy, 0); if (!p) continue; const s2 = 0.85 * sc(p[2]); if (s2 < 6) continue; g.fillStyle = 'rgba(190,192,200,.5)'; g.font = `600 ${s2}px ${font}`; g.fillText(String(val), p[0], p[1]); } }
+  // the POINTS box, at the lines' ends, standing in the graph
+  const rows = ids.map(id => [id, Math.round(v[id])]).sort((a, b) => b[1] - a[1]), bh = 78 + rows.length * 62, bc = D.boxCv ||= document.createElement('canvas'); bc.width = 300; bc.height = bh; const h = bc.getContext('2d');
+  h.clearRect(0, 0, 300, bh); h.fillStyle = 'rgba(17,18,22,.94)'; h.fillRect(0, 0, 300, bh); h.strokeStyle = 'rgba(255,255,255,.12)'; h.lineWidth = 3; h.strokeRect(1.5, 1.5, 297, bh - 3); h.fillStyle = '#fff'; h.textAlign = 'left'; h.textBaseline = 'middle'; h.font = `700 28px ${font}`; h.fillText('POINTS', 20, 40);
+  rows.forEach(([id, val], r) => { const y = 78 + r * 62 + 26, grey = out(id); h.fillStyle = grey ? '#5d5f66' : D.lc[id]; h.fillRect(20, y - 14, 28, 28); h.fillStyle = grey ? '#8a8c92' : '#fff'; h.font = `700 36px ${font}`; h.fillText(String(val), 64, y + 1); });
+  const bx = tx + 1.8, by = top + 4.4, bw = 300 / 50, bhh = bh / 50; tfQuad(g, P, [bx, by, -0.2], [bx + bw, by, -0.2], [bx, by - bhh, -0.2], [bx + bw, by - bhh, -0.2], bc, 1, 4);
+  // the names (the last graph only), top left
+  if (sh.fin) { const a = cl(u / 0.5); g.save(); g.globalAlpha = a; g.translate(W * 0.07, H * 0.075); g.transform(1, -0.03, -0.18, 1, 0, 0); g.textAlign = 'left'; g.textBaseline = 'middle';
+    ids.slice().sort((p2, q2) => v[q2] - v[p2]).forEach((id, r) => { const y = r * H * 0.045, grey = out(id); g.fillStyle = grey ? '#5d5f66' : D.lc[id]; g.fillRect(0, y - H * 0.004, H * 0.045, H * 0.008); g.fillStyle = grey ? '#8a8c92' : '#fff'; g.font = `italic 800 ${H * 0.028}px ${font}`; g.fillText(String(D.nm[id] || '').toUpperCase(), H * 0.066, y); });
+    g.restore(); }
+}
+/** The light cars racing down a wet road at night, past the screens of the wins so far: one a contender still in it (five at most), the leader a little ahead, the others back by how far behind they are. */
+function tfLightDraw(g, W, H, D, sh, u) {
+  const x = Math.min(sh.x, D.plan.N), ids = D.ids.filter(id => !tfIsOut(D, id, x)).slice(0, 5); if (!ids.length) return;
+  const v = Object.fromEntries(ids.map(id => [id, tfAt(D, id, x)])), ord = ids.slice().sort((a, b) => v[b] - v[a]), n = ord.length, lead = v[ord[0]], lanes = n === 1 ? [0] : n === 2 ? [1.6, -1.6] : [0, -2.8, 2.8, -5.6, 5.6];
+  const cars = ord.map((id, r) => ({ id, x: lanes[r], z: r && lead > 0 ? -(1.4 + Math.min(6, (lead - v[id]) * 0.06)) : 0 })), L0 = cars[0], Lo = cars.reduce((a, c) => c.x < a.x ? c : a, cars[0]), sp = (sh.t0 + u) * 70;
+  const C = [[[7.4, 1.3, -7 + u * 1.6], [-0.6, 1.1, 8]], [[Lo.x - 2.4, 0.8, Lo.z - 5.2 + u * 0.5], [Lo.x + 0.8, 0.72, Lo.z + 4]], [[0.9, 0.75, 13.5 - u * 1.4], [0, 0.7, -4]], [[-10, 16, -16 + u * 2.4], [0, 0, 7]], [[-8.5, 1.4, 10 - u * 9], [1, 0.8, 2 - u * 9]]][sh.cam % 5];
+  const P = tfCam(W, H, C[0], C[1], H * 1.05), cp = C[0], back = sh.cam % 5 === 2; tfNight(g, W, H, P, { lamps: false });
+  // the road: wet and dark, white along its edges, its lane lines rushing by
+  tfPolyD(g, P, [[-10, 0, -300], [10, 0, -300], [10, 0, 1200], [-10, 0, 1200]], '#06080c'); for (const sx of [-8.7, 8.7]) { const s2 = P.seg([sx, 0.01, -300], [sx, 0.01, 1200]); if (s2) { g.strokeStyle = 'rgba(235,238,245,.5)'; g.lineWidth = Math.max(1, H * 0.002); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
+  for (let k = 0; k < 60; k++) { const z = ((k * 14 - sp) % 840 + 840) % 840 - 120; for (const sx of [-4.2, 4.2]) { const s2 = P.seg([sx, 0.01, z], [sx, 0.01, z + 4]); if (!s2) continue; g.strokeStyle = 'rgba(220,225,235,.22)'; g.lineWidth = Math.max(1, 0.1 * P.FL / s2[0][2]); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
+  // the lamps along it, each in the wet road too; the screens of the wins so far, at its sides
+  g.save(); g.globalCompositeOperation = 'lighter'; for (let k = 0; k < 24; k++) { const z = ((k * 36 - sp) % 864 + 864) % 864 - 100; for (const sx of [-12.5, 12.5]) { const hx = sx - Math.sign(sx), p = P(hx, 8.6, z); if (!p) continue; const r = Math.min(H * 0.05, 1.6 * P.FL / p[2]); tfGlow(g, p[0], p[1], r, [235, 242, 255], 0.9); const a2 = P(hx, 0, z), b2 = P(hx, -6, z); if (a2 && b2) { const gr = g.createLinearGradient(a2[0], a2[1], b2[0], b2[1]); gr.addColorStop(0, 'rgba(200,215,240,.35)'); gr.addColorStop(1, 'rgba(200,215,240,0)'); g.strokeStyle = gr; g.lineWidth = Math.max(1, 0.25 * P.FL / a2[2]); g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke(); } } } g.restore();
+  const wins = D.screens.filter(sc => sc.j < Math.max(1, x)); if (wins.length) for (let k = 0; k < 8; k++) { const z = ((k * 105 + 60 - sp) % 840 + 840) % 840 - 100, side = k % 2 ? 1 : -1, sc = wins[(wins.length * 8 - 1 - k) % wins.length]; tfScreenPut(g, P, side * 19, z, -side * 0.64 + (back ? Math.PI : 0), tfFace(D, sc, null), 0.8); }
+  if (sh.cam === 0) { const gz = 34 - u * 26; tfGantry(g, P, D, gz, D.words || '', true); tfGantry(g, P, D, gz, D.words || '', false); } // (under the gantry, as the race starts)
+  // the cars, the farthest first: their trails behind them (in front of the camera when it's behind them)
+  for (const c of cars.slice().sort((a, b) => Math.hypot(b.x - cp[0], b.z - cp[2]) - Math.hypot(a.x - cp[0], a.z - cp[2]))) { const col = D.lc[c.id] || D.col[c.id], after = cp[2] < c.z - 1.5; if (!after) tfTrails(g, P, c, col, 60, D.col2?.[c.id]); tfCarDraw(g, P, D, c, col); if (after) tfTrails(g, P, c, col, 60, D.col2?.[c.id]); }
+  if (sh.cam === 0 && u < 0.3) { const w = u / 0.3; g.fillStyle = '#020203'; g.beginPath(); g.moveTo(-W * 0.2, 0); g.lineTo(W * (1 - w * 1.4), 0); g.lineTo(W * (0.8 - w * 1.4), H); g.lineTo(-W * 0.2, H); g.fill(); } // (the car that went by the camera, going)
+}
+/** The road, empty: lamps in two rows meeting far off, each long in the wet road; into black. */
+function tfRoadDraw(g, W, H, D, sh, u) {
+  const P = tfCam(W, H, [0, 1.25, u * 5], [0, 1.9, 300 + u * 5], H * 1.1); tfNight(g, W, H, P, { lamps: false });
+  tfPolyD(g, P, [[-9, 0, -10], [9, 0, -10], [9, 0, 1200], [-9, 0, 1200]], '#05070a');
+  for (const sx of [-7.6, 7.6]) { const s2 = P.seg([sx, 0.01, 1], [sx, 0.01, 1200]); if (s2) { g.strokeStyle = 'rgba(230,235,245,.3)'; g.lineWidth = Math.max(1, H * 0.0016); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
+  g.save(); g.globalCompositeOperation = 'lighter'; for (let z = 14; z < 900; z += 24) for (const sx of [-7, 7]) { const p = P(sx, 8.2, z); if (!p) continue; const r = Math.min(H * 0.04, 1.4 * P.FL / p[2]); tfGlow(g, p[0], p[1], r, [240, 245, 255], 0.95);
+    const a2 = P(sx * 0.92, 0, z - 3), b2 = P(sx * 0.92, -9, z - 3); if (a2 && b2) { const gr = g.createLinearGradient(a2[0], a2[1], b2[0], b2[1]); gr.addColorStop(0, 'rgba(215,225,245,.55)'); gr.addColorStop(1, 'rgba(215,225,245,0)'); g.strokeStyle = gr; g.lineWidth = Math.max(1, 0.3 * P.FL / a2[2]); g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke(); } } g.restore();
+  const f = Math.max(0, Math.min(1, (u - sh.len + 0.35) / 0.35)); if (f > 0) { g.fillStyle = `rgba(0,0,0,${f})`; g.fillRect(0, 0, W, H); }
+}
+/** The gantry, first: the camera low behind the contenders' cars on the line under it, the hashtag's words across it; it rises up to the start lights, and a car goes by close, into the title scene. */
+function sdGateDraw(g, W, H, V, u) {
+  const D = V.D, L = SD.gate, cl = (v) => Math.max(0, Math.min(1, v)), GZ = 40, words = tfWords(V.tag), k1 = cl(u / 1.9), k2 = cl((u - 1.9) / (L - 2.2)), e2 = k2 * k2 * (3 - 2 * k2), lp = (a, b, f) => a.map((x, i) => x + (b[i] - x) * f);
+  const n0 = Math.min(5, (V.cols || []).length), dz = n0 <= 2 ? 6.2 : n0 <= 3 ? 7.4 : 8.8; /* (behind the cars: near enough for two to fill the picture, back far enough for five) */
+  const c0 = [0, 1.3, GZ - 4.6 - dz - 1.6 + k1 * 1.6], d0 = GZ - c0[2], pit = Math.atan(11.3 / d0) - Math.atan(0.45 / 0.85); /* (looking up just enough for the gantry's top to be in the picture) */
+  const cp = lp(c0, [0, 4.9, GZ - 6.5], e2), ct = lp([0, c0[1] + Math.tan(pit) * (d0 + 20), GZ + 20], [0, 4.75, GZ], e2), P = tfCam(W, H, cp, ct, H * 0.85);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfNight(g, W, H, P, { lamps: false });
+  // the straight beyond it: the pit buildings each side, low, their garages lit; lamps along it, each a long upright bar of light in the wet road, behind the cars
+  tfPolyD(g, P, [[-11.5, 0, GZ - 80], [11.5, 0, GZ - 80], [11.5, 0, GZ + 500], [-11.5, 0, GZ + 500]], '#07090d');
+  for (const s of [-1, 1]) { tfPolyD(g, P, [[s * 14, 0, GZ - 80], [s * 14, 0, GZ + 500], [s * 14, 3.4, GZ + 500], [s * 14, 3.4, GZ - 80]], '#0a0c11'); tfPolyD(g, P, [[s * 11.6, 0, GZ - 80], [s * 11.6, 0, GZ + 500], [s * 11.6, 1.1, GZ + 500], [s * 11.6, 1.1, GZ - 80]], '#10131a'); /* (the pit wall, low, and the garages behind it) */
+    for (let z = GZ + 6; z < GZ + 320; z += 9) tfPolyD(g, P, [[s * 13.95, 0.5, z], [s * 13.95, 0.5, z + 5.5], [s * 13.95, 2.6, z + 5.5], [s * 13.95, 2.6, z]], 'rgba(170,190,225,.1)'); }
+  for (const sx of [-9, 9]) { const s2 = P.seg([sx, 0.01, GZ - 80], [sx, 0.01, GZ + 500]); if (s2) { g.strokeStyle = 'rgba(235,238,245,.45)'; g.lineWidth = Math.max(1, H * 0.002); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
+  tfPolyD(g, P, [[-9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.2], [-9, 0.01, GZ - 1.2]], 'rgba(235,238,245,.6)'); // (the start line)
+  g.save(); g.globalCompositeOperation = 'lighter'; for (let z = GZ + 8; z < GZ + 240; z += 11) for (const sx of [-4.6, 4.6]) { const p = P(sx, 2.6, z), a2 = P(sx, 0, z), b2 = P(sx, -5.5, z); if (!p || !a2 || !b2) continue; tfGlow(g, p[0], p[1], Math.min(H * 0.03, 0.9 * P.FL / p[2]), [240, 245, 255], 0.75);
+    const gr = g.createLinearGradient(a2[0], a2[1], b2[0], b2[1]); gr.addColorStop(0, 'rgba(225,232,250,.55)'); gr.addColorStop(1, 'rgba(225,232,250,0)'); g.strokeStyle = gr; g.lineWidth = Math.max(1.5, 0.55 * P.FL / a2[2]); g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke(); } g.restore();
+  tfGantry(g, P, D, GZ, words, true); tfGantry(g, P, D, GZ, words, false);
+  // the contenders' cars on the line, side by side: the leader in the middle
+  const ids = (V.cols || []).slice(0, 5).map(c => c.id), n = ids.length, lanes = n === 2 ? [-2, 2] : [0, -2.9, 2.9, -5.8, 5.8];
+  ids.map((id, r) => ({ id, x: lanes[r], z: GZ - 4.6 })).sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).reverse().forEach(c => tfCarDraw(g, P, D, c, D.lc?.[c.id] || D.col?.[c.id] || '#e10600'));
+  // in from black; at the end a car goes by right in front of the camera, dark: the cut is under it
+  if (u < 0.4) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.4})`; g.fillRect(0, 0, W, H); }
+  if (u > L - 0.3) { const w = cl((u - L + 0.3) / 0.3); g.fillStyle = '#020203'; g.beginPath(); g.moveTo(W * (1.2 - w * 1.4), 0); g.lineTo(W * 1.3, 0); g.lineTo(W * 1.3, H); g.lineTo(W * (1.0 - w * 1.4), H); g.fill(); }
+  g.restore();
+}

@@ -188,7 +188,7 @@ function tbToggle() {
 
 /** A decider's title showdown (the title fight's graph with its races, the permutations, the hashtag), filmed out of sight into pictures for the opening: { fps, w, h, frames, dur }, or null. Kept on this PC. */
 async function tbShowdown(s, B, w, h, say) {
-  const key = `tbsd:1:${s.index}:${B.ri}:${w}x${h}:${activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.results?.length).length}`;
+  const key = `tbsd:3:${s.index}:${B.ri}:${w}x${h}:${activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.results?.length).length}`;
   return op3Keep(key, async () => {
     const SDp = await sdParts(s, 0, (t) => say?.(t)).catch(e => { console.warn('showdown', e); return null; }); if (!SDp?.parts?.length) return null;
     const host = document.createElement('div'); host.className = 'r3 clip'; host.dataset.r3mode = 'clip'; host.style.cssText = `position:fixed;left:${-w - 200}px;top:0;width:${w}px;height:${h}px;pointer-events:none;`;

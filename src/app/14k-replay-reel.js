@@ -389,19 +389,17 @@ function mtShots(pool, o) {
   return L.map((m, k) => shot(m, cuts[k], cuts[k + 1] - cuts[k]));
 }
 
-/* ---- the title fight: the points graph, and the screens with the contenders' wins ---- */
+/* ---- the title fight: what the title showdown's title scene shows (drawn in 14o: tfShotPlan, tfSceneDraw) ---- */
 /*
-  In a Season Montage's title section (after the user's reference): the points graph, tilted back, grows a few races
-  at a time; between its pieces, a big screen in a dark, wet night shows a race a contender won, beside a WINNER panel.
-  On it: the contenders coming to blows, battling or passing each other, else the winner passing someone, else the
-  winner over the line; a race with no recording shows the winner's picture. Everyone still in the fight going into
-  the second-to-last race is on the graph; a line goes grey after the race its driver dropped out, and only those
-  still in it go on into the last race.
+  The contenders (everyone still in the fight going into the second-to-last race; a line goes grey after the race its
+  driver dropped out), their points race by race, and their wins: on each, the contenders coming to blows, battling or
+  passing each other, else the winner passing someone, else the winner over the line; a race with no recording shows
+  the winner's picture.
 */
 /** What the title fight shows, the pictures loaded: { ids, nm, col, pts: { id: [pts after each race] }, out: { id: race after which they were out }, last, R, screens, mark } or null (no fight). */
 async function tfPrep(s, last, pool, o = {}) {
   const c = career(), rounds = activeRounds(s), R = rounds.length, ref = Math.max(1, Math.min(last, R - 2)); if (last < 1) return null;
-  let ids = []; try { ids = titleMath(s, 'driver', ref).rows.filter(x => x.alive).map(x => x.id); } catch { } if (last < R - 2) ids = mtContenders(s, last); /* (before the last two races, nearly everyone can still win it: the leader and those in reach) */ if (ids.length < 2) return null; ids = ids.slice(0, 6);
+  let ids = []; try { ids = titleMath(s, 'driver', ref).rows.filter(x => x.alive).map(x => x.id); } catch { } if (last < R - 2) ids = mtContenders(s, last); /* (before the last two races, nearly everyone can still win it: the leader and those in reach) */ if (ids.length < 2) return null; ids = ids.slice(0, 5);
   const st = []; for (let j = 0; j <= last; j++) st.push(seasonStats(s, j + 1)); const pts = {}, out = {};
   for (const id of ids) { pts[id] = st.map(x => x[id]?.pts || 0); for (let j = ref; j <= last; j++) { const m = titleMath(s, 'driver', j + 1).rows.find(x => x.id === id); if (m && !m.alive && j < R - 1) { out[id] = j; break; } } }
   const img = (u) => u ? loadImg(u) : null, face = async (id, pose) => { let u = null; try { u = (await modelPicReady(c, id, s, pose))?.url; } catch { } return img(u || bodyOf(c, id)?.url || bodyFor(c, id, s)?.url || driverPhoto(c, id)); };
@@ -415,60 +413,13 @@ async function tfPrep(s, last, pool, o = {}) {
     const ms = P.filter(q => val(q) > 0).sort((a, b) => val(b) - val(a)).slice(0, dec ? 8 : 4), fin = dec && o.champ ? P.find(q => q.kind === 'finish' && q.dIds[0] === o.champ) : P.find(q => q.kind === 'finish' && q.pos === 1);
     screens.push({ j, w, m, ms, fin, dec, rank: m ? (m.kind === 'finish' ? 1 : m.dIds.filter(d => ids.includes(d)).length >= 2 ? 3 : 2) : 0.5, name: `${j + 1}. ${(r.name || '').toUpperCase()}`, face: await face(w, null), pic: await face(w, pose), col: teamColor(s, w) });
   }
-  const flags = []; for (let j = 0; j <= last; j++) { const code = roundFlagCode(rounds[j]), svg = code && A.flags[code]; flags.push(svg ? await img(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`) : null); }
-  const D = { si: s.index, flags, ids, nm: Object.fromEntries(ids.map(d => [d, dName(s, d)])), col: Object.fromEntries(ids.map(d => [d, teamColor(s, d)])), pts, out, last, R, screens, mark: await img(gfxLogoUrl()) };
-  await tfCars(D).catch(e => console.warn('title cars', e)); return D;
+  const D = { blank: !!o.blank, year: s.year, si: s.index, ids, nm: Object.fromEntries(ids.map(d => [d, dName(s, d)])), col: Object.fromEntries(ids.map(d => [d, teamColor(s, d)])), pts, out, last, R, screens, mark: await img(gfxLogoUrl()) };
+  D.lc = tfLineCols(D); D.col2 = Object.fromEntries(ids.map(d => { let x = null; try { x = teamColor2(c, teamOf(s, d)?.id); } catch { } return [d, x]; })); await tfCars(D).catch(e => console.warn('title cars', e)); return D;
 }
 /* ---- the title fight as one scene: one camera, no cuts ---- */
-const TFS = { inOut: 1.8, inTitle: 1.9, zoom: 1.1, race: 0.3, hold: 3.4, pic: 2, lead: 0.8, rise: 2.6, gap: 16, deep: 120, carM: 3.4 / 5.6 }; // s a race takes at least; s a screen's race plays; s before the cars go; s the camera rises at the end; a race's width; the depth of the most points; scene units a metre
-/** The title section, from at for len s: the parts of the video (a screen's race read in its part) and, in D.plan, where the cars are at each frame. [part] */
-function tfPlan(D, at, len, o = {}) {
-  if (o.zoom) return tfZoomPlan(D, at, len, o.entry);
-  const N = D.last + 1, fps = CLIP_REC.fps, hl = (sc) => sc.m ? TFS.hold : TFS.pic, budget = len - TFS.lead - TFS.rise - N * TFS.race;
-  // the screens the camera goes to: the best win in each part of the season, as many as there's time for (each with time to drive between)
-  const pick = (k) => { const L = []; for (let b = 0; b < k; b++) { const inn = D.screens.filter(sc => sc.j >= b * N / k && sc.j < (b + 1) * N / k && !L.includes(sc)).sort((a, b2) => b2.rank - a.rank || b2.j - a.j); if (inn[0]) L.push(inn[0]); } return L; };
-  let k = Math.min(D.screens.length, 8), F = pick(k); while (k > 0 && F.reduce((a, sc) => a + hl(sc) + 1.2, 0) > budget) F = pick(--k);
-  const move = Math.max(1, len - TFS.lead - TFS.rise - F.reduce((a, sc) => a + hl(sc), 0)), v = Math.max(0.1, N - 0.3 * k) / move, K = [[0, 0], [TFS.lead, 0]]; let t = TFS.lead, x = 0; const holds = [];
-  for (const sc of F) { const to = Math.max(x, sc.j + 0.9); t += (to - x) / v; x = to; K.push([t, x]); holds.push({ sc, ts: t, te: t + hl(sc) }); t += hl(sc); x = Math.min(N, x + 0.3); K.push([t, x]); }
-  t += (N - x) / v; K.push([Math.min(t, len - 0.1), N], [len, N]);
-  // where the cars are, frame by frame: the straight runs between the screens, smoothed so they slow and pick up again
-  const n = Math.ceil(len * fps) + 1, raw = new Float32Array(n); let q = 0; for (let i = 0; i < n; i++) { const tt = i / fps; while (q < K.length - 2 && K[q + 1][0] <= tt) q++; const [t0, x0] = K[q], [t1, x1] = K[Math.min(K.length - 1, q + 1)]; raw[i] = t1 > t0 ? x0 + (x1 - x0) * Math.min(1, Math.max(0, (tt - t0) / (t1 - t0))) : x1; }
-  const xs = new Float32Array(n), h = Math.round(fps * 0.45); for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let j = i - h; j <= i + h; j++) { a += raw[Math.max(0, Math.min(n - 1, j))]; c++; } xs[i] = a / c; }
-  D.plan = { t0: at, len, fps, xs, holds, N }; D.snap = new Map();
-  const out = []; let tp = 0; const gap = (t1) => { if (t1 - tp > 1e-3) out.push({ gfx: 'tfs', from: 0, to: t1 - tp, at: at + tp, label: '' }); tp = t1; };
-  for (const H0 of holds) { const m = H0.sc.m; if (!m) continue; gap(H0.ts); const from = Math.max(0, Math.min(m.dur - TFS.hold, m.t - TFS.hold * (m.kind === 'finish' ? 0.75 : 0.6))); out.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + TFS.hold, t: m.t, i: m.i, at: at + H0.ts, label: '', tfs: true, scr: H0.sc }); tp = H0.te; }
-  gap(len); return out;
-}
-/** A montage's title section: the camera zooms into every contender's win until its race is full screen, plays a few of its moments, and zooms back out; the deciding race gets the most, and ends on the champion over the line. [part] */
-function tfZoomPlan(D, at, len, entry = null) {
-  /* the way in: the montage's last shot plays on, full screen, then shrinks onto its own race's screen; stripes and THE FIGHT FOR THE TITLE sweep across */
-  const esc = entry?.key ? D.screens.find(sc => sc.j === entry.ri) : null, E = esc ? TFS.inOut + TFS.inTitle : 0;
-  const N = D.last + 1, fps = CLIP_REC.fps, Z = TFS.zoom, md = 2.4, dec = D.screens.find(sc => sc.dec), vis = D.screens.filter(sc => sc !== dec && (sc.ms.length || sc.fin));
-  const decLen = dec ? Math.min(len * 0.4, Math.max(10, len * 0.28)) : 0, room = len - E - TFS.lead - N * TFS.race - decLen - (dec ? Z : TFS.rise);
-  // every race once (a moment and its zooms), the closest-run first given more, while there's time
-  const n = new Map(vis.map(sc => [sc, 1])), cost = () => [...n].reduce((a, [sc, k]) => a + 2 * Z + k * md, 0);
-  const order = vis.slice().sort((a, b) => b.rank - a.rank || b.j - a.j); while (cost() > room && order.length) { const sc = order.pop(); n.delete(sc); }
-  for (let more = true; more;) { more = false; for (const sc of vis.slice().sort((a, b) => b.rank - a.rank)) { const k = n.get(sc); if (k && k < Math.min(3, sc.ms.length + (sc.fin ? 1 : 0)) && cost() + md <= room) { n.set(sc, k + 1); more = true; } } }
-  const visits = [...n.keys(), ...(dec ? [dec] : [])].sort((a, b) => a.j - b.j), drive = Math.max(1, len - E - TFS.lead - [...n].reduce((a, [, k]) => a + 2 * Z + k * md, 0) - decLen - (dec ? Z : TFS.rise));
-  const v = Math.max(0.1, N - 0.3 * visits.length) / drive, K = [[0, 0], [E + TFS.lead, 0]], holds = [], out = []; let t = E + TFS.lead, x = 0;
-  if (esc) { holds.push({ sc: esc, ts: 0, te: TFS.inOut, zoom: true, entry: true }); out.push({ key: entry.key, si: entry.si, rid: entry.rid, k: 'R', ri: entry.ri, from: entry.to, to: entry.to + TFS.inOut, t: entry.t, i: entry.i, at, label: '', tfs: true, scr: esc }); }
-  const shot = (q, d) => { const from = Math.max(0, Math.min(q.dur - d, q.t - d * (q.kind === 'finish' ? 0.75 : 0.62))); return { key: q.key, si: q.si, rid: q.rid, k: 'R', ri: q.ri, from, to: from + d, t: q.t, i: q.i, label: '', tfs: true }; };
-  for (const sc of visits) {
-    const to = Math.max(x, sc.j + 0.9); t += (to - x) / v; x = to; K.push([t, x]); const isDec = sc === dec, total = isDec ? decLen : 2 * Z + n.get(sc) * md;
-    // its moments, in race order; the winner (the champion, in the decider) over the line last
-    let L = sc.ms.slice(0, isDec ? 6 : n.get(sc) - (sc.fin && n.get(sc) > 1 ? 1 : 0)); if (!L.length && !sc.fin) continue; L.sort((a, b) => a.t - b.t); if (sc.fin && (isDec || n.get(sc) > L.length || !L.length)) L.push(sc.fin);
-    if (isDec) { const per = (total - Z) / L.length; if (per < 2) L = [...L.slice(-Math.max(1, Math.floor((total - Z) / 2) - 1)).filter(q => q !== sc.fin), sc.fin].filter(Boolean); }
-    const ts = t, te = t + total, inner = total - Z - (isDec ? 0 : Z), d = inner / L.length; holds.push({ sc, ts, te, zoom: true, out: !isDec });
-    L.forEach((q, k) => { const p = shot(q, d + (k === 0 ? Z : 0) + (k === L.length - 1 && !isDec ? Z : 0)); p.at = at + (k === 0 ? ts : ts + Z + k * d); p.scr = sc; out.push(p); }); t = te; if (!isDec) { x = Math.min(N, x + 0.3); K.push([t, x]); } else K.push([t, x]);
-  }
-  if (!dec) { t += (N - x) / v; K.push([Math.min(t, len - 0.1), N]); } K.push([len, K[K.length - 1][1]]);
-  const m = Math.ceil(len * fps) + 1, raw = new Float32Array(m); let q = 0; for (let i = 0; i < m; i++) { const tt = i / fps; while (q < K.length - 2 && K[q + 1][0] <= tt) q++; const [t0, x0] = K[q], [t1, x1] = K[Math.min(K.length - 1, q + 1)]; raw[i] = t1 > t0 ? x0 + (x1 - x0) * Math.min(1, Math.max(0, (tt - t0) / (t1 - t0))) : x1; }
-  const xs = new Float32Array(m), h = Math.round(fps * 0.45); for (let i = 0; i < m; i++) { let a = 0, c = 0; for (let j = i - h; j <= i + h; j++) { a += raw[Math.max(0, Math.min(m - 1, j))]; c++; } xs[i] = a / c; }
-  D.plan = { t0: at, len, fps, xs, holds, N, end: dec ? 'dec' : 'rise', entry: esc ? TFS.inOut : 0 }; D.snap = new Map();
-  // the parts: the scene between the visits; each visit's moments one after another
-  const P = []; let tp = at; for (const p of out.sort((a, b) => a.at - b.at)) { if (p.at - tp > 1e-3) P.push({ gfx: 'tfs', from: 0, to: p.at - tp, at: tp, label: '' }); P.push(p); tp = p.at + p.to - p.from; } if (at + len - tp > 1e-3) P.push({ gfx: 'tfs', from: 0, to: at + len - tp, at: tp, label: '' });
-  return P;
-}
+const TFS = { inTitle: 1.9 }; // s THE FIGHT FOR THE TITLE is on
+/** The title scene from at (s): its parts, its shots in D.plan (len: no longer used; the shots decide it). [part] */
+function tfPlan(D, at) { return tfShotPlan(D, at); }
 /** THE FIGHT FOR THE TITLE: red and white stripes across the middle and the words slammed in, u s from when they start. */
 function tfEntryDraw(g, W, H, D, u, q, ox, font) {
   const L = TFS.inTitle + 0.3; if (u < 0 || u > L) return; const e = (v) => 1 - (1 - Math.max(0, Math.min(1, v))) ** 3, cy = H / 2, hb = 1.6 * q * 1.0;
@@ -479,82 +430,30 @@ function tfEntryDraw(g, W, H, D, u, q, ox, font) {
     g.fillStyle = '#fff'; g.font = `italic 900 ${7 * q}px ${font}`; g.fillText('THE FIGHT', 0, -3.4 * q); g.fillText('FOR THE TITLE', 0, 3.6 * q); }
   g.restore();
 }
-const tfEase = (v) => v < 0.5 ? 2 * v * v : 1 - (-2 * v + 2) ** 2 / 2;
+const TF_BLANK = { m: null, env: null }; /* (the light cars' plain gloss black: black under a clear coat, the studio's lights in it, not its sky; colour 0, as r128 takes colours as they are and its lights are bright) */
 /** The contenders' cars, from the replay viewer: the game's car for each one's team (your own livery on yours). Needs the 3D view started. */
 async function tfCars(D) {
   if (D.cars || typeof r3Start !== 'function' || !r3Start()) return; D.cars = {}; const c = career(), s = c.seasons[D.si];
   for (const id of D.ids) { const w = r3Who(c, s, id); let p = null; try { p = await r3Car(w.team, w.year, w.col, w.design); } catch { try { p = await r3Car(null, w.year, w.col); } catch (e) { console.warn('title car', e); } } if (p) D.cars[id] = r3Build(p).lod; }
 }
+/** A contender's car drawn into the picture where it is, with the shot's own camera (P from tfCam: where it is, what it looks at, its focal length): the game's car in 3D, so it has the shot's perspective, at (c.x, c.z) heading down the road; refl: its reflection in the wet road, upside down under it. (tfCam's world has x the other way to three.js's.) Needs the 3D view started. */
+function tfCarLive(g, P, D, c, a = 1, refl = false) {
+  const car = D.cars?.[c.id]; if (!car || typeof dmRenderer !== 'function') return false; if (!D.carScene) tfCarPic(D, c.id, 32, 20); /* (the studio it's lit in) */
+  const R = dmRenderer(), S0 = D.carScene, W = P.W, H = P.H, cam = D.pcam ||= new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 900), v = R.getSize(new THREE.Vector2());
+  cam.fov = 2 * Math.atan(H / 2 / P.FL) * 180 / Math.PI; cam.aspect = W / H; cam.position.set(-P.cp[0], P.cp[1], P.cp[2]); cam.up.set(0, 1, 0); cam.lookAt(-P.ct[0], P.ct[1], P.ct[2]); cam.updateProjectionMatrix();
+  const was = [], envWas = S0.environment; if (D.blank) { S0.environment = TF_BLANK.env; const bm = TF_BLANK.m ||= new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 }); car.traverse(o => { if (o.isMesh && !o.material?.transparent) { was.push([o, o.material]); o.material = bm; } }); }
+  car.position.set(-c.x, 0, c.z); car.scale.set(1, refl ? -1 : 1, 1); car.updateMatrixWorld(true); S0.add(car); if (v.x !== W || v.y !== H) R.setSize(W, H, false); R.setClearColor(0x000000, 0); R.render(S0, cam);
+  S0.remove(car); car.position.set(0, 0, 0); car.scale.set(1, 1, 1); car.updateMatrixWorld(true); for (const [o, m] of was) o.material = m; S0.environment = envWas;
+  g.save(); g.globalAlpha = a; g.drawImage(R.domElement, 0, 0, W, H); g.restore(); return true;
+}
 /** A contender's car as a picture, seen from a direction (around it, in 64ths of a turn; up, in degrees): made once, kept. */
 function tfCarPic(D, id, az, el, px = 448) {
-  const key = `${id}:${az}:${el}:${px}`; D.carPics ||= new Map(); if (D.carPics.has(key)) return D.carPics.get(key); const car = D.cars?.[id]; if (!car) return null;
+  const key = `${id}:${az}:${el}:${px}`; D.carPics ||= new Map(); /* (D.blank: plain gloss black, the title sequence's look; glass and the like kept) */ if (D.carPics.has(key)) return D.carPics.get(key); const car = D.cars?.[id]; if (!car) return null;
   const R = dmRenderer(), S0 = D.carScene ||= (() => { const S1 = new THREE.Scene(); S1.environment = DM.env; S1.add(new THREE.HemisphereLight(0xc8d8ff, 0x101014, 1.1)); const L = new THREE.DirectionalLight(0xffffff, 2.2); L.position.set(3, 8, 4); S1.add(L); const L2 = new THREE.DirectionalLight(0x8fb0ff, 0.8); L2.position.set(-4, 3, -6); S1.add(L2); return S1; })();
   const cam = D.carCam ||= new THREE.OrthographicCamera(-3.6, 3.6, 1.8, -1.8, 0.1, 100), a = az / 64 * Math.PI * 2, e = el * Math.PI / 180; cam.position.set(Math.sin(a) * Math.cos(e) * 30, Math.sin(e) * 30 + 0.45, Math.cos(a) * Math.cos(e) * 30); cam.lookAt(0, 0.45, 0); cam.updateProjectionMatrix();
-  S0.add(car); R.setSize(px, px / 2, false); R.setClearColor(0x000000, 0); R.render(S0, cam); S0.remove(car);
+  const was = [], envWas = S0.environment; if (D.blank) { S0.environment = TF_BLANK.env; const bm = TF_BLANK.m ||= new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 }); car.traverse(o => { if (o.isMesh && !o.material?.transparent) { was.push([o, o.material]); o.material = bm; } }); }
+  S0.add(car); R.setSize(px, px / 2, false); R.setClearColor(0x000000, 0); R.render(S0, cam); S0.remove(car); for (const [o, m] of was) o.material = m; S0.environment = envWas;
   const cv = document.createElement('canvas'); cv.width = px; cv.height = px / 2; cv.getContext('2d').drawImage(R.domElement, 0, 0); D.carPics.set(key, cv); return cv;
-}
-/** The title scene at a moment of the video (at, in s), src: the race on the screen being looked at, if any. */
-function tfSceneDraw(g, W, H, D, at, src) {
-  const P0 = D.plan, N = P0.N, t = Math.max(0, Math.min(P0.len, at - P0.t0)), fi = t * P0.fps, i0 = Math.min(P0.xs.length - 1, Math.floor(fi)), x = P0.xs[i0] + (P0.xs[Math.min(P0.xs.length - 1, i0 + 1)] - P0.xs[i0]) * (fi - i0);
-  const q = Math.min(W, H * 16 / 9) / 100, ox = (W - q * 100) / 2, font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif', cl = (v) => Math.max(0, Math.min(1, v));
-  const maxP = Math.max(1, ...D.ids.map(id => D.pts[id][D.last] || 0)), X = (j) => j * TFS.gap, Z = (p) => 6 + p / maxP * TFS.deep, ptsAt = (id, xx) => { const L = D.pts[id], i = Math.floor(xx), f = xx - i, a = i <= 0 ? 0 : L[Math.min(N, i) - 1], b = L[Math.min(N - 1, i)]; return i >= N ? L[N - 1] : a + (b - a) * f; };
-  const isOut = (id) => D.out[id] != null && x > D.out[id] + 1, SZ = 6 + TFS.deep + 24, SW = 7.4, SH = 8.6;
-  // the camera: behind the cars; drawn to a screen while its race plays; up over the whole season at the end
-  let w = 0, hs = null; for (const h0 of P0.holds) { const v = Math.min(cl((t - h0.ts + 0.9) / 0.9), h0.out === false ? 1 : cl((h0.te + 0.9 - t) / 0.9)); if (v > w) { w = v; hs = h0; } } w = tfEase(w);
-  const lead = X(x), tz = Z(Math.max(...D.ids.map(id => ptsAt(id, Math.min(x, N))))) * 0.75, rise = P0.end === 'dec' ? 0 : tfEase(cl((t - (P0.len - TFS.rise)) / TFS.rise)), mid = X(N / 2);
-  const L3 = (a, b, k) => a.map((v, n) => v + (b[n] - v) * k); let cp = [lead - 5, 26, tz - 46], ct = [lead + 4, 0, tz + 8];
-  if (hs) { const sx = X(hs.sc.j + 1); cp = L3(cp, [sx - 2, 6, SZ - 19], w); ct = L3(ct, [sx, SH * 0.55, SZ], w); }
-  const cz = 6 + TFS.deep * 0.55; cp = L3(cp, [mid, 50 + N * 3.6, cz - 70 - N * 5], rise); ct = L3(ct, [mid, 0, cz], rise);
-  const nv = (v) => { const l = Math.hypot(...v); return v.map(a => a / l); }, cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const fw = nv([ct[0] - cp[0], ct[1] - cp[1], ct[2] - cp[2]]), rt = nv(cr([0, 1, 0], fw)), up = cr(fw, rt), FL = W * 0.62;
-  const P = (x3, y3, z3) => { const d = [x3 - cp[0], y3 - cp[1], z3 - cp[2]], zc = dt(d, fw); return zc < 0.5 ? null : [W / 2 + dt(d, rt) * FL / zc, H / 2 - dt(d, up) * FL / zc, zc]; };
-  g.save();
-  // night, and the wet floor
-  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0d1528'); sky.addColorStop(0.45, '#1b2a48'); sky.addColorStop(0.56, '#07090f'); sky.addColorStop(1, '#030406'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  for (const [lx, ly] of [[0.22, 150], [0.8, 170]]) { const p = P(X(N * lx), ly, SZ + 520); if (!p) continue; const rr = Math.min(W * 0.06, W * 45 / p[2]), rg = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], rr); rg.addColorStop(0, 'rgba(255,255,255,.75)'); rg.addColorStop(0.35, 'rgba(200,215,255,.25)'); rg.addColorStop(1, 'rgba(160,190,255,0)'); g.fillStyle = rg; g.fillRect(p[0] - rr, p[1] - rr, rr * 2, rr * 2); } // (lights far off behind the screens: they move with the scene)
-  const poly = (pts, fill) => { const v = pts.map(p => P(...p)); if (v.some(a => !a)) return; g.beginPath(); v.forEach((a, k) => k ? g.lineTo(a[0], a[1]) : g.moveTo(a[0], a[1])); g.closePath(); g.fillStyle = fill; g.fill(); };
-  poly([[-60, 0, -10], [X(N) + 80, 0, -10], [X(N) + 80, 0, SZ + 30], [-60, 0, SZ + 30]], 'rgba(18,22,32,.55)');
-  for (let j = 0; j <= N; j++) { const a = P(X(j), 0, 3), b = P(X(j), 0, SZ - 6); if (a && b) { g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = Math.max(1, q * 0.1); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
-  // each race: its flag, its number small below
-  for (let j = 0; j < N; j++) { const p = P(X(j + 1), 0, Z(Math.min(...D.ids.map(id => D.pts[id][j] || 0))) - 7); if (!p || p[2] > 600) continue; const cur = Math.abs(j + 1 - x) < 0.5, s2 = Math.min(5 * q, 260 * q / p[2]) * (cur ? 1.35 : 1), fl = D.flags?.[j];
-    g.globalAlpha = cur ? 1 : 0.7; if (fl) { const fh = s2 * 0.7, fw2 = fh * (fl.width / fl.height || 1.5); g.drawImage(fl, p[0] - fw2 / 2, p[1] - fh, fw2, fh); } g.fillStyle = '#fff'; g.font = `700 ${s2 * 0.34}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(String(j + 1), p[0], p[1] + s2 * 0.08); g.globalAlpha = 1; }
-  g.textBaseline = 'alphabetic';
-  // the screens at the back, one for every win by a contender, with their reflections in the floor
-  const pic = (im, bx, by, bw, bh) => { if (!im) return; const iw = im.videoWidth || im.width, ih = im.videoHeight || im.height, s2 = Math.max(bw / iw, bh / ih), sw = bw / s2, sh = bh / s2; g.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, bx, by, bw, bh); };
-  for (const sc of D.screens) { const sx = X(sc.j + 1), on = tfEase(cl((x - sc.j - 0.1) * 1.6)); if (on <= 0) continue; const h = SH * on, live = hs?.sc === sc && src && t >= hs.ts && t <= hs.te;
-    if (live) { let c2 = D.snap.get(sc.j); if (!c2) { c2 = document.createElement('canvas'); c2.width = 640; c2.height = 360; D.snap.set(sc.j, c2); } c2.getContext('2d').drawImage(src, 0, 0, 640, 360); }
-    const snap = D.snap.get(sc.j), still = sc.pic || sc.face;
-    for (const refl of [1, 0]) { const TL = P(sx - SW, refl ? -h : h, SZ), TR = P(sx + SW, refl ? -h : h, SZ), BL = P(sx - SW, 0, SZ); if (!TL || !TR || !BL) continue;
-      g.save(); g.globalAlpha = refl ? 0.16 : 1; g.setTransform((TR[0] - TL[0]) / 1000, (TR[1] - TL[1]) / 1000, (BL[0] - TL[0]) / 600, (BL[1] - TL[1]) / 600, TL[0], TL[1]);
-      g.fillStyle = '#08090d'; g.fillRect(0, 0, 1000, 600); g.fillStyle = sc.col; g.fillRect(0, 0, 250, 600); const fg = g.createLinearGradient(0, 0, 250, 600); fg.addColorStop(0, 'rgba(0,0,0,0)'); fg.addColorStop(1, 'rgba(0,0,0,.45)'); g.fillStyle = fg; g.fillRect(0, 0, 250, 600);
-      if (sc.face) { g.save(); g.beginPath(); g.rect(0, 150, 250, 450); g.clip(); pic(sc.face, -10, 160, 270, 440); g.restore(); }
-      g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = `600 22px ${font}`; g.fillText(sc.name, 18, 44); g.font = `900 42px ${font}`; g.fillText("WINNER", 16, 98); g.font = `700 24px ${font}`; g.fillText(lastName(dName(career().seasons[D.si], sc.w)).toUpperCase(), 18, 134);
-      g.save(); g.beginPath(); g.rect(250, 0, 750, 600); g.clip(); if (snap) pic(snap, 250, 0, 750, 600); else { const bg2 = g.createRadialGradient(625, 300, 0, 625, 300, 520); bg2.addColorStop(0, '#2a2e3a'); bg2.addColorStop(1, '#0c0d12'); g.fillStyle = bg2; g.fillRect(250, 0, 750, 600); if (still) { const iw = still.width, ih = still.height, k2 = Math.min(560 / ih, 700 / iw); g.drawImage(still, 625 - iw * k2 / 2, 590 - ih * k2, iw * k2, ih * k2); } } g.restore(); /* (a picture whole, never cropped: footage once it has played) */ g.fillStyle = '#e10600'; g.fillRect(250, 0, 750, 8); g.restore(); } }
-  // the contenders: each line drawn by its car, a light trail just behind it
-  const draw = D.ids.map((id, k) => ({ id, k, z: Z(ptsAt(id, Math.min(x, N))) })).sort((a, b) => b.z - a.z); // (the farthest first)
-  for (const { id, k } of draw) { const grey = isOut(id), col = grey ? 'rgba(140,140,150,.55)' : D.col[id], to = Math.min(x, N); g.lineCap = 'round'; g.lineJoin = 'round';
-    for (const pass of [0, 1]) { g.beginPath(); let st = false; const steps = Math.ceil(to * 8); for (let s2 = 0; s2 <= steps; s2++) { const xx = Math.min(to, s2 / 8), p = P(X(xx), 0.05 + k * 0.01, Z(ptsAt(id, xx))); if (!p) continue; st ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); st = true; }
-      g.strokeStyle = col; g.globalAlpha = pass ? 1 : 0.25; g.lineWidth = (pass ? 0.28 : 1.1) * q; g.filter = pass ? 'none' : `blur(${0.45 * q}px)`; g.stroke(); g.filter = 'none'; g.globalAlpha = 1; }
-    if (grey || x <= 0.02) continue;
-    for (let s2 = 0; s2 < 16; s2++) { const a0 = Math.max(0, x - s2 * 0.05 - 0.05), a1 = Math.max(0, x - s2 * 0.05); if (a1 <= 0) break; const p0 = P(X(a0), 0.3, Z(ptsAt(id, a0))), p1 = P(X(a1), 0.3, Z(ptsAt(id, a1))); if (!p0 || !p1) continue; g.strokeStyle = '#fff'; g.globalAlpha = 0.8 * (1 - s2 / 16); g.lineWidth = 0.5 * q * (1 - s2 / 20) * Math.min(2, 60 / p0[2]); g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke(); } g.globalAlpha = 1;
-    if (x < N + 0.01) { const xx = Math.min(x, N), cx = X(xx), cz = Z(ptsAt(id, xx)), hx = X(Math.min(N, xx + 0.05)) - X(Math.max(0, xx - 0.05)), hz = Z(ptsAt(id, Math.min(N, xx + 0.05))) - Z(ptsAt(id, Math.max(0, xx - 0.05))), p = P(cx, 0, cz); if (!p) continue;
-      // the car seen from where the camera is: its heading and the camera's direction, in three.js's turn (its z the other way)
-      const yaw = Math.atan2(hx, -hz), rel = Math.atan2(cp[0] - cx, -(cp[2] - cz)) - yaw, el = Math.atan2(cp[1], Math.hypot(cp[0] - cx, cp[2] - cz)) * 180 / Math.PI, az = ((Math.round(rel / (Math.PI * 2) * 64) % 64) + 64) % 64, ev = Math.max(5, Math.min(75, Math.round(el / 10) * 10));
-      const im = tfCarPic(D, id, az, ev), cw = 7.2 * TFS.carM * FL / p[2] * 1.8, ch = cw / 2; g.save(); g.shadowColor = D.col[id]; g.shadowBlur = 1.6 * q; g.fillStyle = D.col[id]; g.globalAlpha = 0.5; g.beginPath(); g.ellipse(p[0], p[1], cw * 0.3, cw * 0.06, 0, 0, Math.PI * 2); g.fill(); g.restore();
-      if (im) g.drawImage(im, p[0] - cw / 2, p[1] - ch / 2 - ch * 0.06, cw, ch); else { g.fillStyle = D.col[id]; g.beginPath(); g.arc(p[0], p[1], 0.6 * q, 0, Math.PI * 2); g.fill(); } }
-    const xv = Math.min(x, N); if (xv >= 1) { const j = Math.floor(xv) - 1, p = P(X(j + 1), 1, Z(D.pts[id][j])); if (p && p[2] < 160) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `700 ${Math.min(1.5 * q, 50 * q / p[2])}px ${font}`; g.textAlign = 'center'; g.fillText(String(D.pts[id][j]), p[0], p[1] - 0.5 * q); } } }
-  // a visit's race, growing from its screen to the whole frame (and back)
-  let zf = 0; if (hs?.zoom && src && t >= hs.ts && t <= hs.te) { const Zt = TFS.zoom; zf = hs.entry ? tfEase(cl((hs.te - t) / (hs.te - hs.ts))) : tfEase(cl((t - hs.ts) / Zt)); if (hs.out) zf = Math.min(zf, tfEase(cl((hs.te - t) / Zt))); }
-  if (zf > 0) { const sx = X(hs.sc.j + 1), TL = P(sx - SW, SH, SZ), TR = P(sx + SW, SH, SZ), BL = P(sx - SW, 0, SZ); if (TL && TR && BL) { const at3 = (u, v) => [TL[0] + (TR[0] - TL[0]) * u + (BL[0] - TL[0]) * v, TL[1] + (TR[1] - TL[1]) * u + (BL[1] - TL[1]) * v], a = at3(0.25, 0), b = at3(1, 0), c = at3(0.25, 1), lp = (p, q) => p + (q - p) * zf;
-    const o0 = [lp(a[0], 0), lp(a[1], 0)], ox2 = [lp(b[0], W), lp(b[1], 0)], oy2 = [lp(c[0], 0), lp(c[1], H)]; g.save(); g.setTransform((ox2[0] - o0[0]) / W, (ox2[1] - o0[1]) / W, (oy2[0] - o0[0]) / H, (oy2[1] - o0[1]) / H, o0[0], o0[1]); g.drawImage(src, 0, 0, W, H); g.restore(); } }
-  // always on the screen: the names and the POINTS box (gone while a race is full screen)
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = cl(t / 0.6) * (1 - zf); g.textAlign = 'left'; g.font = `italic 800 ${1.35 * q}px ${font}`;
-  D.ids.forEach((id, k) => { const grey = isOut(id); g.fillStyle = grey ? '#777' : D.col[id]; g.fillRect(ox + 3.5 * q, 4 * q + k * 2.1 * q, 1.9 * q, 0.38 * q); g.fillStyle = grey ? '#888' : '#fff'; g.fillText(D.nm[id].toUpperCase(), ox + 6.2 * q, 4.6 * q + k * 2.1 * q); });
-  const rows = D.ids.map(id => [id, Math.round(ptsAt(id, Math.min(x, N)))]).sort((a, b) => b[1] - a[1]), bx = ox + 87 * q; g.fillStyle = 'rgba(10,11,16,.78)'; g.fillRect(bx, 3 * q, 10 * q, 3.4 * q + rows.length * 2.1 * q); g.fillStyle = '#fff'; g.font = `800 ${1.25 * q}px ${font}`; g.fillText('POINTS', bx + 1.1 * q, 5.1 * q);
-  /* (rows below) */
-  rows.forEach(([id, v], k) => { const grey = isOut(id); g.fillStyle = grey ? '#777' : D.col[id]; g.fillRect(bx + 1.1 * q, 6.4 * q + k * 2.1 * q, 0.75 * q, 0.75 * q); g.fillStyle = grey ? '#888' : '#fff'; g.font = `700 ${1.35 * q}px ${font}`; g.fillText(String(v), bx + 2.5 * q, 7.15 * q + k * 2.1 * q); });
-  if (P0.entry) tfEntryDraw(g, W, H, D, t - P0.entry + 0.3, q, ox, font);
-  g.restore();
 }
 
 /* ---- the World Champion: the end of a Season Montage once the title is won ---- */
@@ -586,7 +485,7 @@ function wcDraw(g, W, H, D, u) {
 }
 
 /* ---- the title showdown: F1's video before a final race that decides the title ---- */
-const SD = { busy: false, failed: new Set(), graph: 18, tag: 3.6 };
+const SD = { busy: false, failed: new Set(), graph: 18, tag: 3.6, gate: 3.4 }; // (s: the title scene at least, the hashtag at the end, the gantry at the start)
 const SD_TAGS = ['#HistoryAwaits', '#OneRaceToGo', '#DestinyAwaits', '#ForTheCrown', '#AllOnTheLine', '#TheFinalShowdown'];
 /** A season whose title goes to its final race: the picture before it, { m, P } (or null). */
 function sdOn(s) {
@@ -613,12 +512,12 @@ async function sdParts(s, at0, say = () => { }) {
   const c = career(), on = sdOn(s); if (!on) return null; const id = sdId(s), R = activeRounds(s).length;
     replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r, 'R', true) && activeRounds(s).indexOf(r) <= R - 2);
     const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return null; say('Posing the drivers…', 0.15);
-    const D = await tfPrep(s, R - 2, pool); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return null;
+    const D = await tfPrep(s, R - 2, pool, { blank: true }); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return null; /* (the cars plain gloss black, as in the title sequence: light cars) */
     const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
     for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
     cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
-    const parts = tfPlan(D, at0, Math.max(SD.graph, (D.last + 1) * 0.45 + 3 * TFS.hold + TFS.lead + TFS.rise)), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' });
-    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag - at0;
+    const tag = SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)]; D.words = tfWords(tag); const parts = tfPlan(D, at0 + SD.gate), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.unshift({ gfx: 'gate', at: at0, from: 0, to: SD.gate, label: '' }); parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' }); /* (the gantry first, F1's way: the hashtag across it) */
+    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag }, dur = g0 + pd + SD.tag - at0;
   return { parts, V, D, dur };
 }
 async function sdMake(si) {
@@ -639,7 +538,7 @@ async function sdMake(si) {
   finally { SD.busy = MT.busy = false; if (C && R3.clip === C) clipEnd(); if (ui.modal == null || document.querySelector('.mt-making')) { ui.modal = null; closeModal(); } render(); if (ok) toast('F1’s title showdown video is ready'); }
 }
 /** A frame of the showdown, u s into part p. */
-function sdFrame(g, W, H, V, p, u, src = null) { if (p.gfx === 'perm') sdPermDraw(g, W, H, V, u); else if (p.gfx === 'tag') sdTagDraw(g, W, H, V, u); else tfSceneDraw(g, W, H, V.D, p.at + u, src); }
+function sdFrame(g, W, H, V, p, u, src = null) { if (p.gfx === 'gate') sdGateDraw(g, W, H, V, u); else if (p.gfx === 'perm') sdPermDraw(g, W, H, V, u); else if (p.gfx === 'tag') sdTagDraw(g, W, H, V, u); else tfSceneDraw(g, W, H, V.D, p.at + u, src); }
 /** One contender's ways to the title, as lines: [what they do, what the others must do]. */
 function sdLines(o) {
   const x = o.x, L = [], ln = (y) => lastName(y.name).toUpperCase();
