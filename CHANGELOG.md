@@ -2,6 +2,20 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.32.0
+
+- True Broadcast mode (dev mode): the full-screen button stays, and everything made beforehand is made at your screen's full size, so it's sharp in full screen. While it's being made the screen dims and says so.
+- Race intro (dev mode): the tyres end with the camera diving into the middle tyre's wheel nut. Through its hole you see the next shot, which is now from Turn 1 looking back down the straight at the grid. Red bars close over that shot and open on the Starting Grid, and close again after the pole pair to open on the race. No names over the cars in that shot, and no drivers left floating where the cars were hidden for the tyres.
+- Starting Grid card (dev mode): the diagonal line is gone; it has the grid's two red lines, clear of the words.
+- Replays in True Broadcast mode (dev mode): never within 30 seconds of the moment. They're placed with hindsight in a quiet spell, and when they have to run over other action, it's action further down the order. The race goes on while a replay plays, as on television.
+- The finish in True Broadcast mode (dev mode): the winner over the line, or in the minibox if someone else is passing right then, and the results after.
+- Live championship graphic in True Broadcast mode (dev mode): it shows whoever it's about (the title rival who passed, or the leader in a decider), not the car on camera. A matching Constructors' Championship graphic comes up when a pass changes the top three teams.
+- True Broadcast mode in a title decider (dev mode): the title showdown (the title fight's graph, the permutations, the hashtag) comes before the logo, as in the extended highlights. It's made once and kept on this PC.
+- Highlights and extended highlights (dev mode) follow True Broadcast mode's camera; a moment it missed live is shown as a REPLAY.
+- Full race (dev mode): a new button next to Extended highlights saves the whole race as True Broadcast mode shows it, with the opening and the results, as an MP4. It takes a while to make.
+- Sprint highlights are a third as long as a race's, and extended highlights are in proportion to the race length too.
+- Theme songs (dev mode): how the title sequence goes into the Sprint intro is now set on the race theme, under its title sequence.
+
 ## 8.31.0
 
 - Theme songs (dev mode): every join now cuts straight to the next part by default, and each join has its own choice of Cut, Crossfade, Fade out then in, Fade out or Fade in: the song starting, start into normal, normal into end, each part into the next, and the end after the grid. Each part can also have a Start and an End piece (tick them on): the start plays first, then the normal piece, then the end. Together they can be at most half the part's length, and the normal piece gets what's left. Ticking one on takes its time from that end of the normal piece, so what plays stays the same until you move it.
