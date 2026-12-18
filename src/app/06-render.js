@@ -102,6 +102,7 @@ function applyTheme() {
   st.setProperty('--team-ink', contrastInk(th.accent));
   st.setProperty('--team-2', th.accent2);
   st.setProperty('--team-2-ink', contrastInk(th.accent2));
+  st.setProperty('--fia-logo', fiaLogoUrl() ? `url("${fiaLogoUrl()}")` : 'none'); document.documentElement.classList.toggle('has-fia', !!fiaLogoUrl());
   st.setProperty('--fv-logo', gfxLogoUrl() ? `url("${gfxLogoUrl()}")` : 'none');
   syncAppIcon();
   const look = uiStyle(); document.documentElement.dataset.style = look;
@@ -316,6 +317,8 @@ const canDefault = (own, k, built) => !!built && hasOwn(own, k) && !sameImg(own[
 function teamBodyOf(root) { const all = state.images?.teamBodies; const b = hasOwn(all, root) ? all[root] : BUILT_IN.teamBodies?.[root]; return b?.url ? b : null; }
 function defaultBodyOf() { const im = state.images; const b = hasOwn(im, 'defaultBody') ? im.defaultBody : BUILT_IN.defaultBody; return b?.url ? b : null; }
 /** The logo at the top of the graphics (F1's). */
+/** The FIA's badge the user uploaded (Race Control, the safety car and flags), or null: a plain round badge then. */
+const fiaLogoUrl = () => state.fiaLogo || null;
 const gfxLogoUrl = () => hasOwn(state, 'gfxLogo') ? state.gfxLogo || null : BUILT_IN.logo || null;
 const canRestore = (kind, id) => !!BUILT_IN[kind]?.[id] && state.images?.[kind]?.[id] !== undefined && state.images[kind][id] !== BUILT_IN[kind][id];
 function driverPhoto(c, id) {

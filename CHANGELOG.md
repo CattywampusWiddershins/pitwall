@@ -2,6 +2,15 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.29.0
+
+- Race Replay: a season drop-down, so each year's races have their own list.
+- Settings: an FIA logo upload. It's the round badge on Race Control messages and on the safety car, VSC and red flag banners in replays and live timing; without one, a plain badge.
+- Replay tower: the "!" beside a driver is now only for penalties: yellow while under investigation, red from the decision until it's served (it used to show for contact too).
+- Theme songs (dev mode): each part (title sequence, race intro, grid loop) has its own start and end, anywhere in the song, with ▶ for its start and ▶| for its last ten seconds.
+- True Broadcast mode (dev mode): a button on a race's 3D replay. The camera and graphics are chosen for you: the leading pack on lap 1, then passes, battles and incidents, with REPLAYs of the big moments it missed. The tower cycles its own modes. Race Control at the top centre (DRS or overtake mode enabled; incidents noted, under investigation, then the decision, always before it's served), fastest laps and retirements; battle, undercut and pit stop graphics along the bottom; the championship when the title picture moves.
+- Reconstructed races (dev mode): every race with a result but no recording, historic seasons too, is in the replay list, marked Reconstructed, and plays in 2D, 3D and True Broadcast.
+
 ## 8.28.0
 
 - Music in montages and under the extended highlights is brought to a set, moderate loudness instead of playing at full strength.

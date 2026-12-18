@@ -37,9 +37,9 @@ function recSteer(c, s, r, k = 'R') {
 
 /** A reconstructed race as a replay (as a recording would be read): the race state, marked rec, or null. Kept for the last few. */
 async function recRace(s, r, k = 'R') {
-  const key = `rec:${s.index}:${r.id}:${k}`; if (REC.cache.has(key)) return REC.cache.get(key);
-  const c = career(); let st = null; try { st = recSteer(c, s, r, k); } catch (e) { console.warn('reconstruct', e); } if (!st) return null;
-  const geo = prGeo(c, st.B), D = prRecording(st.B, st.sim, geo); D.meta.key = key; D.meta.rec = { err: st.err, seed: st.seed, gaps: st.gaps };
-  const idOf = (i) => D.meta.ids[i], rp = replayStateOf({ x: { key }, s, r, k }, D, idOf); rp.rec = D.meta.rec;
-  REC.cache.set(key, rp); if (REC.cache.size > 3) REC.cache.delete(REC.cache.keys().next().value); return rp;
+  const key = `rec:${s.index}:${r.id}:${k}`; let D = REC.cache.get(key);
+  if (!D) { const c = career(); let st = null; try { st = recSteer(c, s, r, k); } catch (e) { console.warn('reconstruct', e); } if (!st) return null;
+    D = prRecording(st.B, st.sim, prGeo(c, st.B)); D.meta.key = key; D.meta.rec = { err: st.err, seed: st.seed, gaps: st.gaps }; REC.cache.set(key, D); if (REC.cache.size > 3) REC.cache.delete(REC.cache.keys().next().value); }
+  const rp = replayStateOf({ x: { key, recon: true, rebuilt: true }, s, r, k }, D, (i) => D.meta.ids[i]); rp.rec = D.meta.rec; return rp; /* (a fresh state each time: the race is kept, not where it was left) */
 }
+

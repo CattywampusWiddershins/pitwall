@@ -442,6 +442,7 @@ const changes = {
     const fr = new FileReader(); fr.onload = () => { (state.sounds ||= {})[el.dataset.k] = { name: file.name, data: fr.result }; store.save(); render(); toast('Sound saved'); }; fr.readAsDataURL(file);
   },
   'tyre-count'(el) { const c = career(); const { fmt, c: cp } = el.dataset; (c.tyreCounts ||= {})[fmt] = { ...countsOf(c, fmt), [cp]: Math.max(0, Math.min(13, Math.round(+el.value || 0))) }; store.save(); tyrePresetsModal(); render(); },
+  'rp-year'(el) { ui.rpYear = el.value; render(); },
   'rp-keep'(el) { const c = career(); c.replayKeep = +el.value || 0; store.save(); replayPrune.done = null; render(); },
   'rp-moments-for'(el) { if (!RP) return; RP.momentsFor = +el.value; render(); },
   'rp-seek'(el) { if (!RP) return; RP.T = +el.value; replayShow(true); },
@@ -595,6 +596,10 @@ Object.assign(changes, {
   'mt-fans'(el) { const m = career().myTeam; const s = latestSeason(); const f = ((m.fans ||= {})[s.index] ||= {}); if (el.dataset.k === 'rating') f.rating = el.value === '' ? null : Math.max(0, Math.min(100, +el.value)); else f.sentiment = el.value.trim() || null; store.save(); render(); },
   'mt-budget'(el) { career().myTeam.budget = +el.value || 0; store.save(); render(); },
   'mt-sponsor-status'(el) { const s = latestSeason(); const x = career().myTeam.sponsors.find(o => o.id === el.dataset.id); x.status = el.value; if (el.value === 'Ended') { x.endSi = s.index; x.endRi = roundsDone(s) - 1; } else { delete x.endSi; delete x.endRi; } store.save(); render(); },
+  async 'fia-logo'(el) {
+    const file = el.files?.[0]; if (!file) return;
+    try { state.fiaLogo = await readImage(file, { max: 300 }); store.save(); applyTheme(); render(); toast('FIA logo saved'); } catch (e) { toast(e.message); }
+  },
   async 'gfx-logo'(el) {
     const file = el.files?.[0]; if (!file) return;
     try { state.gfxLogo = await readImage(file, { max: 700 }); store.save(); applyTheme(); render(); toast('Logo saved'); } catch (e) { toast(e.message); }
@@ -847,6 +852,7 @@ Object.assign(actions, {
   'rail-pin'() { (state.prefs ||= {}).railPinned = state.prefs.railPinned === false; store.save(); render(); },
   'ui-zoom'(el) { const z = +el.dataset.v; (state.prefs ||= {}).uiZoom = z; store.save(); window.api?.uiZoom?.(z); render(); },
   'ui-style'(el) { state.uiStyle = el.dataset.v; store.save(); applyTheme(); render(); },
+  'fia-logo-clear'() { delete state.fiaLogo; store.save(); applyTheme(); render(); },
   'gfx-logo-clear'() { if (BUILT_IN.logo) state.gfxLogo = null; else delete state.gfxLogo; store.save(); applyTheme(); render(); },
   'gfx-logo-default'() { delete state.gfxLogo; store.save(); applyTheme(); render(); },
   'award-card'(el) { awardCardModal(el.dataset.kind, el.dataset.ri != null ? +el.dataset.ri : null); },

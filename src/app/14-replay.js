@@ -25,6 +25,10 @@ function replaysHere(c) {
     const g = w.sessions?.[k]?.game; if (!g?.laps || recorded.has(g.key) || !Object.values(g.laps).some(L => L?.length > 1)) continue;
     const r = s.calendar.find(y => y.id === rid); if (r) out.push({ x: { key: `lap:${s.index}:${rid}:${k}`, rebuilt: true, laps: Math.max(0, ...Object.values(g.finished || {})), bytes: 0 }, s, r, k });
   } }
+  // (dev mode) every other race with a result, historic seasons too: simulated to end on the real result when it's watched (reconstruct.js); nothing is saved
+  if (DEV_MODE && typeof recRace === 'function') { const had = new Set(out.map(x => `${x.s.index}:${x.r.id}:${x.k}`)); for (const s of c.seasons) for (const r of activeRounds(s)) for (const k of ['R', 'SPR']) {
+    const sd = s.weekends[r.id]?.sessions?.[k]; if (!sd?.done || (sd.results || []).filter(x => x.st === 'FIN').length < 2 || had.has(`${s.index}:${r.id}:${k}`)) continue; out.push({ x: { key: `rec:${s.index}:${r.id}:${k}`, rebuilt: true, recon: true, bytes: 0 }, s, r, k });
+  } }
   return out.sort((a, b) => b.s.index - a.s.index || b.s.calendar.indexOf(b.r) - a.s.calendar.indexOf(a.r));
 }
 /*
@@ -147,7 +151,7 @@ function replayStateOf(item, D, idOf) {
   return { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: ui.r3 ? 1 : 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
 }
 async function openReplay(item) {
-  const rp = await replayState(item); if (!rp) { toast('That recording couldn’t be read'); return; }
+  if (item.x.recon) toast('Reconstructing the race…'); const rp = item.x.recon ? await new Promise(ok => setTimeout(() => recRace(item.s, item.r, item.k).then(ok, () => ok(null)), 30)) : await replayState(item); if (!rp) { toast('That recording couldn’t be read'); return; }
   clipEnd(); RP = rp; render();
 }
 function renderReplay() {
@@ -163,12 +167,12 @@ function renderReplay() {
   const keepSel = `<label class="row" style="gap:6px">Keep recordings for <select data-ch="rp-keep">${[[0, 'every season'], [1, 'this season only'], [2, 'the last 2 seasons'], [3, 'the last 3 seasons'], [5, 'the last 5 seasons']].map(([v, l]) => `<option value="${v}" ${(c.replayKeep || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${orphans.length ? `<button class="btn sm ghost" data-act="rp-orphans">Delete ${plural(orphans.length, 'recording')} from no career (${mb(orphans.reduce((a, x) => a + (x.bytes || 0), 0))})</button>` : ''}`;
   const sub = 'Every race you drive with telemetry on is recorded, a sample a second, and can be played back here at up to 20x. Races logged from F1 25 before Pitwall 3.7 are rebuilt lap by lap from their lap times. Races entered by hand and historic seasons can’t be replayed.';
   if (!list.length) return `<div class="page">${head(sub)}${unloggedHtml(c)}<div class="row" style="gap:12px;margin-bottom:12px">${keepSel}</div><div class="panel"><div class="panel-b muted">No recorded races in this career yet. Drive a race with telemetry on and it appears here once it’s logged.</div></div></div>`;
-  const bySeason = {}; list.forEach(x => (bySeason[x.s.year] ||= []).push(x));
+  const bySeason = {}; list.forEach(x => (bySeason[x.s.year] ||= []).push(x)); const years = Object.keys(bySeason).sort((a, b) => b - a), yr = years.includes(String(ui.rpYear)) ? String(ui.rpYear) : years[0];
   return `<div class="page">${head(sub)}${unloggedHtml(c)}
-    <div class="row" style="gap:12px;margin-bottom:12px;flex-wrap:wrap">${keepSel}</div>
-    <div class="tiles"><div class="tile"><span class="label">Recorded races</span><span class="v">${list.filter(x => !x.x.rebuilt).length}</span></div><div class="tile"><span class="label">Lap by lap</span><span class="v">${list.filter(x => x.x.rebuilt).length}</span></div><div class="tile"><span class="label">On disk</span><span class="v">${mb(list.reduce((a, x) => a + (x.x.bytes || 0), 0))}</span></div></div>
-    ${Object.entries(bySeason).sort((a, b) => b[0] - a[0]).map(([y, xs]) => `<div class="panel"><div class="panel-h"><h2>${y}</h2><button class="btn sm ghost" data-act="rp-del-season" data-y="${y}">Delete ${y}’s recordings</button></div><div class="panel-b tight table-wrap"><table><tbody>
-      ${xs.map(x => `<tr><td class="num">R${x.s.calendar.filter(q => !q.off).indexOf(x.r) + 1}</td><td><b>${esc(x.r.name)}</b> <span class="muted">${esc(SESSION_LABEL[x.k] || x.k)}</span>${x.x.rebuilt ? ' <span class="tag">Lap by lap</span>' : ''}</td><td class="muted">${x.x.laps ? plural(x.x.laps, 'lap') : ''}</td><td class="muted">${x.x.bytes ? mb(x.x.bytes) : ''}</td>
+    <div class="row" style="gap:12px;margin-bottom:12px;flex-wrap:wrap"><label class="row" style="gap:6px">Season <select data-ch="rp-year">${years.map(y => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y} (${plural(bySeason[y].length, 'race')})</option>`).join('')}</select></label>${keepSel}</div>
+    <div class="tiles"><div class="tile"><span class="label">Recorded races</span><span class="v">${list.filter(x => !x.x.rebuilt).length}</span></div><div class="tile"><span class="label">Lap by lap</span><span class="v">${list.filter(x => x.x.rebuilt && !x.x.recon).length}</span></div>${DEV_MODE ? `<div class="tile"><span class="label">Reconstructed</span><span class="v">${list.filter(x => x.x.recon).length}</span></div>` : ''}<div class="tile"><span class="label">On disk</span><span class="v">${mb(list.reduce((a, x) => a + (x.x.bytes || 0), 0))}</span></div></div>
+    ${[[yr, bySeason[yr]]].map(([y, xs]) => `<div class="panel"><div class="panel-h"><h2>${y}</h2>${xs.some(x => !x.x.rebuilt) ? `<button class="btn sm ghost" data-act="rp-del-season" data-y="${y}">Delete ${y}’s recordings</button>` : ''}</div><div class="panel-b tight table-wrap"><table><tbody>
+      ${xs.map(x => `<tr><td class="num">R${x.s.calendar.filter(q => !q.off).indexOf(x.r) + 1}</td><td><b>${esc(x.r.name)}</b> <span class="muted">${esc(SESSION_LABEL[x.k] || x.k)}</span>${x.x.recon ? ' <span class="tag" title="Not recorded: simulated so it ends on the real result">Reconstructed</span>' : x.x.rebuilt ? ' <span class="tag">Lap by lap</span>' : ''}</td><td class="muted">${x.x.laps ? plural(x.x.laps, 'lap') : ''}</td><td class="muted">${x.x.bytes ? mb(x.x.bytes) : ''}</td>
         <td style="text-align:right"><button class="btn sm primary" data-act="rp-open" data-k="${esc(x.x.key)}">Watch</button> ${x.x.rebuilt ? '' : `<button class="btn sm ghost" data-act="rp-del" data-k="${esc(x.x.key)}">Delete</button>`}</td></tr>`).join('')}
     </tbody></table></div></div>`).join('')}</div>`;
 }
@@ -217,7 +221,7 @@ function replayPrune(c) {
 function replayView(c) {
   setTimeout(() => replayShow(true));
   return `<div class="page">
-    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${r3Switch()}${liveLayoutSeg()}${DEV_MODE && !RP.data.meta.lapByLap && (RP.k === 'R' || RP.k === 'SPR') && reelKey(RP.s, RP.r, RP.k) ? `<button class="btn ghost" data-act="xh-make" data-si="${RP.s.index}" data-rid="${esc(RP.r.id)}" data-k="${RP.k}" title="About 30 minutes, with the title sequence, the race intro and the starting grid. Saved as an MP4, never posted.">⤓ Extended highlights</button>` : ''}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
+    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.rec ? 'reconstructed: not recorded, simulated to end on the real result' : RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${r3Switch()}${liveLayoutSeg()}${DEV_MODE && !RP.data.meta.lapByLap && (RP.k === 'R' || RP.k === 'SPR') && reelKey(RP.s, RP.r, RP.k) ? `<button class="btn ghost" data-act="xh-make" data-si="${RP.s.index}" data-rid="${esc(RP.r.id)}" data-k="${RP.k}" title="About 30 minutes, with the title sequence, the race intro and the starting grid. Saved as an MP4, never posted.">⤓ Extended highlights</button>` : ''}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
     <div class="panel rp-controls"><div class="panel-b row" style="gap:12px;flex-wrap:wrap;align-items:center">
       <button class="btn primary" data-act="rp-play" id="rp-play">${RP.playing ? 'Pause' : 'Play'}</button>
       <div class="rp-seekbox"><div class="rp-marks">${RP.data.meta.lapByLap ? '' : replayMarks()}</div><input type="range" id="rp-seek" data-ch="rp-seek" min="0" max="${Math.ceil(RP.dur)}" step="1" value="${Math.floor(RP.T)}"></div>

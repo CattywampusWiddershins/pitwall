@@ -53,7 +53,7 @@ function bcOrder(c, s, ri, k, drivers) {
 }
 /** How long each section is: the title sequence and the intro fill their parts of the song (or a set length without one); the grid, a pair at a time. */
 function bcLens(B, th) {
-  const m = th?.marks, title = m && m.length === 4 ? m[1] - m[0] : 30, intro = m && m.length === 4 ? m[2] - m[1] : m?.length === 3 ? m[1] - m[0] : 26;
+  const S = th?.sec, title = S?.title ? S.title[1] - S.title[0] : 30, intro = S?.intro ? S.intro[1] - S.intro[0] : 26;
   return { title: Math.max(12, title), intro: Math.max(14, intro), grid: BC.pair * (1 + Math.ceil(B.drivers.length / 2)) };
 }
 const bcFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
@@ -207,9 +207,9 @@ function bcSong(T0, T1, L, at) {
   const put = (src, a, b, t0, len, fadeIn = 0.05, fadeOut = 1.2, loop = false) => { if (!src || b <= a) return; const S = src.buf, rs = S.sampleRate / sr;
     for (let c = 0; c < ch; c++) { const I = S.getChannelData(Math.min(c, S.numberOfChannels - 1)), O = out.getChannelData(c), seg = b - a;
       for (let i = 0, N = Math.floor(len * sr); i < N; i++) { let u = i / sr; if (loop) u %= seg; else if (u >= seg) break; const j = Math.floor((a + u) * S.sampleRate), o = Math.floor(t0 * sr) + i; if (o >= n) break; const fi = Math.min(1, i / sr / fadeIn), fo = Math.min(1, (len - i / sr) / fadeOut); O[o] += (I[j] || 0) * Math.min(fi, fo) * 0.9; } } };
-  const m = T0?.marks, hd = L.head || L.title; if (m) { const seg = m[1] - m[0], pre = Math.max(0, hd - seg); if (pre > 0) put(T0, m[0], m[1], 0, pre + 0.6, 0.05, 0.6, true); put(T0, Math.max(m[0], m[1] - hd), m[1], pre, Math.min(seg, hd), pre > 0 ? 0.6 : 0.05, 0.3); } /* (the hit at the end of the title part lands on the logo) */
-  const I = T1?.marks?.length === 3 ? T1 : T0, mi = I?.marks, o = I === T1 && T1?.marks?.length === 3 ? 0 : 1;
-  if (mi) { put(I, mi[o], mi[o + 1], hd, L.intro, 0.05, 0.3); put(I, mi[o + 1], mi[o + 2], hd + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, mi[o + 1], mi[o + 2], at.end, at.dur - at.end, 1.2, 2.5, true); }
+  const m = T0?.sec?.title, hd = L.head || L.title; if (m) { const seg = m[1] - m[0], pre = Math.max(0, hd - seg); if (pre > 0) put(T0, m[0], m[1], 0, pre + 0.6, 0.05, 0.6, true); put(T0, Math.max(m[0], m[1] - hd), m[1], pre, Math.min(seg, hd), pre > 0 ? 0.6 : 0.05, 0.3); } /* (the hit at the end of the title part lands on the logo) */
+  const I = T1?.sec?.intro ? T1 : T0, si = I?.sec?.intro, sg = I?.sec?.grid;
+  if (si) put(I, si[0], si[1], hd, L.intro, 0.05, 0.3); if (sg) { put(I, sg[0], sg[1], hd + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, sg[0], sg[1], at.end, at.dur - at.end, 1.2, 2.5, true); }
   return out;
 }
 async function xhMake(s, rid, k = 'R') {
@@ -220,7 +220,7 @@ async function xhMake(s, rid, k = 'R') {
   let C = null;
   try {
     const T0 = await thLoad('race').catch(() => null), T1 = k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (XH.stop) return;
-    const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); if (k === 'SPR' && T1 && T1 !== T0) B.lens.intro = Math.max(14, T1.marks[1] - T1.marks[0]); /* (a Sprint: the theme's title sequence, its own song's intro) */
+    const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); if (k === 'SPR' && T1 && T1 !== T0) B.lens.intro = Math.max(14, T1.sec.intro[1] - T1.sec.intro[0]); /* (a Sprint: the theme's title sequence, its own song's intro) */
     say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
     const dl = Math.max(8, B.lens.title - BC.logo), SDp = B.decider ? await sdParts(s, dl, (t) => say(t, 0.04)).catch(e => { console.warn('showdown', e); return null; }) : null; if (XH.stop) return;
     const head = dl + (SDp ? SDp.dur : 0) + BC.logo; B.head = head; B.dl = dl;
