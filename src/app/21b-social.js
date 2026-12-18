@@ -543,13 +543,13 @@ function renderStories() {
   const c = career(); const s = curSeason(); const cfg = socCfg(); const me = socMe(c);
   const all = socPosts(c, s); const rounds = activeRounds(s); const nr = nextRound(s);
   const prof = ui.socProfile || null;
-  const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday', 'live', 'battle', 'incident', 'win', 'pole', 'team']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']]];
+  const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday', 'live', 'battle', 'incident', 'win', 'pole', 'team']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']], ...(DEV_MODE ? [['highlights', 'Race highlights', (p) => String(p.id || '').startsWith('hl:') || !!p.reel]] : [])]; /* (the races' highlights videos, Grand Prix and Sprint) */
   if (c.single) for (let k = FIL.length - 1; k >= 0; k--) if (['title', 'rumours', 'records'].includes(FIL[k][0])) FIL.splice(k, 1); /* (a single weekend: no title fight, rumours or records) */
   const fil = FIL.find(x => x[0] === ui.socFilter) || FIL[0];
   const kindOf = (p) => p.fan ? 'fan' : p.mine ? 'me' : p.kind || p.story?.kind || p.own;
   const rf = ui.storyRound ?? 'all'; const inRound = (p) => rf === 'all' || (rf === 'pre' ? p.i < 0 : p.i === +rf);
   const noFans = state.prefs?.socNoFans === true; // fans' own posts can be switched off
-  let list = all.filter(p => (!fil[2] || fil[2].includes(kindOf(p))) && inRound(p) && !(noFans && p.fan && fil[0] !== 'fans'));
+  let list = all.filter(p => (!fil[2] || (typeof fil[2] === 'function' ? fil[2](p) : fil[2].includes(kindOf(p)))) && inRound(p) && !(noFans && p.fan && fil[0] !== 'fans'));
   if (prof) list = all.filter(p => socAcctKey(p.acct) === prof);
   const shown = list.slice(0, ui.socMore || 40);
   const F = socFollowers(c); const myF = F.at(PLAYER, s, roundsDone(s) - 1); const myG = F.gain(PLAYER, s, roundsDone(s) - 1);
