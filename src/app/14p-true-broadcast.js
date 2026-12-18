@@ -119,6 +119,7 @@ function tbPlanOf(rp0) {
 }
 /** The results pages over the race, after the finish (their own clock: the recording may stop first). */
 function tbEndDraw(el) {
+  tbEndSong();
   let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? (performance.now() - E.t0) / 1000 : 0; if (!E || u > E.E.dur) { cv?.remove(); return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); reelEndDraw(g, W, H, E.E, u); R3.dirty = true;
@@ -169,9 +170,17 @@ function tbLowHtml(g, T) {
   if (g.kind === 'uc') { const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const ahead = a[1] < b[1] ? a : b, gap = Math.abs((ahead === a ? b : a)[5] || 0) / 1000; return `<div class="tb-bf tb-uc"><div class="tb-hd">UNDERCUT</div>${side(g.a, false, `P${a[1]} · STOPPED FIRST`)}<div class="tb-mid"><small>${g.made ? 'MADE' : 'COVERED'}</small><b>${esc(tbUp(ahead[0]))} AHEAD</b><small>BY ${gap.toFixed(1)}s</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`; }
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
 }
+/** The results' music: the grid's part of the theme (as in the videos), from when the results come up; it stops when they go (or Broadcast mode, or the replay). */
+function tbEndSong() {
+  const E = TB.end, S = TB.endSong; if (S && (S.E !== E || !TB.on || !R3.el?.isConnected)) { clearInterval(S.iv); try { S.src?.stop(); S.ctx?.close(); } catch { } TB.endSong = null; } if (!E || TB.endSong || !TB.on) return;
+  const me = TB.endSong = { E }; me.iv = setInterval(() => { if (TB.endSong === me) tbEndSong(); else clearInterval(me.iv); }, 500);
+  (async () => { const T0 = await thLoad('race').catch(() => null), T1 = RP?.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0, I = T1?.sec?.intro ? T1 : T0; if (TB.endSong !== me || !I?.sec?.grid) return;
+    const buf = thRender([['grid', I, 0, E.E.dur]], E.E.dur).buf; if (!buf || TB.endSong !== me) return; const ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = buf; gn.gain.value = sndSongGain(buf) * thVol(); src.connect(gn).connect(ctx.destination);
+    src.start(ctx.currentTime + 0.05, Math.max(0, (performance.now() - E.t0) / 1000)); Object.assign(me, { ctx, src }); })().catch(e => console.warn('results music', e));
+}
 /** The button: on, the replay goes to the broadcast camera and its own graphics; off, back to the viewer's picks. */
 function tbToggle() {
-  TB.on = !TB.on; TB.rpl = null; TB.end = null;
+  TB.on = !TB.on; TB.rpl = null; TB.end = null; tbEndSong();
   if (TB.on) { TB.was = { cam: R3.cam, focus: R3.focus, mode: TV.mode, cast: R3.cast }; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; if (RP && RP.T < 2 && !RP.pred) tbOpenStart(); }
   else { tbOpenEnd(false); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
   R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;

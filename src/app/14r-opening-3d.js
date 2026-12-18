@@ -29,7 +29,7 @@ async function op3Keep(key, make) {
 /** The picture made beforehand that a moment of the opening needs (for a video, which waits for it), or null. */
 function bcPreAt(B, part, u) {
   const at = (S, t) => S && t >= 0 && Math.floor(t * S.fps) < S.frames.length ? S.frames[Math.floor(t * S.fps)] : null;
-  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && d >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, d) : null; return at(B.globe, u - BCI.globe) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
+  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && v >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, Math.max(0, d)) : null; /* (shown in the hole from the start, still until the dive) */ return at(B.globe, u - BCI.globe) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
 }
 
 /* ---- the logo: traced and made solid; the camera flies into its gap, and the gap shows the first driver behind it ---- */
@@ -237,7 +237,7 @@ async function op3Globe(B, w, h, say) {
 
 /* ---- the tyres: on the main straight, one rolls past, the three roll in side by side, their graphics come in ---- */
 const TY = { rec: null, cam: null };
-const TY_STOP = 3.6, TY_DIVE = 1.4, TY_HOLE = 0.07; /* (when the three have stopped; the last s: into the middle tyre's wheel nut, whose hole (m) shows the Turn 1 shot behind) */
+const TY_STOP = 3.6, TY_DIVE = 2.7, TY_HOLE = 0.038, TY_END = 0.02; /* (when the three have stopped; the last s: into the middle tyre's wheel nut and through it, its hole (m; every tyre has one) showing the Turn 1 shot behind; m off it at the end, when the hole is the whole picture) */
 const tyLen = () => BCI.air - BCI.tyres;
 /** A car's left rear wheel, as the replay draws it: the tyres are made from it. */
 function tyWheel() { const c = R3.drawn?.find(x => x.b?.wheels?.length && x.b.wall); return c ? { c, wh: c.b.wheels.find(w => !w.front && w.turn.position.x < 0) || c.b.wheels[0] } : null; }
@@ -250,6 +250,9 @@ function tySet(W) {
   const tyres = [16, 17, 18].map(k => { const g = wh.roll.clone(true), m = r3Wall(c.b.wall.map); m.userData.u.uCol.value.set(R3_TYRE[k]).convertSRGBToLinear(); g.traverse(o => { if (!o.isMesh) return; o.material = o.material === c.b.wall ? m : rim; o.castShadow = true; o.layers.enable(R3_SHADOW_LAYER); }); const G = new THREE.Group(); G.add(g); G.visible = false; W.S.add(G); return { G, g, m }; });
   const L = W.length || W.len, at = (d) => { const s = W.dist ? r3Dist(W, d) : d, p = r3At(W, W.lap, s, 0), q = r3At(W, W.lap, W.dist ? r3Dist(W, d + 2) : d + 2, 0), dx = q.x - p.x, dz = q.z - p.z, n = Math.hypot(dx, dz) || 1; return { x: p.x, y: p.y, z: p.z, dx: dx / n, dz: dz / n }; };
   const bb = new THREE.Box3().setFromObject(tyres[1].g), hub = { x: bb.min.x < 0 ? -bb.min.x : (bb.max.x - bb.min.x) / 2, y: (bb.min.y + bb.max.y) / 2, z: (bb.min.z + bb.max.z) / 2 }; /* (the outer face, towards the camera: the tyre's own -x side) */
+  { /* the wheel nut is set in from the tyre's edge: its depth found by looking in, just outside it, all round */ const M = []; tyres[1].g.traverse(o => { if (o.isMesh) M.push(o); }); tyres[1].G.updateMatrixWorld(true); const ray = new THREE.Raycaster(), xs = [];
+    for (let j = 0; j < 12; j++) { const a = j / 12 * Math.PI * 2; ray.set(new THREE.Vector3(bb.min.x - 0.3, hub.y + Math.cos(a) * (TY_HOLE + 0.008), hub.z + Math.sin(a) * (TY_HOLE + 0.008)), new THREE.Vector3(1, 0, 0)); const h = ray.intersectObjects(M, false)[0]; if (h && h.point.x < 0) xs.push(h.point.x); } /* (on the outer half: the axle is at x 0) */
+    if (bb.min.x < 0 && xs.length >= 6) { xs.sort((a, b) => a - b); hub.x = -xs[Math.floor(xs.length / 2)]; } }
   const d0 = L - 55, P0 = at(d0); return (W.ty = { tyres, r, d0, at, hub, lat: new THREE.Vector3(-P0.dz, 0, P0.dx), on: false });
 }
 /** At t seconds: each tyre's [distance, turn, blur] (null: not in it), and the camera's place. */
@@ -260,14 +263,15 @@ function tyPose(Y, t) {
     return { tyres: [0, 1, 2].map(k => { const D = 2.65 + k * 0.3, d = fin(k) - D * (1 - tau) ** 2, v = 2 * D * (1 - tau) / (TY_STOP - 1.7); return [d, d / r, Math.min(3.5, v * 0.35)]; }), cam: { d: d0, side: 3.6 - 0.3 * e, up: 0.62 + 0.04 * e, fwd: 0.3 * e, look: 0.42 + 0.18 * e, fov: 38 + 2 * e } }; }
   const k = Math.min(1, (t - TY_STOP) / 9.4); return { tyres: [0, 1, 2].map(j => [fin(j), fin(j) / r, 0]), cam: { d: d0 - 0.15 * k, side: 3.3 - 0.25 * k, up: 0.66, fwd: 0.3 - 0.5 * k, look: 0.6, fov: 40 } }; /* (standing, the camera drifting) */
 }
-/** The middle tyre's wheel nut, on its outer face (world), and a ring of points round it (the hole). */
-function tyHub(Y) { const p = Y.at(Y.d0), h = Y.hub, y = p.y + Y.r - 0.012 + h.y; const c = new THREE.Vector3(p.x + Y.lat.x * h.x + p.dx * h.z, y, p.z + Y.lat.z * h.x + p.dz * h.z);
-  return { c, ring: Array.from({ length: 28 }, (_, j) => { const a = j / 28 * Math.PI * 2; return new THREE.Vector3(c.x + p.dx * Math.sin(a) * TY_HOLE + Y.lat.x * 0.004, c.y + Math.cos(a) * TY_HOLE, c.z + p.dz * Math.sin(a) * TY_HOLE + Y.lat.z * 0.004); }) }; }
+/** A tyre's wheel nut (the middle one standing, unless k and its distance d are given), on its outer face (world), and a ring of points round it (the hole). */
+function tyHub(Y, k = 1, d = Y.d0 + (k - 1) * 1.05) { const p = Y.at(d), h = Y.hub, y = p.y + Y.r - 0.012 + h.y; const c = new THREE.Vector3(p.x + Y.lat.x * h.x + p.dx * h.z, y, p.z + Y.lat.z * h.x + p.dz * h.z);
+  return { c, ring: Array.from({ length: 72 }, (_, j) => { const a = j / 72 * Math.PI * 2; return new THREE.Vector3(c.x + p.dx * Math.sin(a) * TY_HOLE + Y.lat.x * 0.004, c.y + Math.cos(a) * TY_HOLE, c.z + p.dz * Math.sin(a) * TY_HOLE + Y.lat.z * 0.004); }) }; }
 function tyCam(W, t, f) {
   if (TY.rec?.t1 != null) return f?.p ? bcT1(W, f.p.s, TY.rec.t1) : null; /* (the Turn 1 shot behind the hole) */
   const Y = tySet(W); if (!Y) return null; const td = tyLen() - TY_DIVE;
-  if (t > td) { const A = tyCam(W, td), H = tyHub(Y).c, k = Math.min(1, (t - td) / TY_DIVE), e = 1 - 0.02 ** (k ** 1.4), m = Math.min(1, k * 2.2), m2 = m * m * (3 - 2 * m), E = new THREE.Vector3(H.x + Y.lat.x * 0.15, H.y, H.z + Y.lat.z * 0.15); /* (in, faster and faster (each moment as much closer as the one before), the camera turning to the nut first) */
-    return { x: A.x + (E.x - A.x) * e, y: A.y + (E.y - A.y) * e, z: A.z + (E.z - A.z) * e, l: A.l.clone().lerp(new THREE.Vector3(H.x - Y.lat.x, H.y, H.z - Y.lat.z), m2), fov: A.fov, near: 3 }; } const c = tyPose(Y, t).cam, p = Y.at(c.d), x = p.x + Y.lat.x * c.side + p.dx * c.fwd, z = p.z + Y.lat.z * c.side + p.dz * c.fwd;
+  if (t > td) { const A = tyCam(W, td), H = tyHub(Y).c, k = Math.min(1, (t - td) / TY_DIVE), m = Math.min(1, k * 2.2), m2 = m * m * (3 - 2 * m), s1 = Math.min(1, k * 1.6), sw = s1 * s1 * (3 - 2 * s1); /* (in, faster and faster (each moment as much closer as the one before), the camera turning to the nut first and coming round onto its axis, and on through it) */
+    const P0 = new THREE.Vector3(A.x, A.y, A.z), D0 = P0.distanceTo(H), dir = P0.clone().sub(H).normalize().lerp(Y.lat.clone().normalize(), sw).normalize(), D = D0 * (TY_END / D0) ** (k ** 1.25), P = H.clone().addScaledVector(dir, D);
+    return { x: P.x, y: P.y, z: P.z, l: A.l.clone().lerp(H, m2), fov: A.fov, near: 3, clip: Math.min(0.12, D * 0.3) }; } const c = tyPose(Y, t).cam, p = Y.at(c.d), x = p.x + Y.lat.x * c.side + p.dx * c.fwd, z = p.z + Y.lat.z * c.side + p.dz * c.fwd;
   if (c.at != null) { const a = Y.at(c.at); return { x, y: p.y + c.up, z, l: new THREE.Vector3(a.x - Y.lat.x * 0.1, a.y + 0.36, a.z - Y.lat.z * 0.1), fov: c.fov, near: 3 }; }
   return { x, y: p.y + c.up, z, l: new THREE.Vector3(p.x, p.y + c.look, p.z), fov: c.fov, near: 3 };
 }
@@ -284,9 +288,9 @@ async function tyPrep(B, w, h, say, pole) {
   if (!tyOk(B) || !R3.ready) return null; const fps = OP3.fps, n = Math.ceil((BCI.air - BCI.tyres) * fps), ratio = R3.R.getPixelRatio(); R3.busy = true;
   try {
     R3.R.setPixelRatio(1); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); if (!tySet(R3.world)) return null;
-    const hole = [], td = tyLen() - TY_DIVE, Y = R3.world.ty, v = new THREE.Vector3();
+    const hole = [], Y = R3.world.ty, v = new THREE.Vector3();
     const frames = await op3Film(n, w, h, (g, f) => { const t = f / fps; TY.rec = { t }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h);
-      if (t > td) hole[f] = tyHub(Y).ring.map(q => { v.copy(q).project(R3.camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; }); }, (f) => say?.(`Getting the tyres ready… ${Math.round(f * 75)}%`));
+      hole[f] = tyPose(Y, t).tyres.map((x, k) => { if (!x) return null; const L = tyHub(Y, k, x[0]).ring.map(q => { v.copy(q).project(R3.camera); return v.z < 1 ? [(v.x + 1) / 2, (1 - v.y) / 2] : null; }); return L.every(Boolean) ? L : null; }); } /* (every tyre's, where it is in the picture) */, (f) => say?.(`Getting the tyres ready… ${Math.round(f * 75)}%`));
     if (!frames) return null; let t1 = null; /* (then the Turn 1 shot the hole shows: the cars on the grid, as the next shot starts) */
     if (pole != null) { const was = R3.focus; R3.focus = pole; R3.headSet = false; try { t1 = await op3Film(Math.ceil(TY_DIVE * fps) + 1, w, h, (g, f) => { TY.rec = { t1: -TY_DIVE + f / fps }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h); }, (f) => say?.(`Getting the tyres ready… ${75 + Math.round(f * 25)}%`)); } finally { R3.focus = was; } }
     return { fps, w, h, frames, hole, t1 };
@@ -297,14 +301,14 @@ function tyRec(B, u, first, fps) {
   if (B.ty) return false; /* (made beforehand) */ const t = u - BCI.tyres; if (t < 0 || t >= BCI.air - BCI.tyres || !tyOk(B) || !R3.ready) return false;
   TY.rec = { t }; r3Draw(first ? 0 : 1 / fps); return true;
 }
-/** The tyres made beforehand, v s in: in their last moments the hole in the wheel nut shows the Turn 1 shot behind, and they fade into it. */
+/** The tyres made beforehand, v s in: each wheel nut a hole; the middle one's shows the Turn 1 shot behind (still, until the camera dives through it), the others dark. */
 function tyDraw(g, W, H, B, v) {
-  const T = B.ty, f = v * T.fps, td = tyLen() - TY_DIVE, hole = T.hole?.[Math.min(T.frames.length - 1, Math.floor(f))];
-  if (v < td || !hole || !T.t1?.length) { g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, T.frames, f); return; }
-  const k = Math.min(1, (v - td) / TY_DIVE), a = 1 - bcCl((k - 0.8) / 0.2); /* (the hole first; the rest fades away at the very end) */ g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, T.t1, (v - td) * T.fps); if (a <= 0) return;
+  const T = B.ty, f = v * T.fps, td = tyLen() - TY_DIVE, hs = T.hole?.[Math.max(0, Math.min(T.frames.length - 1, Math.floor(f)))], hole = Array.isArray(hs?.[0]?.[0]) || hs?.[0] === null ? hs : hs && [null, hs, null], mid = hole?.[1] && T.t1?.length ? hole[1] : null;
+  g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); if (!hole) { preDraw(g, W, H, T.frames, f); return; } if (mid) preDraw(g, W, H, T.t1, Math.max(0, v - td) * T.fps); /* (the next shot, behind the middle one's hole) */
   const c = TY.cv ||= document.createElement('canvas'); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const x = c.getContext('2d'); x.globalCompositeOperation = 'source-over'; x.fillStyle = '#0b0c11'; x.fillRect(0, 0, W, H); preDraw(x, W, H, T.frames, f);
-  const s = Math.max(W / T.w, H / T.h), ox = (W - T.w * s) / 2, oy = (H - T.h * s) / 2; x.globalCompositeOperation = 'destination-out'; x.beginPath(); hole.forEach(([px, py], j) => { const X = ox + px * T.w * s, Y = oy + py * T.h * s; if (j) x.lineTo(X, Y); else x.moveTo(X, Y); }); x.closePath(); x.fill(); x.globalCompositeOperation = 'source-over'; /* (the hole, fitted as the picture is) */
-  g.save(); g.globalAlpha = a; g.drawImage(c, 0, 0); g.restore();
+  const s = Math.max(W / T.w, H / T.h), ox = (W - T.w * s) / 2, oy = (H - T.h * s) / 2, path = (L) => { x.beginPath(); L.forEach(([px, py], j) => { const X = ox + px * T.w * s, Y = oy + py * T.h * s; if (j) x.lineTo(X, Y); else x.moveTo(X, Y); }); x.closePath(); }; /* (the holes, fitted as the picture is) */
+  x.fillStyle = '#040405'; hole.forEach((L, k) => { if (L && !(k === 1 && mid)) { path(L); x.fill(); } }); if (mid) { x.globalCompositeOperation = 'destination-out'; path(mid); x.fill(); x.globalCompositeOperation = 'source-over'; }
+  g.drawImage(c, 0, 0);
 }
 /** Where the tops of the three standing tyres are in a w × h picture at t (for the boxes over them), or null. */
 function tyView(t, w, h) {

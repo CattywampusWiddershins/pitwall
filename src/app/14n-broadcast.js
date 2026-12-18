@@ -7,7 +7,7 @@
    one at a moment of the video. */
 'use strict';
 /* The race intro, as long as the broadcast's (s): its parts start at these; the circuit's map is drawn in 2 s, its sectors in 2 s, its corners in 2 s. The last part is the 3D fly-over the grid comes after. */
-const BCI = { len: 63, card: 2, globe: 5.5, track: 17.5, tyres: 39.5, air: 52.5, draw: 0.8, sec: 3.4, secOff: 10.5, cor: 12 };
+const BCI = { len: 63, card: 2, globe: 5.5, track: 17.5, tyres: 39.5, air: 53.8, draw: 0.8, sec: 3.4, secOff: 10.5, cor: 12 };
 const BC = { slot: 2.0, car: 1.5, logo: 2.6, pair: 2.6, wipe: 0.7, mosaic: 0.45, cover: 0.45 };
 /** Everything the opening shows for one race (k: 'R' or 'SPR'). */
 async function bcPrep(s, rid, k = 'R', say) {

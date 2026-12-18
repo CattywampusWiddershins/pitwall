@@ -356,7 +356,7 @@ function mtShots(pool, o) {
   const N0 = o.cuts.length - 1, lastRi = Math.max(...pool.map(m => m.ri)), champs = mtContenders(s, lastRi);
   // the last shot: the champion (or the leader) over the line in the last race, or that race's winner
   const lastFin = pool.filter(m => m.kind === 'finish' && m.ri === lastRi); const end = (o.end === 'champ' && lastFin.find(m => m.dIds[0] === champs[0])) || lastFin.find(m => m.pos === 1) || null;
-  if (o.tf && o.kind === 'season') { const cu = o.cuts, T = cu[cu.length - 1], want = Math.min(T * 0.65, Math.max(60, T * 0.4)); let n = 1; for (let k = 1; k < cu.length - 1; k++) if (Math.abs(T - cu[k] - want) < Math.abs(T - cu[n] - want)) n = k; o.tfAt = n; }
+  if (o.ts && o.kind === 'season') { const cu = o.cuts, T = cu[cu.length - 1], want = Math.min(T * 0.65, Math.max(Math.min(60, T * 0.4), o.ts.races.length * TS.min + 3)); /* (the title section: long enough for its races, two-thirds of it at most) */ let n = 1; for (let k = 1; k < cu.length - 1; k++) if (Math.abs(T - cu[k] - want) < Math.abs(T - cu[n] - want)) n = k; o.tfAt = n; }
   const rest = pool.filter(m => m !== end || o.tfAt != null), N = o.tfAt != null ? o.tfAt : end ? N0 - 1 : N0; let L;
   if (o.kind === 'season') {
     // about half the season's moments, a tenth its winners and podiums, the rest the title fight (the last two races count for more if it went that far)
@@ -385,7 +385,7 @@ function mtShots(pool, o) {
   // where in its shot the moment falls: a pass most of the way in, the finish nearly at the end
   const AT = { pass: 0.62, battle: 0.5, contact: 0.45, out: 0.4, restart: 0.25, finish: 0.7 };
   const shot = (m, at, d) => { const from = Math.max(0, Math.min(m.dur - d, m.t - d * (AT[m.kind] ?? 0.5))); return { key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + d, t: m.t, i: m.i, at, label: '' }; };
-  if (o.tfFrom != null) { const n = o.tfFrom, cu = o.cuts, A = L.slice(0, n).map((m, k) => shot(m, cu[k], cu[k + 1] - cu[k])), t0 = n ? cu[n] : 0; return [...A, ...tfPlan(o.tf, t0, cu[cu.length - 1] - t0, { zoom: true, entry: A[A.length - 1] })]; } /* (the season's shots, then the title scene to the end: the decider's finish in it, once) */ // (the shots, then the title fight, then the last shot)
+  if (o.tfFrom != null) { const n = o.tfFrom, cu = o.cuts, A = L.slice(0, n).map((m, k) => shot(m, cu[k], cu[k + 1] - cu[k])), t0 = n ? cu[n] : 0; return [...A, ...tsPlan(o.ts, cu, n)]; } /* (the season's shots, then the title scene to the end: the decider's finish in it, once) */ // (the shots, then the title fight, then the last shot)
   return L.map((m, k) => shot(m, cuts[k], cuts[k + 1] - cuts[k]));
 }
 
@@ -753,10 +753,10 @@ async function mtMake() {
   try {
     const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const wc = season && m.end === 'champ' ? await wcPrep(s, (t) => say(t, 0.15)).catch(e => { console.warn('champion', e); return null; }) : null; if (MT.stop) return;
     const lastRi = Math.max(...races.map(r => activeRounds(s).indexOf(r))), dA = wc ? fightHistory(s, 'driver').decidedAt?.i ?? lastRi : null, decAt = dA != null && races.includes(activeRounds(s)[dA]) ? dA : null; /* (the race that decided it, when it has a recording) */
-    const tf = season ? await tfPrep(s, decAt ?? lastRi, pool, { dec: decAt, champ: wc?.id }).catch(e => { console.warn('title fight', e); return null; }) : null; if (MT.stop) return; const T0 = cuts[cuts.length - 1], cutsS = wc ? [...cuts.filter(t => t < T0 - WC.len - 1.5), T0 - WC.len] : cuts; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts: cutsS, end: m.end, tf }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
+    const ts = season ? await tsPrep(s, decAt ?? lastRi, pool, { dec: decAt, champ: wc?.id }).catch(e => { console.warn('title fight', e); return null; }) : null; /* (the title section: the contenders' races, the standings after each) */ if (MT.stop) return; const T0 = cuts[cuts.length - 1], cutsS = wc ? [...cuts.filter(t => t < T0 - WC.len - 1.5), T0 - WC.len] : cuts; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts: cutsS, end: m.end, ts }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
     if (wc) parts.push({ gfx: 'wc', from: 0, to: WC.len, at: T0 - WC.len, label: '' }); /* (the champion's screen: the last seconds, kept clear for it) */
     const mo = season ? await moPrep(s, pool, parts).catch(e => { console.warn('montage graphics', e); return null; }) : null; if (MT.stop) return; /* (the opening over the circuits, the driver banners) */
-    const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { tf, wc, mo, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
+    const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { ts, wc, mo, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
     R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
     const blob = await clipRecord(C, { song: S?.buf, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
     if (!blob || MT.stop) return; await mtPut(id, blob);

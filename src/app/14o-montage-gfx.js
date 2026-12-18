@@ -34,7 +34,7 @@ async function moPrep(s, pool, parts) {
   // the banners: on a shot of a race's winner or a podium finisher, long enough for one
   const fin = pool.filter(m => m.kind === 'finish' && m.pos <= 3), flags = new Map(), flagOf = async (r) => { const code = roundFlagCode(r); if (!code) return null; if (!flags.has(code)) flags.set(code, await img(A.flags[code])); return flags.get(code); };
   for (const p of parts) {
-    if (p.fly || p.gfx || p.tfs || !p.key) continue; const m = fin.find(x => x.rid === p.rid && x.t === p.t && x.i === p.i); if (!m || p.to - p.from < MO.minShot) continue;
+    if (p.fly || p.gfx || p.tfs || p.ts || !p.key) continue; /* (not in the title section: the standings go there) */ const m = fin.find(x => x.rid === p.rid && x.t === p.t && x.i === p.i); if (!m || p.to - p.from < MO.minShot) continue;
     const d = m.dIds?.[0]; if (!d) continue; const ri = rounds.findIndex(r => r.id === p.rid), win = m.pos === 1, got = [];
     for (let j = 0; j <= ri; j++) { const res = s.weekends[rounds[j].id]?.sessions?.R?.results || [], at = res.findIndex(x => x.d === d); if (at >= 0 && (win ? at === 0 : at <= 2)) got.push(rounds[j]); }
     if (!got.length) continue; const n = dName(s, d), last = lastName(n), first = n.slice(0, Math.max(0, n.length - last.length)).trim(), tc = teamColor(s, d) || '#e10600';
@@ -102,4 +102,105 @@ function moBanner(g, W, H, B, u, q, font) {
     const fw = 2.6 * q, fh = 1.75 * q; B.flags.forEach((im, j) => { const t0 = (1.3 + j * 0.12) * z, v = cl((u - t0) / 0.3) * out(-0.25 + j * 0) ; if (v <= 0 || !im) return; const x = R ? bx2 - 0.8 * q - (j + 1) * (fw + 0.45 * q) + 0.45 * q : bx2 + bw2 + 0.8 * q + j * (fw + 0.45 * q), y = by + (bh - fh) / 2 + (1 - eo((u - t0) / 0.3)) * 0.6 * q; g.globalAlpha = v; g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 0.3 * q; g.drawImage(im, x, y, fw, fh); g.shadowBlur = 0; });
     g.globalAlpha = 1;
   } }
+}
+
+/* ---- the title fight in a Season Montage: the contenders' races in order, the standings after each one ---- */
+/*
+  (After the user's own design.) The title section plays the title fight race by race, in order. When a race
+  finishes, the drivers' standings come up top right in the dashboard's look (the place; the team's colour with its
+  logo, the driver's picture and name; the points in red; the move), at the points and places before the race; then
+  they count up to those after it, fast and then slowing, the rows leapfrogging as they pass. Everyone still able to
+  win it is on it, five at most: one who drops out goes grey, and is left off the next time. A race where none of
+  them scored isn't shown. In the decider the champion's points turn gold, and the champion's screen follows.
+*/
+const TS = { max: 5, min: 4.6, lead: 1.2, box: 3.4, inA: 0.3, hold: 0.3, count: 1.6, outA: 0.3, swap: 0.14 }; // contenders at most; s a race takes at least; s of the finish shot before the box; s the box needs; its parts (in, still, counting, out); how long a pass takes (of the count)
+/** The contenders and their races: { ids, races: [{ j, fin, ms, rows, score }], face, logo } or null (no fight). last: the last race (the decider, if it has a recording); o: { dec, champ }. */
+async function tsPrep(s, last, pool, o = {}) {
+  const c = career(); if (last < 0 || !pool.length) return null;
+  const st = []; for (let j = 0; j <= last + 1; j++) { let L = []; try { L = j ? driverStandings(s, seasonStats(s, j)) : []; } catch { } st.push(L); }
+  // when each driver could no longer win it (looking back over the season)
+  const out = {}; for (let j = 0; j <= last; j++) { let m = null; try { m = titleMath(s, 'driver', j + 1); } catch { } for (const row of m?.rows || []) if (!row.alive && out[row.id] == null) out[row.id] = j; }
+  const fin = st[last + 1], ptsOf = (id) => fin.find(x => x.id === id)?.pts || 0, outAt = (id) => out[id] ?? 1e9;
+  const ids = fin.map(x => x.id).sort((a, b) => outAt(b) - outAt(a) || ptsOf(b) - ptsOf(a)).slice(0, TS.max); if (ids.length < 2) return null;
+  const races = [], img = async (u) => u ? await loadImg(u) : null, logo = new Map(), face = new Map();
+  for (let j = 0; j <= last; j++) {
+    const act = ids.filter(id => outAt(id) >= j); if (act.length < 2) break; /* (the title already won) */
+    const pre = (id) => st[j].find(x => x.id === id), post = (id) => st[j + 1].find(x => x.id === id);
+    if (!act.some(id => (post(id)?.pts || 0) > (pre(id)?.pts || 0))) continue; /* (none of them scored) */
+    const P = pool.filter(m => m.ri === j), fins = P.filter(m => m.kind === 'finish').sort((a, b) => a.pos - b.pos);
+    const f = (j === o.dec && o.champ && fins.find(m => m.dIds[0] === o.champ)) || fins.find(m => m.pos === 1 && act.includes(m.dIds[0])) || fins.find(m => act.includes(m.dIds[0])) || fins[0]; if (!f) continue;
+    const val = (q) => q.kind === 'finish' || q.kind === 'restart' ? 0 : q.dIds.filter(d => act.includes(d)).length >= 2 ? 300 + q.score : q.kind === 'pass' && act.includes(q.dIds[0]) ? 200 + q.score : q.kind === 'out' && act.includes(q.dIds[0]) ? 250 : q.dIds.some(d => act.includes(d)) && q.kind !== 'out' ? 100 + q.score : 0;
+    const ms = P.filter(q => val(q) > 0 && q.t < f.t - 3).sort((a, b) => val(b) - val(a)).slice(0, j === last ? 6 : 4);
+    const alive = Object.keys(Object.fromEntries(st[j + 1].map(x => [x.id, 1]))).filter(id => outAt(id) > j), won = alive.length === 1 ? alive[0] : null; /* (the title decided in this race: the champion) */
+    const rows = act.map(id => { const tm = teamAt(s, id, j) || teamOf(s, id), col = tm?.color || '#5E6A82'; return { id, tid: tm?.id, col, ink: contrastInk(col), nm: lastName(dName(s, id)).toUpperCase(), a: pre(id)?.pts || 0, b: post(id)?.pts || 0, pa: pre(id)?.pos ?? null, pb: post(id)?.pos ?? 99, grey: outAt(id) === j && id !== won, gold: id === won }; });
+    rows.sort((x, y) => (x.pa ?? 99) - (y.pa ?? 99) || x.pb - y.pb); /* (in the order before the race) */
+    const order = (L) => L.slice().sort((x, y) => x.pb - y.pb).map(x => x.id).join(), swaps = rows.filter((x, k) => order(rows).split(',')[k] !== x.id).length;
+    races.push({ j, fin: f, ms, rows, score: (j === last ? 1e3 : 0) + swaps * 3 + (f.pos === 1 && act.includes(f.dIds[0]) ? 2 : 0) + rows.reduce((a, x) => a + x.b - x.a, 0) / 25 + rows.filter(x => x.grey).length * 4 });
+    for (const x of rows) if (x.tid && !logo.has(x.tid)) logo.set(x.tid, await img(teamLogoUrl(c, x.tid)));
+  }
+  if (!races.length) return null;
+  for (const id of ids) { let u = null; try { u = await headOfAsync(c, id, s); } catch { } face.set(id, await img(u || headOf(c, id, s))); }
+  return { si: s.index, year: s.year, ids, races, face, logo, boxes: [], t0: null };
+}
+/** The title section's shots, from cut n0 to the last cut: each race's best moments of the contenders, then the race's finish with the standings over it. [part] */
+function tsPlan(D, cu, n0) {
+  const t0 = cu[n0], T = cu[cu.length - 1], len = T - t0; D.t0 = t0; D.boxes = []; if (len < TS.min) return [];
+  // as many races as there's time for: the closest fought kept (and always the last), shown in order
+  let L = D.races.slice(); const K = Math.max(1, Math.floor(len / TS.min));
+  if (L.length > K) { const keep = new Set([L[L.length - 1], ...L.slice(0, -1).sort((a, b) => b.score - a.score).slice(0, K - 1)]); L = L.filter(r => keep.has(r)); }
+  // the time each race gets (the last twice as much), each change of race on a beat where there's one near
+  const w = L.map((r, k) => k === L.length - 1 && L.length > 2 ? 2 : 1), W0 = w.reduce((a, b) => a + b, 0), inner = cu.slice(n0 + 1, -1), B = [t0]; let acc = 0;
+  for (let k = 0; k < L.length - 1; k++) { acc += w[k]; const want = t0 + len * acc / W0, lo = B[k] + TS.min, hi = T - (L.length - 1 - k) * TS.min; const c0 = inner.filter(x => x >= lo && x <= hi).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0]; B.push(c0 ?? Math.max(lo, Math.min(hi, want))); }
+  B.push(T);
+  const shot = (m, at, d, off) => { const from = Math.max(0, Math.min(m.dur - d, m.t - off)); return { key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + d, t: m.t, i: m.i, at, label: '', ts: true }; };
+  const AT = { pass: 0.62, battle: 0.5, contact: 0.45, out: 0.4 }, parts = [];
+  L.forEach((r, k) => {
+    const a = B[k], b = B[k + 1], need = TS.lead + TS.box; let fs = a;
+    // the finish shot starts on the last beat that leaves it room (when there are moments to show before it)
+    if (r.ms.length && b - a >= need + 1.3) { const c0 = inner.filter(x => x > a + 1.2 && x <= b - need).pop(); fs = c0 ?? b - need; }
+    // the moments before it, one a shot, in race order: the shortest shots joined until there are no more than moments
+    if (fs > a) { let C = [a, ...inner.filter(x => x > a + 0.05 && x < fs - 0.05), fs]; const n = () => C.length - 1;
+      const join = () => { let kk = 1, best = 1e9; for (let j = 1; j < C.length - 1; j++) { const d = C[j + 1] - C[j - 1]; if (d < best) { best = d; kk = j; } } C.splice(kk, 1); };
+      while (n() > 1 && (n() > r.ms.length || C.some((x, j) => j && x - C[j - 1] < 1.3))) join();
+      const M = r.ms.slice(0, n()).sort((x, y) => x.t - y.t); M.forEach((m, j) => { const d = C[j + 1] - C[j]; parts.push(shot(m, C[j], d, d * (AT[m.kind] ?? 0.55))); }); }
+    // the finish: over the line, and the standings come up over the rest of it
+    const box = Math.min(b - fs - TS.lead, TS.box + 1.2), cross = b - box - 0.2;
+    parts.push(shot(r.fin, fs, b - fs, cross - fs)); D.boxes.push({ at: cross + 0.2, len: box, r });
+  });
+  return parts.sort((x, y) => x.at - y.at);
+}
+/** The standings over the race when one is over, and THE FIGHT FOR THE TITLE as the section starts. */
+function tsDraw(g, W, H, D, at) {
+  if (!D?.boxes) return; const font = bcFont(), cl = (v) => Math.max(0, Math.min(1, v)), sm = (v) => { v = cl(v); return v * v * (3 - 2 * v); };
+  if (D.t0 != null && at >= D.t0 && at < D.t0 + TFS.inTitle + 0.3) { const q = Math.min(W, H * 16 / 9) / 100; tfEntryDraw(g, W, H, D, at - D.t0, q, (W - q * 100) / 2, font); }
+  const Bx = D.boxes.find(b => at >= b.at && at < b.at + b.len); if (!Bx) return;
+  const r = Bx.r, u = at - Bx.at, h = H / 100, rh = 4.4 * h, gap = 0.45 * h, cP = 4.4 * h, cB = 33 * h, cT = 6.8 * h, cM = 4.6 * h, wAll = cP + cB + cT + cM, x0 = W - 2.4 * h - wAll, y0 = 2.4 * h;
+  const tc = TS.inA + TS.hold, k = (u - tc) / TS.count, kk = k, kv = cl(k), e = 1 - (1 - kv) ** 3, done = cl((u - tc - TS.count) / 0.3), outK = cl((u - (Bx.len - TS.outA)) / TS.outA);
+  const pre = r.rows, post = pre.slice().sort((x, y) => x.pb - y.pb);
+  // where a row is (in rows from the top): the others above it, each pass made where the two counts cross
+  const posOf = (row, k = kk) => { let p = 0; const i = pre.indexOf(row), i2 = post.indexOf(row); for (const o2 of pre) { if (o2 === row) continue; const ab = pre.indexOf(o2) < i, aa = post.indexOf(o2) < i2; if (ab === aa) { p += ab ? 1 : 0; continue; } let ks = 1; const dd = (row.b - row.a) - (o2.b - o2.a); if (Math.abs(dd) > 1e-6) { const es = (o2.a - row.a) / dd; ks = es <= 0 ? 0 : es >= 1 ? 1 : 1 - Math.cbrt(1 - es); } /* (level to start with: the faster one goes by at once; level at the end: the tie-break, last) */ ks = Math.max(TS.swap / 2, Math.min(1 - TS.swap / 2, ks)); const s2 = sm((k - ks) / TS.swap + 0.5); p += ab ? 1 - s2 : s2; } return p; };
+  const mix = (a, b2, f) => { const P = (x) => { const v = x.replace('#', ''); const n = parseInt(v.length === 3 ? v.split('').map(y => y + y).join('') : v, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }; const A2 = P(a), B2 = P(b2); return `rgb(${A2.map((v, j) => Math.round(v + (B2[j] - v) * f)).join(',')})`; };
+  const slide = (idx) => { const ein = sm((u - idx * 0.05) / TS.inA); return { dx: (1 - ein) * wAll * 0.35 + outK * outK * wAll * 0.35, a: ein * (1 - outK) }; };
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.textBaseline = 'middle';
+  // the places: they stay put; the numbers turn to the new ones once the count is done
+  pre.forEach((row, idx) => { const S = slide(idx), y = y0 + idx * (rh + gap); if (S.a <= 0) return; g.globalAlpha = S.a; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 0.6 * h; g.fillStyle = '#1F1F27'; g.fillRect(x0 + S.dx, y, cP, rh); g.shadowBlur = 0;
+    const lb = (v) => v == null || v === 99 ? '–' : String(v), f2 = cl((k - 1) / 0.12 + 1); g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `700 ${1.9 * h}px ${font}`;
+    if (f2 < 1) { g.globalAlpha = S.a * (1 - f2); g.fillText(lb(pre[idx].pa), x0 + S.dx + cP / 2, y + rh / 2); } if (f2 > 0) { g.globalAlpha = S.a * f2; g.fillText(lb(post[idx].pb), x0 + S.dx + cP / 2, y + rh / 2); } });
+  // the rows, the ones passing drawn last (over the others)
+  const L = pre.map((row, idx) => ({ row, idx, p: posOf(row) })).map(o2 => ({ ...o2, mv: Math.abs(o2.p - Math.round(o2.p)), up: posOf(o2.row, k + 0.02) < o2.p - 1e-4 })).sort((a, b) => a.mv - b.mv);
+  for (const { row, idx, p, mv, up } of L) {
+    const S = slide(idx); if (S.a <= 0) continue; const x = x0 + cP + S.dx - (up ? Math.sin(Math.min(1, mv * 2) * Math.PI / 2) * 1.6 * h : 0), /* (one going up steps out over the other) */ y = y0 + p * (rh + gap), grey = row.grey ? sm(done) : 0, gold = row.gold ? cl((u - tc - TS.count - 0.25) / 0.35) : 0;
+    g.globalAlpha = S.a; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = (0.6 + mv * 3) * h; g.fillStyle = grey ? mix(row.col, '#3A3A42', grey) : row.col; g.fillRect(x, y, cB, rh); g.shadowBlur = 0;
+    g.save(); g.beginPath(); g.rect(x, y, cB, rh); g.clip(); if (grey) g.filter = `grayscale(${grey})`;
+    const lg = D.logo.get(row.tid); if (lg) { const sz = rh * 0.6, sc = Math.min(sz / lg.width, sz / lg.height); g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 0.3 * h; g.drawImage(lg, x + 1.6 * h + (sz - lg.width * sc) / 2, y + (rh - lg.height * sc) / 2, lg.width * sc, lg.height * sc); g.shadowBlur = 0; }
+    const fc = D.face.get(row.id), px = x + 1.6 * h + rh * 0.6 + 1.2 * h, pw = rh * 0.86; if (fc) { const sh = Math.min(fc.height, fc.width * rh / pw); g.drawImage(fc, 0, 0, fc.width, sh, px, y, pw, rh); }
+    g.filter = 'none'; g.textAlign = 'left'; g.fillStyle = grey ? mix(row.ink, '#C8C8CC', grey) : row.ink; g.font = `800 ${2.05 * h}px ${font}`; g.fillText(row.nm, px + pw + 1.2 * h, y + rh / 2 + 0.1 * h); g.restore();
+    // the points: counting from before to after; gold for the new champion
+    const tx = x + cB; g.fillStyle = grey ? mix('#E10600', '#55555D', grey) : '#E10600'; g.fillRect(tx, y, cT, rh);
+    if (gold) { const gr = g.createLinearGradient(0, y, 0, y + rh); gr.addColorStop(0, '#F3D98B'); gr.addColorStop(0.5, '#D4AF37'); gr.addColorStop(1, '#B8901E'); g.globalAlpha = S.a * gold; g.fillStyle = gr; g.fillRect(tx, y, cT, rh); g.globalAlpha = S.a * Math.sin(gold * Math.PI) * 0.6; g.fillStyle = '#fff'; g.fillRect(tx, y, cT, rh); g.globalAlpha = S.a; }
+    const v = kv <= 0 ? row.a : kv >= 1 ? row.b : Math.round(row.a + (row.b - row.a) * e); g.textAlign = 'center'; g.fillStyle = gold > 0.5 ? '#1a1405' : '#fff'; g.font = `800 ${2.25 * h}px ${font}`; g.fillText(fmtPts(v), tx + cT / 2, y + rh / 2 + 0.1 * h);
+    // the move, once it's made
+    const mx = tx + cT; g.fillStyle = '#1F1F27'; g.fillRect(mx, y, cM, rh); if (done > 0) { const d = (row.pa ?? row.pb) - row.pb; g.globalAlpha = S.a * done; g.fillStyle = d > 0 ? '#2FD07A' : d < 0 ? '#FF5A5F' : '#cfcfd6'; g.font = `700 ${1.6 * h}px ${font}`; g.fillText(d > 0 ? '▲' + d : d < 0 ? '▼' + -d : '–', mx + cM / 2, y + rh / 2); }
+  }
+  g.restore();
 }
