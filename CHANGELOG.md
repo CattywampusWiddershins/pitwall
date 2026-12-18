@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.27.0
+
+Season Montage (dev mode):
+- The opening: the camera glides low over three of the season's circuits in the 3D view, with each city's name small in the corner. Then the picture darkens under drifting red and white bars and a fine dot grid. Two lines slam in, white then red, picked from the season (such as "22 DRIVERS. 1 TITLE." or "THE 2026 SEASON. EVERY LAP COUNTED."), and a white flash leads into the montage.
+- Driver banners: on a shot of a race winner or podium finisher, a banner comes in at the top or bottom, from the left or right. It has the dotted team-colour band, red stripes, the handwritten first name over the bold surname, their race wins or podiums so far, and the flags of those races. It's gone before the shot ends.
+
 ## 8.26.0
 
 Season Montage (dev mode):

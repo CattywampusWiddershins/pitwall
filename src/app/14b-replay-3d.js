@@ -427,8 +427,9 @@ function r3Draw(dt) {
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
   const T = f ? f.g.position.clone() : W.box.getCenter(new THREE.Vector3()); let moving = false;
   if (f) { const h = Math.atan2(f.p.dx, f.p.dz); if (!R3.headSet) { R3.head = h; R3.headSet = true; } else { const e = r3Ang(h - R3.head); R3.head += e * (Math.abs(e) > 2 ? 1 : 1 - Math.exp(-dt * 5)); moving = Math.abs(e) > 0.002; } }
-  const cast = C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : r3Seat(C.view) ? f : null, onb = !!seat, back = cast ? !!cast.back : C.view === 'rear'; R3.seat = seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
-  if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch, back);
+  const fly = R3.clip && typeof moFly === 'function' ? moFly(W, f) : null; /* (a montage's opening: gliding over the track) */
+  const cast = !fly && C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : r3Seat(C.view) ? f : null, onb = !!seat, back = cast ? !!cast.back : C.view === 'rear'; R3.seat = seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
+  if (fly) { cam.fov = 50; cam.zoom = 1; cam.up.set(0, 1, 0); cam.position.set(fly.x, fly.y, fly.z); cam.lookAt(fly.l); } else if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch, back);
   else {
     const dist = C.dist || r3Fit(); const a = (!f || C.view === 'above' ? 0 : R3.head) + Math.PI + C.yaw; if (f) T.y += 0.5; cam.up.set(0, 1, 0);
     cam.position.set(T.x + Math.sin(a) * Math.cos(C.pitch) * dist, T.y + Math.sin(C.pitch) * dist, T.z + Math.cos(a) * Math.cos(C.pitch) * dist);
