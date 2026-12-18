@@ -2,6 +2,21 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.24.0
+
+Extended highlights (dev mode):
+- A race or Sprint replay now has an "⤓ Extended highlights" button. It saves about 30 minutes of highlights as an MP4 and never posts it in Stories.
+- The video opens on three new sections:
+  - The title sequence: every driver in turn with a script first name and a bold surname, close-ups of the cars in between, ending on your logo.
+  - The race intro: it starts on that same logo screen, then shows the Grand Prix title card, the globe turning from the last round to this one, and the circuit drawn in with its sectors, corners, laps, length, lap record and last winner. Then the tyres for the weekend.
+  - The starting grid: a cover card, then the drivers two at a time from the back to pole, with the whole grid down the middle and a wipe in the outgoing team's colour.
+- The race part has room for far more action:
+  - Each moment gets a longer build-up and aftermath.
+  - A fight between two drivers with passes within a minute of each other is shown whole.
+  - If there isn't enough action, it adds the whole fastest lap and pit stops.
+- It ends on the race result and championship pages.
+- The theme song plays under the opening, and its grid part loops under the starting grid and again under the results pages. A Sprint uses the Sprint song for its intro and grid.
+
 ## 8.23.0
 
 Theme songs and Sprint highlights (dev mode):

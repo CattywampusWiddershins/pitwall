@@ -217,7 +217,7 @@ function replayPrune(c) {
 function replayView(c) {
   setTimeout(() => replayShow(true));
   return `<div class="page">
-    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${r3Switch()}${liveLayoutSeg()}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
+    <div class="page-head"><div><h1>${esc(RP.r.name)} · ${esc(SESSION_LABEL[RP.k] || RP.k)}</h1><div class="sub">${RP.s.year} · ${RP.data.meta.lapByLap ? 'rebuilt lap by lap from the lap times' : 'replay of the live feed'}</div></div><div class="row">${r3Switch()}${liveLayoutSeg()}${DEV_MODE && !RP.data.meta.lapByLap && (RP.k === 'R' || RP.k === 'SPR') && reelKey(RP.s, RP.r, RP.k) ? `<button class="btn ghost" data-act="xh-make" data-si="${RP.s.index}" data-rid="${esc(RP.r.id)}" data-k="${RP.k}" title="About 30 minutes, with the title sequence, the race intro and the starting grid. Saved as an MP4, never posted.">⤓ Extended highlights</button>` : ''}<button class="btn ghost" data-act="rp-close">All races</button></div></div>
     <div class="panel rp-controls"><div class="panel-b row" style="gap:12px;flex-wrap:wrap;align-items:center">
       <button class="btn primary" data-act="rp-play" id="rp-play">${RP.playing ? 'Pause' : 'Play'}</button>
       <div class="rp-seekbox"><div class="rp-marks">${RP.data.meta.lapByLap ? '' : replayMarks()}</div><input type="range" id="rp-seek" data-ch="rp-seek" min="0" max="${Math.ceil(RP.dur)}" step="1" value="${Math.floor(RP.T)}"></div>

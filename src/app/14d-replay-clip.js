@@ -156,7 +156,7 @@ async function clipRecord(C, o = {}) {
     for (const x of order) {
       for (let f = x.fs; f < x.fe; f++) {
         if (R3.clip !== C) throw new Error('it was closed'); if (err) throw err; const at = f / fps, gp = C.parts[x.k];
-        if (gp.gfx) { C.at = at; if (gp.gfx === 'wc') wcDraw(g, W, H, C.wc, at - gp.at); else if (C.sd) sdFrame(g, W, H, C.sd, gp, at - gp.at); else tfSceneDraw(g, W, H, C.tf, at, null); } else { clipTo(at);
+        if (gp.gfx) { C.at = at; if (gp.gfx === 'wc') wcDraw(g, W, H, C.wc, at - gp.at); else if (gp.gfx.startsWith('bc-')) bcDraw(g, W, H, C.bc, gp.gfx, at - gp.at); else if (C.sd) sdFrame(g, W, H, C.sd, gp, at - gp.at); else tfSceneDraw(g, W, H, C.tf, at, null); } else { clipTo(at);
         if (C.want != null || !R3.ready) { if (!await clipReady(C)) throw new Error('a race couldn’t be read'); clipTo(at); R3.R.setSize(W, H, false); R3.camera.aspect = W / H; R3.camera.updateProjectionMatrix(); }
         if (snd) snd.at = at; const fin = C.end && at >= C.end.at; if (fin) { if (snd && !snd.quiet) { snd.quiet = true; for (const v of snd.v) sndTell(snd, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); } reelEndDraw(g, W, H, C.end, at - C.end.at); } else { r3Draw(f === x.fs ? 0 : 1 / fps); if (gp.tfs) tfSceneDraw(g, W, H, C.tf, at, R3.R.domElement); else { g.drawImage(R3.R.domElement, 0, 0, W, H); if (C.tower) reelTowerDraw(g, W, H); clipCapDraw(g, W, H); const cd = reelCardAt(C, at); if (cd) lapCardDraw(g, W, H, cd[0].lap, cd[1]); } } } /* (the end pages: the graphic alone, and the engines quiet) */
         const fr = new VideoFrame(cv, { timestamp: Math.round(n++ * 1e6 / fps), duration: Math.round(1e6 / fps) }); pend.push(x); enc.encode(fr, { keyFrame: f === x.fs || (f - x.fs) % (fps * 2) === 0 }); fr.close();
@@ -166,7 +166,7 @@ async function clipRecord(C, o = {}) {
     await enc.flush(); if (err) throw err; if (!desc) throw new Error('nothing was encoded');
     // the sound: the song and the engines, made all at once, then encoded
     let aud = null; const say = (t) => o.progress ? o.progress(0.93, t) : r3Msg(t);
-    if (o.song || snd) { say('Making the sound…'); const buf = await sndRecFinish(snd, C.dur, o.song); say('Encoding the sound…'); aud = await clipAac(buf); }
+    if (o.song || snd || o.under) { say('Making the sound…'); const buf = await sndRecFinish(snd, C.dur, o.under ? null : o.song); if (o.under) clipUnder(buf, o.under); /* (the engines brought up on their own, then the music laid under them) */ say('Encoding the sound…'); aud = await clipAac(buf); }
     const mp4 = mp4Writer({ w: W, h: H, fps, desc }, aud && { rate: 48000, ch: 2, desc: aud.desc });
     for (const x of P) for (const [b, key] of x.chunks) mp4.video(b, key); if (aud) for (const [b, d] of aud.chunks) mp4.audio(b, d);
     return mp4.finish();
@@ -186,5 +186,10 @@ async function clipSave() {
   const blob = await clipRecord(C, C.reel === 'hl' ? { sound: true } : {}); if (!blob) return; const type = blob.type;
   const s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.reel === 'hl' ? 'highlights' : C.moves ? 'contact' : 'battle', duels = C.reel ? [] : [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
   clipDownload(blob, `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+}
+/** Lays a song (as long as the video, silent where it should be) into the sound, brought up to a set loudness. */
+function clipUnder(buf, song) {
+  let pk = 0; for (let c = 0; c < song.numberOfChannels; c++) { const d = song.getChannelData(c); for (let i = 0; i < d.length; i += 7) pk = Math.max(pk, Math.abs(d[i])); } const k = pk > 0 ? 0.85 / pk : 1;
+  for (let c = 0; c < buf.numberOfChannels; c++) { const O = buf.getChannelData(c), I = song.getChannelData(Math.min(c, song.numberOfChannels - 1)); for (let i = 0, n = Math.min(O.length, I.length); i < n; i++) O[i] = Math.max(-1, Math.min(1, O[i] + I[i] * k)); }
 }
 function clipDownload(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }

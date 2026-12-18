@@ -1,0 +1,227 @@
+/* Pitwall — the broadcast opening (dev mode). Part of the renderer, split into files that load in order (see index.html).
+   Three sections drawn on a canvas, timed to the theme song's parts (14m): the title sequence (every driver in turn,
+   close-ups of the cars between, ending on the user's logo), the race intro (starting on that same logo screen: the
+   Grand Prix's title card, the globe turning to the circuit, the track with its sectors and corners, the tyres) and the
+   starting grid (a cover card, then two at a time from the back to pole, with the whole grid down the middle). The
+   grid's part of the song loops, and plays again under the results pages. bcPrep gathers what they show; bcDraw draws
+   one at a moment of the video. */
+'use strict';
+const BC = { slot: 2.0, car: 1.3, logo: 2.6, pair: 2.6, wipe: 0.7 };
+/** Everything the opening shows for one race (k: 'R' or 'SPR'). */
+async function bcPrep(s, rid, k = 'R', say) {
+  const c = career(), rounds = activeRounds(s), ri = rounds.findIndex(r => r.id === rid), r = rounds[ri]; if (!r) return null;
+  const w = s.weekends[rid], sd = w?.sessions?.[k], tid = trackOf(r), T = D.TRACKS[tid] || {}, up = (t) => String(t || '').toUpperCase(), img = async (u) => { try { return u ? await loadImg(u) : null; } catch { return null; } };
+  // the grid: the game's, else qualifying's order, else the result's
+  const res = sd?.results || [], g = sd?.game?.grid; let order = res.map(x => x.d);
+  if (g && Object.values(g).some(Boolean)) order = order.slice().sort((a, b) => (g[a] || 99) - (g[b] || 99));
+  else { const qk = k === 'SPR' ? ['SQ', 'SQ3'] : ['Q', 'Q3']; const q = qk.map(x => w?.sessions?.[x]?.results).find(x => x?.length); if (q) { const qo = q.map(x => x.d); order = order.slice().sort((a, b) => (qo.indexOf(a) + 1 || 99) - (qo.indexOf(b) + 1 || 99)); } }
+  const logos = {}, logo = async (t) => t ? logos[t.id] ??= await img(teamLogoUrl(c, t.id)) : null;
+  const first = (d) => { const n = dName(s, d), l = lastName(n); return n.slice(0, Math.max(0, n.length - l.length)).trim(); };
+  const drivers = []; let n = 0;
+  for (const d of order) {
+    say?.(`Getting the drivers ready… (${++n} of ${order.length})`); let u = null; try { u = (await modelPicReady(c, d, s))?.url; } catch { } u ||= bodyOf(c, d)?.url || bodyFor(c, d, s)?.url || driverPhoto(c, d);
+    const t = teamOf(s, d); drivers.push({ d, first: first(d), last: up(lastName(dName(s, d))), abbr: dAbbr(s, d), num: s.drivers[d]?.number ?? '', team: up(t?.name), tc: teamColor(s, d) || '#888', logo: await logo(t), pic: await img(u) });
+  }
+  // the cars for the close-ups: a few, the leader's among them
+  const lead = driverStandings(s, seasonStats(s, ri))[0]?.id, carIds = [...new Set([lead, ...order.slice(0, 6)].filter(Boolean))].slice(0, 5), cars = { si: s.index, ids: carIds };
+  say?.('Building the cars…'); try { await tfCars(cars); } catch (e) { console.warn('opening cars', e); }
+  // the circuit: where it is, its shape, its numbers
+  const cc = A.country[T.country] || null, wc = (window.F1WORLD?.circuits || []).filter(x => x.track === tid || x.cc === cc), ci = wc.find(x => x.track === tid) || wc.find(x => x.loc === T.city) || wc[0] || null;
+  const prev = rounds[ri - 1], pT = prev && D.TRACKS[trackOf(prev)], pc = pT && (window.F1WORLD?.circuits || []).find(x => x.track === trackOf(prev) || x.cc === A.country[pT.country]);
+  const path = A.maps[tid] || T.map || learnedTrackPath(tid) || null; let pts = null;
+  if (path) { const pe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); pe.setAttribute('d', path); const L = pe.getTotalLength(); pts = []; for (let i = 0; i <= 240; i++) { const p = pe.getPointAtLength(L * i / 240); pts.push([p.x, p.y]); } }
+  const tyres = (() => { try { const got = new Set(); for (const x of Object.values(w?.sessions || {})) for (const st of Object.values(x?.game?.tyreSets?.sets || {})) if (st?.actual >= 16 && st.actual <= 22) got.add(st.actual); const C = { 16: 5, 17: 4, 18: 3, 19: 2, 20: 1, 21: 0, 22: 6 }; return [...got].sort((a, b) => C[b] - C[a]).slice(0, 3).map(v => C[v]); } catch { return []; } })();
+  const lastWin = (() => { for (let j = s.index - 1; j >= 0; j--) { const ps = c.seasons[j], pr = ps && activeRounds(ps).find(x => trackOf(x) === tid), wd = pr && ps.weekends[pr.id]?.sessions?.R?.results?.[0]?.d; if (wd) return up(lastName(dName(ps, wd))); } const h = T.history?.[0]; return h ? h[1] : ''; })();
+  return { s, r, k, ri, year: s.year, gp: up(gpTitle(r)), country: up(T.country || r.venue || r.name), city: T.city || r.venue || '', drivers, cars, carIds, logo: await img(gfxLogoUrl()), feat: typeof worldFeaturesLow === 'function' ? worldFeaturesLow() : null, at: ci ? [ci.lon, ci.lat] : null, from: pc ? [pc.lon, pc.lat] : null,
+    pts, km: T.km, laps: T.laps ? Math.round(T.laps * (raceLength(s, rid) || 100) / 100) : '', corners: T.corners, record: T.record, lastWin, tyres, sprint: k === 'SPR' };
+}
+/** How long each section is: the title sequence and the intro fill their parts of the song (or a set length without one); the grid, a pair at a time. */
+function bcLens(B, th) {
+  const m = th?.marks, title = m && m.length === 4 ? m[1] - m[0] : 30, intro = m && m.length === 4 ? m[2] - m[1] : m?.length === 3 ? m[1] - m[0] : 26;
+  return { title: Math.max(12, title), intro: Math.max(14, intro), grid: BC.pair * (1 + Math.ceil(B.drivers.length / 2)) };
+}
+const bcFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
+const bcFirst = () => { const cs = getComputedStyle(document.body); return [cs.getPropertyValue('--font-first').trim() || bcFont(), +cs.getPropertyValue('--first-scale') || 1]; };
+const bcCl = (v) => Math.max(0, Math.min(1, v)), bcOut = (v) => 1 - (1 - bcCl(v)) ** 3;
+/** Our texture: a dot grid and two bars drifting across. */
+function bcTex(g, W, H, t, col = 'rgba(225,6,0,.16)') {
+  const q = W / 100; g.save(); g.fillStyle = 'rgba(255,255,255,.06)'; for (let y = q * 0.6; y < H; y += q * 1.2) for (let x = q * 0.6; x < W; x += q * 1.2) g.fillRect(x, y, q * 0.12, q * 0.12);
+  for (const [y, h, sp] of [[0.18, 7, 1], [0.64, 3, -0.7]]) { const x = ((t * sp * 0.06) % 1 + 1) % 1 * W * 1.6 - W * 0.6, gr = g.createLinearGradient(x, 0, x + W, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.setTransform(1, 0, -0.45, 1, 0, 0); g.fillRect(x, H * y, W, h * q); g.setTransform(1, 0, 0, 1, 0, 0); }
+  g.restore();
+}
+function bcLogo(g, W, H, B, cx, cy, h) { const L = B.logo; if (L) { const w = L.width * h / L.height; g.drawImage(L, cx - w / 2, cy - h / 2, w, h); } else { g.font = `900 italic ${h * 0.8}px ${bcFont()}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText('PITWALL', cx, cy); } }
+/** The logo screen: the title sequence ends on it and the race intro starts on it (z: how far it's grown or shrunk). */
+function bcLogoScreen(g, W, H, B, t, z = 1, a = 1) { g.fillStyle = '#0d0e13'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.globalAlpha = a; bcLogo(g, W, H, B, W / 2, H / 2, H * 0.16 * z); g.globalAlpha = 1; }
+/** A picture, cover-fitted, anchored at its bottom. */
+function bcPic(g, im, x, y, w, h, fx = 0.5) { if (!im) return; const k = Math.max(w / im.width, h / im.height) * 0.98, iw = im.width * k, ih = im.height * k; g.drawImage(im, x + (w - iw) * fx, y + h - ih, iw, ih); }
+
+/* ---- the title sequence ---- */
+function bcTitlePlan(B, len) {
+  const lead = B.drivers.find(x => x.d === (B.carIds[0])), rest = B.drivers.filter(x => x !== lead), rnd = seeded('bct' + B.s.index + B.r.id), L = rest.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]); if (lead) L.push(lead);
+  const room = len - BC.logo, per = BC.slot, carEvery = 3, fit = Math.max(3, Math.floor(room / (per + BC.car / carEvery))), list = L.slice(-fit), shots = []; let t = 0;
+  list.forEach((x, j) => { if (j && j % carEvery === 0 && B.cars.cars) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } shots.push({ x, t0: t, t1: t + per }); t += per; });
+  const k = room / Math.max(1, t); for (const s of shots) { s.t0 *= k; s.t1 *= k; } return shots;
+}
+function bcTitleDraw(g, W, H, B, t, len) {
+  const P = B.titlePlan ||= bcTitlePlan(B, len), q = W / 100, font = bcFont(), [ff, fs] = bcFirst();
+  if (t >= len - BC.logo) { const u = t - (len - BC.logo); bcLogoScreen(g, W, H, B, t, 1.35 - 0.35 * bcOut(u / 0.4), bcCl(u / 0.25)); if (u < 0.2) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - u / 0.2)})`; g.fillRect(0, 0, W, H); } return; }
+  const sh = P.find(x => t >= x.t0 && t < x.t1) || P[P.length - 1], u = (t - sh.t0) / (sh.t1 - sh.t0), zoom = 1.08 - 0.08 * u;
+  g.fillStyle = '#07080b'; g.fillRect(0, 0, W, H); g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-W / 2, -H / 2);
+  if (sh.car) { // a close-up: the car, big and cropped, sliding past in a red glow
+    const rg = g.createRadialGradient(W * 0.55, H * 0.55, 0, W * 0.55, H * 0.55, W * 0.6); rg.addColorStop(0, 'rgba(225,6,0,.45)'); rg.addColorStop(1, 'rgba(5,5,7,1)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    const im = tfCarPic(B.cars, sh.car, sh.az, 8); if (im) { const w = W * 1.9, h = w / 2, x = -W * 0.45 + (u - 0.5) * -W * 0.25; g.globalAlpha = 0.25; g.drawImage(im, x - q * 3, H * 0.55 - h / 2, w, h); g.globalAlpha = 1; g.drawImage(im, x, H * 0.55 - h / 2, w, h); }
+  } else { // a driver: their colour, their name across the screen behind them, then in front
+    const x = sh.x, rg = g.createRadialGradient(W * 0.68, H * 0.6, 0, W * 0.68, H * 0.6, W * 0.5); rg.addColorStop(0, x.tc + '66'); rg.addColorStop(1, 'rgba(7,8,11,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, x.tc + '22');
+    g.font = `900 italic ${22 * q}px ${font}`; g.textBaseline = 'top'; g.textAlign = 'left'; g.lineWidth = 0.15 * q; g.strokeStyle = 'rgba(255,255,255,.08)'; g.strokeText(x.last, -2 * q + u * 4 * q, 8 * q);
+    if (x.pic) { const k = H * 0.9 / x.pic.height, iw = x.pic.width * k; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 3 * q; g.drawImage(x.pic, W * 0.68 - iw / 2, H * 0.08, iw, H * 0.9); g.shadowBlur = 0; } /* (the whole driver, never cropped) */
+    const a = bcOut(u / 0.25); g.globalAlpha = a; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.save(); g.translate(30 * q, 24.5 * q); g.rotate(-0.1); g.font = `${3.8 * q * fs}px ${ff}`; g.fillStyle = x.tc; g.fillText(x.first, 0, 0); g.restore();
+    g.font = `900 italic ${6.4 * q}px ${font}`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = q; g.fillText(x.last, 33 * q - (1 - a) * 3 * q, 31 * q); g.shadowBlur = 0;
+    g.font = `700 ${1.3 * q}px ${font}`; g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText(`${x.num}  ·  ${x.team}`, 33 * q, 34.5 * q); g.globalAlpha = 1;
+  }
+  g.restore(); if (u < 0.12) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.12})`; g.fillRect(0, 0, W, H); }
+}
+
+/* ---- the race intro ---- */
+function bcIntroDraw(g, W, H, B, t, len) {
+  const q = W / 100, font = bcFont(), cut = [1.3, 5.3, 12.5], tyre = B.tyres.length || 3, trk = len - cut[2] - 5;
+  if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
+  g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t);
+  if (t < cut[1]) { // the title card
+    const u = (t - cut[0]) / (cut[1] - cut[0]), a = bcOut(u / 0.15) * (1 - bcCl((u - 0.9) / 0.1)); g.globalAlpha = a; g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.32, 1, 0, 0); g.fillRect(W * 0.8 + H * 0.32 * 0.5, 0, q * 0.9, H); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(B.sprint ? 'FORMULA 1 · SPRINT' : 'FORMULA 1', W / 2, H * 0.32);
+    const words = B.gp.replace(' GRAND PRIX', '').trim(); g.fillStyle = '#fff'; g.font = `900 italic ${6 * q}px ${font}`; g.fillText(words, W / 2, H * 0.44); g.fillText('GRAND PRIX', W / 2, H * 0.56);
+    g.fillStyle = '#e10600'; g.font = `600 ${1.6 * q}px ${font}`; g.fillText(String(B.year).split('').join(' '), W / 2, H * 0.68); g.globalAlpha = 1; return;
+  }
+  if (t < cut[2]) { // the globe, turning from the last round to this one
+    const u = (t - cut[1]) / (cut[2] - cut[1]), to = B.at || [0, 0], fr = B.from || [to[0] - 60, to[1] - 10], e = bcOut(u / 0.6), rot = [-(fr[0] + (to[0] - fr[0]) * e), -(fr[1] + (to[1] - fr[1]) * e) * 0.7, 0];
+    const R0 = H * 0.36, cx = W / 2, cy = H * 0.46; if (window.d3 && B.feat) { const pr = d3.geoOrthographic().rotate(rot).translate([cx, cy]).scale(R0).clipAngle(90), pa = d3.geoPath(pr, g);
+      const sea = g.createRadialGradient(cx - R0 * 0.3, cy - R0 * 0.3, 0, cx, cy, R0); sea.addColorStop(0, '#1d4f86'); sea.addColorStop(1, '#0a2244'); g.beginPath(); g.arc(cx, cy, R0, 0, Math.PI * 2); g.fillStyle = sea; g.fill();
+      g.beginPath(); pa(d3.geoGraticule10()); g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1; g.stroke();
+      for (const f of B.feat) { g.beginPath(); pa(f); g.fillStyle = f.cc && f.cc === A.country[D.TRACKS[trackOf(B.r)]?.country] ? '#e10600' : '#2c4a33'; g.fill(); g.strokeStyle = 'rgba(0,0,0,.35)'; g.stroke(); }
+      if (B.at) { const p = pr(B.at); if (p) { const pu = (t * 1.5) % 1; g.beginPath(); g.arc(p[0], p[1], q * 0.5, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(p[0], p[1], q * (0.6 + pu * 2.4), 0, Math.PI * 2); g.strokeStyle = `rgba(255,255,255,${1 - pu})`; g.lineWidth = q * 0.2; g.stroke(); } }
+      const hl = g.createRadialGradient(cx, cy, R0 * 0.9, cx, cy, R0 * 1.25); hl.addColorStop(0, 'rgba(80,140,255,.0)'); hl.addColorStop(0.25, 'rgba(80,140,255,.25)'); hl.addColorStop(1, 'rgba(80,140,255,0)'); g.fillStyle = hl; g.fillRect(0, 0, W, H); }
+    const a = bcOut((u - 0.55) / 0.2); g.globalAlpha = a; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#e10600'; g.font = `600 ${1.5 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1}`.split('').join(' '), W / 2, H * 0.74);
+    g.fillStyle = '#fff'; g.font = `900 italic ${6 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = q; g.fillText(B.country, W / 2, H * 0.82); g.shadowBlur = 0; g.fillStyle = '#bbb'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(up2(B.city).split('').join(' '), W / 2, H * 0.89);
+    if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${1.8 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.94); } g.globalAlpha = 1; return;
+  }
+  if (t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; }
+  // the tyres for the weekend
+  const u = (t - cut[2] - trk) / 5, CO = { SOFT: '#e10600', MEDIUM: '#f5c400', HARD: '#eeeeee' }, names = ['SOFT', 'MEDIUM', 'HARD'], cs = B.tyres.length === 3 ? B.tyres : [];
+  names.forEach((nm, j) => { const a = bcOut((u - j * 0.08) / 0.2), cx = W * (0.3 + j * 0.2), cy = H * 0.46, R = H * 0.15; g.globalAlpha = a; g.save(); g.translate(cx, cy + (1 - a) * q * 4);
+    g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fillStyle = '#111114'; g.fill(); g.beginPath(); g.arc(0, 0, R * 0.62, 0, Math.PI * 2); g.lineWidth = R * 0.05; g.strokeStyle = CO[nm]; g.stroke(); g.beginPath(); g.arc(0, 0, R * 0.5, 0, Math.PI * 2); g.fillStyle = '#1a1a1e'; g.fill();
+    g.textAlign = 'center'; g.fillStyle = CO[nm]; g.font = `800 italic ${1.8 * q}px ${font}`; g.fillText(nm, 0, R + 3.5 * q); if (cs[j]) { g.fillStyle = '#aaa'; g.font = `600 ${1.1 * q}px ${font}`; g.fillText(`C${cs[j]}`, 0, R + 5.6 * q); } g.restore(); });
+  g.globalAlpha = 1; g.textAlign = 'center'; g.fillStyle = '#aaa'; g.font = `600 ${1.2 * q}px ${font}`; g.fillText('THE TYRES FOR THE WEEKEND'.split('').join(' '), W / 2, H * 0.14);
+}
+const up2 = (t) => String(t || '').toUpperCase();
+/** The circuit: tilted back, drawn in, then its three sectors, then its corners, with its numbers along the bottom. */
+function bcTrackDraw(g, W, H, B, t, len) {
+  const q = W / 100, font = bcFont(), P = B.pts; g.fillStyle = '#12151b'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, 'rgba(255,255,255,.05)');
+  if (P) {
+    const spin = -0.25 + t / len * 0.5, tilt = 0.55, sc = H * 0.0078, cx = W / 2, cy = H * 0.44, pj = ([x, y]) => { const X = x - 50, Y = y - 50, rx = X * Math.cos(spin) - Y * Math.sin(spin), ry = X * Math.sin(spin) + Y * Math.cos(spin), f = 1 + ry * 0.004; return [cx + rx * sc * f, cy + ry * sc * tilt * f]; };
+    const S = P.map(pj), draw = (a, b, col, wd) => { g.beginPath(); for (let i = a; i <= b; i++) { const p = S[Math.min(S.length - 1, i)]; i === a ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]); } g.strokeStyle = col; g.lineWidth = wd; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); };
+    g.save(); g.translate(0, q * 1.2); draw(0, S.length - 1, 'rgba(0,0,0,.5)', q * 1.6); g.restore(); // (its shadow)
+    const grow = bcCl(t / (len * 0.25)), n = Math.round(grow * (S.length - 1)); draw(0, S.length - 1, '#2a2e38', q * 1.4); draw(0, n, '#f2f2f2', q * 0.9);
+    const sec = bcCl((t - len * 0.3) / (len * 0.25)), third = Math.floor((S.length - 1) / 3), cols = ['#e10600', '#2f7cf6', '#f5c400'];
+    if (sec > 0) for (let j = 0; j < 3; j++) { const e = Math.round(third * j + third * bcCl(sec * 3 - j)); if (e > third * j) draw(third * j, e, cols[j], q * 0.6); if (sec * 3 > j + 0.5) { const m = S[third * j + Math.floor(third / 2)]; g.save(); g.translate(m[0], m[1] - q * 2.4); g.transform(1, 0, -0.2, 1, 0, 0); g.fillStyle = cols[j]; g.font = `800 ${1 * q}px ${font}`; const w = g.measureText(`SECTOR ${j + 1}`).width + q; g.fillRect(-w / 2, -q * 0.9, w, q * 1.8); g.fillStyle = j === 2 ? '#000' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`SECTOR ${j + 1}`, 0, 0); g.restore(); } }
+    const cor = bcCl((t - len * 0.62) / (len * 0.25)), nc = B.corners || 0;
+    if (cor > 0 && nc) { // the corners: where the line turns most, in order round the lap
+      const turn = S.map((p, i) => { const a = S[(i - 4 + S.length) % S.length], b = S[(i + 4) % S.length]; const v1 = [p[0] - a[0], p[1] - a[1]], v2 = [b[0] - p[0], b[1] - p[1]]; return Math.abs(Math.atan2(v1[0] * v2[1] - v1[1] * v2[0], v1[0] * v2[0] + v1[1] * v2[1])); });
+      const picks = []; for (const i of turn.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1])) { if (picks.length >= nc) break; if (picks.every(j => Math.min(Math.abs(j - i), S.length - Math.abs(j - i)) > 5)) picks.push(i); } picks.sort((a, b) => a - b);
+      picks.forEach((i, k) => { if (k / picks.length > cor) return; const p = S[i]; g.fillStyle = '#e10600'; g.fillRect(p[0] - q * 0.9, p[1] - q * 2.6, q * 1.8, q * 1.6); g.fillStyle = '#fff'; g.font = `800 ${0.95 * q}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k + 1), p[0], p[1] - q * 1.8); });
+    }
+    const st = S[0]; g.fillStyle = '#fff'; g.beginPath(); g.arc(st[0], st[1], q * 0.45, 0, Math.PI * 2); g.fill();
+  }
+  // the numbers along the bottom
+  const a = bcOut((t - 0.6) / 0.5), cells = [['LAPS', String(B.laps || '—')], ['CIRCUIT LENGTH', B.km ? `${B.km} km` : '—'], ['LAP RECORD', B.record ? `${B.record[0]}` : '—'], ['LAST WINNER HERE', B.lastWin || '—']], x0 = W * 0.18, cw = W * 0.64 / cells.length, y0 = H * 0.84;
+  g.globalAlpha = a; g.fillStyle = 'rgba(12,13,17,.94)'; g.fillRect(x0, y0, W * 0.64, H * 0.09); g.fillStyle = '#e10600'; g.fillRect(x0, y0, W * 0.64, q * 0.3);
+  cells.forEach(([l, v], j) => { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#888'; g.font = `600 ${0.85 * q}px ${font}`; g.fillText(l.split('').join(' '), x0 + cw * j + q * 1.2, y0 + q * 1.1); g.fillStyle = '#fff'; g.font = `800 ${1.8 * q}px ${font}`; g.fillText(v, x0 + cw * j + q * 1.2, y0 + q * 2.4); });
+  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `900 italic ${2.6 * q}px ${font}`; g.fillText(up2(D.TRACKS[trackOf(B.r)]?.circuit || B.r.name), W / 2, H * 0.06); g.globalAlpha = 1;
+}
+
+/* ---- the starting grid ---- */
+function bcGridDraw(g, W, H, B, t) {
+  const q = W / 100, font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair);
+  if (j < 0) { // the cover card
+    g.fillStyle = '#101218'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.2, 1, 0, 0); g.fillRect(W / 2 + H * 0.1 - q * 0.5, 0, q, H); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1} · ${B.country}`.split('').join(' '), W / 2, H * 0.38);
+    if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${2.2 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.31); }
+    g.fillStyle = '#fff'; g.font = `900 italic ${5.6 * q}px ${font}`; g.fillText('STARTING GRID', W / 2, H * 0.48); g.save(); g.translate(W / 2, H * 0.58); g.rotate(-0.05); g.fillStyle = '#e10600'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(B.city, 0, 0); g.restore();
+    bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q); bcWipe(g, W, H, u, '#e10600'); return;
+  }
+  const p = Math.max(0, pairs - 1 - Math.min(j, pairs - 1)), L = B.drivers[p * 2], R = B.drivers[p * 2 + 1];
+  const half = (x, k, side) => {
+    const x0 = side ? W / 2 : 0, hw = W / 2; g.save(); g.beginPath(); g.rect(x0, 0, hw, H); g.clip(); const bg = g.createLinearGradient(x0, 0, x0 + hw, H); bg.addColorStop(0, '#1d2029'); bg.addColorStop(1, '#12141a'); g.fillStyle = bg; g.fillRect(x0, 0, hw, H);
+    if (!x) { g.restore(); return; } const gl = g.createRadialGradient(x0 + hw * 0.45, H * 0.7, 0, x0 + hw * 0.45, H * 0.7, hw * 0.8); gl.addColorStop(0, x.tc + '55'); gl.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gl; g.fillRect(x0, 0, hw, H);
+    g.strokeStyle = 'rgba(255,255,255,.025)'; g.lineWidth = q * 0.4; for (let i = -10; i < 30; i++) { g.beginPath(); g.moveTo(x0 + i * q * 3.4, H); g.lineTo(x0 + i * q * 3.4 + H * 0.7, 0); g.stroke(); }
+    if (x.pic) { const ph = H * 2.05, k = ph / x.pic.height, iw = x.pic.width * k, cx = side ? x0 + hw * 0.66 : x0 + hw * 0.34; g.drawImage(x.pic, cx - iw / 2, H * 0.1, iw, ph); } /* (head and shoulders: the picture's top half fills the height) */
+    const n1 = k + 1, posTxt = String(n1), sfx = n1 % 100 >= 11 && n1 % 100 <= 13 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n1 % 10] || 'TH';
+    g.fillStyle = '#e8e8e8'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = `900 italic ${7.5 * q}px ${font}`; const pw = g.measureText(posTxt).width, px = side ? x0 + 6 * q : x0 + hw - 15 * q; g.fillText(posTxt, px, H * 0.62); g.font = `900 italic ${3.2 * q}px ${font}`; g.fillText(sfx, px + pw + 0.4 * q, H * 0.52);
+    // the team down the outer side, its badge centred under it
+    g.save(); const sx = side ? x0 + hw - 2.4 * q : x0 + 2.4 * q; g.translate(sx, H / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d8d8d8'; g.font = `700 ${1.3 * q}px ${font}`; g.fillText(x.team.split('').join(' '), 0, 0); g.restore();
+    if (x.logo) { const lh = 2.4 * q, lw = x.logo.width * lh / x.logo.height; g.drawImage(x.logo, sx - lw / 2, H * 0.72, lw, lh); }
+    g.textAlign = side ? 'right' : 'left'; const nx = side ? x0 + hw - 6 * q : x0 + 9 * q; g.fillStyle = x.tc; g.font = `900 ${4.8 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = q; g.fillText(x.last, nx, H * 0.95); g.shadowBlur = 0;
+    g.save(); g.translate(nx + (side ? -8 * q : 8 * q), H * 0.86); g.rotate(-0.09); g.fillStyle = '#fff'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(x.first, 0, 0); g.restore(); g.restore();
+  };
+  half(L, p * 2, 0); half(R, p * 2 + 1, 1);
+  // the whole grid down the middle: odd places left, even right, the two on screen left out
+  const col = (side) => { const xs = side ? W * 0.516 : W * 0.484 - 7.5 * q; const y = side ? 3 * q : 1 * q, cnt = B.drivers.filter((_, k) => k % 2 === side).length; B.drivers.forEach((x, k) => { if (k % 2 !== side) return; const n = Math.floor(k / 2), yy = n < 5 ? y + n * 3 * q : H - (cnt - n) * 3 * q - (side ? 0 : 2 * q); if (k !== p * 2 && k !== p * 2 + 1) { g.strokeStyle = '#d6c34a'; g.lineWidth = q * 0.12; g.beginPath(); g.moveTo(xs, yy + 2.2 * q); g.lineTo(xs, yy); g.lineTo(xs + 7.5 * q, yy); g.lineTo(xs + 7.5 * q, yy + 2.2 * q); g.stroke();
+    g.fillStyle = '#eee'; g.font = `700 ${1.15 * q}px ${font}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(k + 1), xs + 0.5 * q, yy + 1.2 * q); g.beginPath(); g.arc(xs + 3 * q, yy + 1.2 * q, 0.45 * q, 0, Math.PI * 2); g.fillStyle = x.tc; g.fill(); g.textAlign = 'right'; g.fillStyle = '#eee'; g.fillText(x.abbr, xs + 7.1 * q, yy + 1.2 * q); } }); };
+  col(0); col(1);
+  g.fillStyle = '#c8150e'; for (const [a, b] of [[0, 0.32], [0.68, 1]]) { g.fillRect(W / 2 - 1.8 * q, H * a, 1.3 * q, H * (b - a)); g.fillRect(W / 2 + 0.5 * q, H * a, 1.3 * q, H * (b - a)); }
+  g.save(); g.translate(W / 2, H / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#d6c34a'; g.font = `800 ${1.6 * q}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(B.sprint ? 'SPRINT GRID' : 'STARTING GRID', 0, 0); g.restore();
+  bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q);
+  if (j < pairs - 1) bcWipe(g, W, H, u, L?.tc || '#e10600');
+}
+/** Between pairs: bars of dots in the outgoing team's colour sweep across and away. */
+function bcWipe(g, W, H, u, col) {
+  const d = BC.wipe / BC.pair, v = (u - (1 - d)) / d; if (v <= 0 || v >= 1) return; const q = W / 100;
+  [[0, 0.3, 0.34], [0.08, 0.44, 0.6], [0, 0.58, 0.3], [0.62, 0.3, 0.38], [0.44, 0.44, 0.56], [0.66, 0.58, 0.34]].forEach(([x, y, w], i) => {
+    const dir = i % 2 ? 1 : -1, off = v < 0.45 ? (1 - v / 0.45) * dir * W * 0.6 : v > 0.55 ? -(v - 0.55) / 0.45 * dir * W * 0.6 : 0, a = v < 0.45 ? v / 0.45 : v > 0.55 ? 1 - (v - 0.55) / 0.45 : 1;
+    const X = W * x + off, Y = H * y, bw = W * w, bh = q * 11; g.globalAlpha = a; g.fillStyle = col; g.fillRect(X + bw * 0.12, Y, bw * 0.76, bh); g.globalAlpha = a * 0.9; for (let yy = Y; yy < Y + bh; yy += q * 0.9) for (let xx = X; xx < X + bw; xx += q * 0.9) { if (xx > X + bw * 0.12 && xx < X + bw * 0.88) continue; g.beginPath(); g.arc(xx, yy, q * 0.34, 0, Math.PI * 2); g.fill(); } });
+  g.globalAlpha = 1;
+}
+/** One of the sections at a moment (u: seconds into it). */
+function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-title') bcTitleDraw(g, W, H, B, u, B.lens.title); else if (part === 'bc-intro') bcIntroDraw(g, W, H, B, u, B.lens.intro); else bcGridDraw(g, W, H, B, u); } finally { g.restore(); } }
+
+/* ---- the 30-minute extended highlights: an MP4 to keep, never posted ---- */
+const XH = { len: 1800, busy: false };
+/** The song under it all: the title sequence and the intro from the theme, the grid part looped under the grid and again under the results; nothing under the race. */
+function bcSong(T0, T1, L, at) {
+  const sr = 48000, n = Math.ceil(at.dur * sr), ch = 2, out = new AudioBuffer({ length: n, numberOfChannels: ch, sampleRate: sr });
+  const put = (src, a, b, t0, len, fadeIn = 0.05, fadeOut = 1.2, loop = false) => { if (!src || b <= a) return; const S = src.buf, rs = S.sampleRate / sr;
+    for (let c = 0; c < ch; c++) { const I = S.getChannelData(Math.min(c, S.numberOfChannels - 1)), O = out.getChannelData(c), seg = b - a;
+      for (let i = 0, N = Math.floor(len * sr); i < N; i++) { let u = i / sr; if (loop) u %= seg; else if (u >= seg) break; const j = Math.floor((a + u) * S.sampleRate), o = Math.floor(t0 * sr) + i; if (o >= n) break; const fi = Math.min(1, i / sr / fadeIn), fo = Math.min(1, (len - i / sr) / fadeOut); O[o] += (I[j] || 0) * Math.min(fi, fo) * 0.9; } } };
+  const m = T0?.marks; if (m) put(T0, m[0], m[1], 0, L.title, 0.05, 0.3);
+  const I = T1?.marks?.length === 3 ? T1 : T0, mi = I?.marks, o = I === T1 && T1?.marks?.length === 3 ? 0 : 1;
+  if (mi) { put(I, mi[o], mi[o + 1], L.title, L.intro, 0.05, 0.3); put(I, mi[o + 1], mi[o + 2], L.title + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, mi[o + 1], mi[o + 2], at.end, at.dur - at.end, 1.2, 2.5, true); }
+  return out;
+}
+async function xhMake(s, rid, k = 'R') {
+  if (XH.busy || MT.busy) return; const c = career(), r = s.calendar.find(y => y.id === rid), key = reelKey(s, r, k); if (!key) { toast('This race has no recording'); return; }
+  XH.busy = true; XH.stop = false;
+  modal(`<div class="modal-h"><h2>Making the extended highlights</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
+  const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
+  let C = null;
+  try {
+    const T0 = await thLoad('race').catch(() => null), T1 = k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (XH.stop) return;
+    const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); if (k === 'SPR' && T1 && T1 !== T0) B.lens.intro = Math.max(14, T1.marks[1] - T1.marks[0]); /* (a Sprint: the theme's title sequence, its own song's intro) */
+    say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
+    const end = await reelEndPrep(s, rid, k).catch(() => null), open = B.lens.title + B.lens.intro + B.lens.grid;
+    say('Picking the moments…', 0.05); const plan = reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len - open - (end?.dur || 0)) }));
+    const parts = [{ gfx: 'bc-title', from: 0, to: B.lens.title, at: 0, label: '' }, { gfx: 'bc-intro', from: 0, to: B.lens.intro, at: B.lens.title, label: '' }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: B.lens.title + B.lens.intro, label: '' }];
+    for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
+    const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
+    clipEnd(); C = R3.clip = { bc: B, end, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
+    TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
+    const song = (T0 || T1) ? bcSong(T0, T1, B.lens, { dur, end: endAt }) : null;
+    const [vw, vh] = clipSize(), bits = 8e6 / Math.max(0.5, vw * vh / (1920 * 1080)); /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
+    const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
+    if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-extended-highlights.mp4`); closeModal(); toast('Your extended highlights are saved');
+  } catch (e) { console.error(e); toast('The extended highlights couldn’t be made: ' + e.message); }
+  finally { XH.busy = false; if (C && R3.clip === C) clipEnd(); if (document.querySelector('.mt-making')) closeModal(); }
+}
+const BC_ACTIONS = {
+  'xh-make'(el) { const s = career().seasons[+el.dataset.si]; if (s) xhMake(s, el.dataset.rid, el.dataset.k || 'R'); },
+  'xh-stop'() { XH.stop = true; if (R3.clip?.id?.startsWith('xh:')) clipEnd(); },
+};

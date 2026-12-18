@@ -71,8 +71,8 @@ function reelMoments(rp) {
 }
 /** A race's highlights: { parts, dur, chapters: [{ at, label }] }, the parts in race order as a video plays them (14d). */
 function reelPlan(rp) { return reelWith(rp, () => reelPlanOf(rp)); }
-function reelPlanOf(rp) {
-  const s = rp.s, r = rp.r, M = reelMoments(rp), smp = rp.data.samples, L = Math.max(90, HL.min * raceLength(s, r.id) / 100), nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
+function reelPlanOf(rp, o = {}) {
+  const s = rp.s, r = rp.r, M = reelMoments(rp), smp = rp.data.samples, ext = !!o.len, L = o.len || Math.max(90, HL.min * raceLength(s, r.id) / 100), nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
   const row = (i, t) => smp[replayIdx(Math.max(0, t))].f.find(x => x[0] === i);
   // lights out: the leader away, then whoever gained most on the first lap
   const t0 = M.start, len0 = Math.max(20, L * 0.1), pole = smp[replayIdx(t0)].f.find(x => x[1] === 1)?.[0] ?? rp.data.meta.player; const l1 = smp.find(S => S.f.some(x => x[1] === 1 && x[2] >= 2))?.t ?? t0 + 90;
@@ -82,7 +82,13 @@ function reelPlanOf(rp) {
   const used = [...head, ...tail].map(p => [p.from, p.to]), budget = L - used.reduce((a, [f, t]) => a + t - f, 0);
   const free = (f, t) => used.every(([a, b]) => t + 2 <= a || f - 2 >= b);
   // the best moments, spread over the race: each counts for less with others close to it
-  const pool = M.list.slice(), pick = []; let total = 0;
+  let pool = M.list.slice(); const pick = []; let total = 0;
+  if (ext) { // the extended kind: longer before and after each, and a fight between two shown whole (passes and back within a minute of each other)
+    pool = pool.map(m => m.seq ? m : { ...m, from: Math.max(0, m.from - 6), to: Math.min(rp.dur, m.to + 5) }); const key = (m) => m.ids.length > 1 ? m.ids.slice(0, 2).sort().join('|') : null, by = new Map();
+    for (const m of pool.slice().sort((a, b) => a.t - b.t)) { const k = key(m); if (!k || m.seq || !/pass|battle|contact/.test(m.kind)) continue; const L0 = by.get(k) || by.set(k, []).get(k), run = L0[L0.length - 1]; if (run && m.t - run[run.length - 1].t <= 60) run.push(m); else L0.push([m]); }
+    for (const runs of by.values()) for (const run of runs) { if (run.length < 2) continue; const f = Math.min(...run.map(m => m.from)), t = Math.max(...run.map(m => m.to)), b = run.reduce((x, y) => y.score > x.score ? y : x);
+      pool = pool.filter(m => !run.includes(m)); pool.push({ ...b, from: f, to: t, score: run.reduce((a, m) => a + m.score, 0), label: `${nm(run[0].ids[0])} v ${nm(run[0].ids[1])}: the whole fight` }); }
+  }
   // every move for the lead first (the eventual winner's before any other), whatever else there is
   for (const m of pool.filter(x => x.lead).sort((a, b) => b.score - a.score)) { if (total >= budget || !free(m.from, m.to)) continue; pool.splice(pool.indexOf(m), 1); pick.push(m); used.push([m.from, m.to]); total += m.to - m.from; }
   while (total < budget && pool.length) {
@@ -92,6 +98,11 @@ function reelPlanOf(rp) {
   }
   // too few: each a little longer (the run-up to it, and after)
   for (let k = 0; k < 6 && total < budget && pick.length; k++) for (const m of pick) { if (total >= budget || m.seq) continue; const u = used.find(x => x[0] === m.from && x[1] === m.to); const f = Math.max(0, m.from - 2), t = Math.min(rp.dur, m.to + 2); u[0] = -1e9; u[1] = -1e9; if (free(f, t)) { total += (m.from - f) + (t - m.to); m.from = f; m.to = t; } u[0] = m.from; u[1] = m.to; }
+  // the extended kind, still short: the whole fastest lap, then pit stops (the front of the field first)
+  if (ext) { const RM = replayMoments(), fl = RM.find(e => e.kind === 'fl');
+    if (fl && total < budget) { const i = fl.ids[0], lt = (rp.data.laps?.[i]?.[fl.lap - 1]?.[0] || 90000) / 1000, f = Math.max(0, fl.t - lt - 2), t = Math.min(rp.dur, fl.t + 3); if (free(f, t)) { pick.push({ t: fl.t, i, ids: [i], from: f, to: t, score: 0, label: `${nm(i)}: the fastest lap of the race` }); used.push([f, t]); total += t - f; } }
+    for (const e of RM.filter(e => e.kind === 'pit').map(e => ({ e, p: smp[replayIdx(e.t)].f.find(x => x[0] === e.ids[0])?.[1] || 99 })).sort((a, b) => a.p - b.p)) { if (total >= budget) break; const f = Math.max(0, e.e.t - 8), t = Math.min(rp.dur, e.e.t + 22); if (!free(f, t)) continue; pick.push({ t: e.e.t, i: e.e.ids[0], ids: e.e.ids, from: f, to: t, score: 0, label: `${nm(e.e.ids[0])} pits` }); used.push([f, t]); total += t - f; }
+  }
   // still too few: the closest fights on track in what's left of the race
   for (let T = t0 + 60; total < budget && T < rp.dur - 30; T += 45) {
     const S = smp[replayIdx(T)]; if (S.sc) continue; const c = S.f.filter(x => x[1] > 1 && x[1] <= 12 && x[7] === 2 && !x[6] && x[5] > 0).sort((a, b) => a[5] - b[5])[0]; if (!c || !free(T - 7, T + 7)) continue;
