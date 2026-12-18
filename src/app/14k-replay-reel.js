@@ -166,6 +166,7 @@ async function reelEndPrep(s, rid) {
     { title: 'Drivers’ Championship', kind: 'drv', rows: drivers, pic: lead && { imgs: [await pic(lead)], num: s.drivers[lead]?.number ?? '', name: up(lastName(dName(s, lead))), team: up(teamOf(s, lead)?.name), tc: teamColor(s, lead), em: dm.decided ? ['World', 'Champion'] : ['Championship', 'Leader'] } },
     { title: 'Constructors’ Championship', kind: 'cons', rows: teams, pic: lT && { imgs: await Promise.all(lT.drivers.slice(0, 2).map(pic)), badge: await logo(lT), num: '', name: '', team: up(lT.name), tc: lT.color || '#5E6A82', em: tm.decided ? [`${year} Champions`.trim(), ''] : ['Leaders', ''] } },
   ];
+  if (career().single) secs.length = 1; /* (a single weekend: the race result only, no championship) */
   let t = 0; for (const x of secs) { x.n = Math.max(1, Math.ceil(x.rows.length / HL_END.rows)); x.t0 = t; t += x.n * HL_END.page + (x.n - 1) * HL_END.scroll; x.t1 = t; }
   await reelImgsReady(s); return { at: 0, dur: t, secs, mark: await img(gfxLogoUrl()), head: `FORMULA 1 ${up(r.name)} ${year}`.trim() };
 }

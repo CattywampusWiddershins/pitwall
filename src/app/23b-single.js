@@ -3,10 +3,10 @@
    driver on that year's grid, any circuit (that year's, any other, or one you add) and whether it's a sprint weekend.
    It's saved like a career as that driver with only that round on the calendar, so the weekend, Live Race and the
    debrief work as they do in a career, without the championship. A single weekend's menu has only Current Weekend,
-   Race Replay and Settings, where the telemetry is set up. A track you add is kept for every save; its outline comes from
+   Stories (the race and what came of it, no standings), Race Replay and Settings, where the telemetry is set up. A track you add is kept for every save; its outline comes from
    practice, as for any track, and is kept for every save too. */
 'use strict';
-const SINGLE_VIEWS = ['now', 'replay', 'settings'];
+const SINGLE_VIEWS = ['now', 'stories', 'replay', 'settings']; // (Stories without the championship: there is none)
 const swSlug = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
 /** The single weekend's part of New Career: the year, the driver, the track and its format. */
 function singleSetupHtml(u) {

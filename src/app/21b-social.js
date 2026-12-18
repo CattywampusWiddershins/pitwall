@@ -233,6 +233,7 @@ function socPosts(c, s) {
     out.push({ id: 'me:' + m.id, seq: at.seq, i: at.i, r: rounds[at.i] || null, acct: socAcct(c, s, 'me'), text: m.text, mine: m, weight: about ? 1.6 : m.about?.rival ? 1.4 : 1, about, rival: m.about?.rival || null, videos: about ? socVideosFor(c, s, about) : [] });
   }
   if (DEV_MODE) out.push(...mtPosts(c, s)); // (highlights and montages: dev mode only for now)
+  if (c.single) { const NO = new Set(['title', 'review', 'rumour', 'record', 'milestone', 'move']); const keep = out.filter(p => !/^(sd|ch|dt|ct|tt|cd):/.test(p.id) && !p.showdown && !NO.has(p.story?.kind) && !NO.has(p.about?.kind) && p.montage?.kind !== 'season' && !/BREAKING/.test(p.text || '')); for (const p of keep) if (p.videos) p.videos = p.videos.filter(v => v.type !== 'standings'); return keep.sort((a, b) => b.seq - a.seq || (b.weight - a.weight)); } /* (a single weekend has no championship: only the race and what came of it) */
   return out.sort((a, b) => b.seq - a.seq || (b.weight - a.weight));
 }
 /**
@@ -242,7 +243,7 @@ function socPosts(c, s) {
  */
 function socAboutOptions(c, s) {
   const out = []; const L = (id) => lastName(gName(s, id));
-  for (const x of socStories(c, s).slice().sort((a, b) => b.seq - a.seq)) {
+  for (const x of socStories(c, s).filter(x => !c.single || x.kind !== 'title' && x.kind !== 'record' && x.kind !== 'milestone').slice().sort((a, b) => b.seq - a.seq)) {
     const where = x.r ? ` · ${x.r.name}` : '';
     if (x.kind === 'quali' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `${/sprint/i.test(x.kicker || '') ? 'Sprint pole' : 'Pole position'}${where}`, group: 'Your season' });
     else if (x.kind === 'race' && x.subject === PLAYER) out.push({ v: 'st:' + x.id, label: `Win${where}`, group: 'Your season' });
@@ -542,6 +543,7 @@ function renderStories() {
   const all = socPosts(c, s); const rounds = activeRounds(s); const nr = nextRound(s);
   const prof = ui.socProfile || null;
   const FIL = [['all', 'Everything', null], ['results', 'Results', ['practice', 'quali', 'race', 'sprint', 'dotd', 'standings', 'friday', 'live', 'battle', 'incident', 'win', 'pole', 'team']], ['interviews', 'Interviews', ['interview', 'pen']], ['title', 'Title fight', ['title', 'preview', 'review', 'rivalry', 'standings']], ['rumours', 'Rumours', ['rumour', 'transfer']], ['records', 'Records', ['record', 'milestone']], ['fans', 'Fans', ['fan']], ['you', 'You', ['me']]];
+  if (c.single) for (let k = FIL.length - 1; k >= 0; k--) if (['title', 'rumours', 'records'].includes(FIL[k][0])) FIL.splice(k, 1); /* (a single weekend: no title fight, rumours or records) */
   const fil = FIL.find(x => x[0] === ui.socFilter) || FIL[0];
   const kindOf = (p) => p.fan ? 'fan' : p.mine ? 'me' : p.kind || p.story?.kind || p.own;
   const rf = ui.storyRound ?? 'all'; const inRound = (p) => rf === 'all' || (rf === 'pre' ? p.i < 0 : p.i === +rf);
@@ -590,7 +592,7 @@ function socTrending(c, s, posts) {
   const st = seasonStats(s); const W = r && gridIds(s).find(id => st[id]?.byRound[r.id]?.r === 1);
   if (W) out.push({ cat: `Trending with ${lastName(gName(s, W))}`, tag: lastName(gName(s, W)), n: 8000 + rnd() * 30000 });
   for (const k of socClashes(c, s).filter(k => k.i === i).slice(0, 1)) out.push({ cat: k.feud ? 'Rivalry · Trending' : 'Contact · Trending', tag: `${lastName(gName(s, k.a))} ${lastName(gName(s, k.b))}`, n: 5000 + rnd() * 20000 });
-  const ds = driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(gName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
+  const ds = c.single ? [] : driverStandings(s); if (ds[0]) out.push({ cat: 'Championship', tag: `#${socHandle(lastName(gName(s, ds[0].id)))}${s.year}`, n: 3000 + rnd() * 12000 });
   return out.slice(0, 4);
 }
 function socTopFollowed(c, s) {

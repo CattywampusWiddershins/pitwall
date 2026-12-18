@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.22.0
+
+Single Weekend:
+- A Single Weekend now has the Stories page, covering the race and everything around it.
+- There's no championship in a Single Weekend, so it has no standings posts, title stories, Title fight tab or championship trend in Stories.
+- The highlights end pages show only the race result.
+- The replay doesn't show the live championship graphic.
+
 ## 8.21.0
 
 Season Montage title section (dev mode):

@@ -245,7 +245,7 @@ function r3Frames() {
 /** Four drivers around the one in view, with the points they're gaining now (the live race's own standings). */
 function r3Champ(el, on) {
   const f = on ? R3.f : null, id = f && RP.idOf(f.i); if (!id) { if (el.innerHTML) el.innerHTML = ''; TV.champAt = null; return; } const key = `${replayIdx(RP.T)}:${id}`; if (TV.champAt === key || TV.champAt && RP.playing && RP.speed > 2 && performance.now() - (TV.champMs || 0) < 500) return; TV.champAt = key; TV.champMs = performance.now();
-  const c = career(), s = RP.s; let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf); } catch { /* no standings for this one */ } if (!S?.rows.length) { el.innerHTML = ''; return; }
+  const c = career(), s = RP.s; if (c.single) { if (el.innerHTML) el.innerHTML = ''; return; } /* (a single weekend has no championship) */ let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf); } catch { /* no standings for this one */ } if (!S?.rows.length) { el.innerHTML = ''; return; }
   const was = Object.fromEntries(S.before.map(x => [x.id, x.pos])), at = S.rows.findIndex(x => x.id === id), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)); const done = (RP.L.field || []).some(x => x.pos === 1 && x.st === 3), say = r3ChampSay(S, s, id, done), who = say.who, t = teamOf(s, who);
   if (!el.querySelector('.tc-rows')) { el.innerHTML = '<div class="tc-tbl"><div class="tc-h">LIVE DRIVERS’ CHAMPIONSHIP <span>| POINTS</span></div><div class="tc-rows"></div></div><div class="tc-face"></div><div class="tc-say"></div>'; el._rows = new Map(); el._at = null; }
   // each driver keeps their row, so it slides to its new place; who comes into the four or leaves them does so over the edge
@@ -290,7 +290,7 @@ function r3Moves() {
   let pairs = new Set(); try { const R = rivalsAt(c, s, ri - 1); pairs = new Set(R.active.filter(p => p.kind === 'driver').map(p => pairKey(p.a, p.b))); for (const [d, a] of Object.entries(R.arch.driver || {})) pairs.add(pairKey(d, a.rival)); } catch { /* no rivals */ }
   const foes = (a, b) => { const p = RP.idOf(a), q = RP.idOf(b); return !!p && !!q && pairs.has(pairKey(p, q)); };
   // who'd be champion (or, with the title still open after this race, who'd lead it) with the order at a moment
-  let pic = null; try {
+  let pic = null; if (!c.single) try {
     const B = liveStandings(c, s, RP.r, { key: RP.k === 'SPR' ? 'SPR' : 'R', field: [] }, RP.idOf); const P = RP.k === 'SPR' ? D.SPRINT_POINTS : D.RACE_POINTS, base = Object.fromEntries(B.rows.map(x => [x.id, x.pts]));
     if (B.canDecide) pic = (k) => { const pts = { ...base }; for (const x of smp[k].f) { const d = RP.idOf(x[0]); if (d && (x[7] === 2 || x[7] === 3)) pts[d] = (pts[d] || 0) + (P[x[1] - 1] || 0); } const r = Object.entries(pts).sort((a, b) => b[1] - a[1]); return r[0][0] + (r[0][1] - r[1][1] > B.after ? '!' : ''); };
   } catch { /* no standings for this one */ }
