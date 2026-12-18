@@ -5,8 +5,9 @@
   is the director's:
   - the pictures: the leading pack through the first half of lap 1, then the action (passes, battles, contact,
     undercuts, retirements, as the highlights find them, the biggest first), never a shot shorter than four seconds, the
-    leader or the closest fight in between. A big pass the pictures missed comes again straight after, as a REPLAY
-    (with the wipe either side), and the race picks up where it was.
+    leader or the closest fight in between. A big pass the pictures missed comes again later, as a REPLAY (with the wipe
+    either side): never within 30 s of it, in a quiet spell found with hindsight (about 3 in 10 may run over other action,
+    the further down the order the better), and the race goes on meanwhile, as on television.
   - the tower: the whole field as always, cycling its modes by itself (mostly the interval, sometimes the gap to the
     leader, now and then the last lap, the fastest lap, tyres or stops), the minibox in it.
   - the graphics, at the top centre one at a time: Race Control (DRS or overtake mode enabled; incidents NOTED, then
@@ -15,7 +16,7 @@
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30 };
+const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -63,8 +64,20 @@ function tbPlanOf(rp0) {
     if (cur && t - cur.from < TBX.minShot && !(want.m && !cur.m && want.m.score > 60)) { cur.to = t + 1; continue; }
     cur = { from: t, to: t + 1, i: want.i, why: want.why, m: want.m || null }; P.shots.push(cur);
   }
-  // REPLAYs: a big pass the pictures didn't have, again a few seconds after it
-  for (const m of M.list) if ((m.kind === 'pass' || m.kind === 'contact') && m.score >= 70 && !P.shots.some(s => s.i === m.i && s.from <= m.t && s.to >= m.t - 1)) { const at = m.t + 5; if (!P.replays.some(r => Math.abs(r.at - at) < 40)) P.replays.push({ at, from: m.t - 7, to: m.t + 3, i: m.i, key: `r${Math.round(m.t)}` }); }
+  // REPLAYs: a big pass the pictures didn't have, shown later with hindsight: 30 s after it at the soonest, where nothing
+  // much is happening; if no such spell, over the least action, the further down the order the better (3 in 10 at most)
+  { const act = M.list.map(m => ({ a: m.from, b: m.to, w: 1.05 - Math.min(20, m.pos || 20) / 20 })); act.push({ a: 0, b: half1 + 20, w: 9 }); /* (the start: never) */
+    const end = (lapStart(n) ?? dur - lapLen) - 5; let over = 0; /* (the last lap: none) */
+    const want = M.list.filter(m => (m.kind === 'pass' || m.kind === 'contact') && m.score >= 70 && !P.shots.some(s => s.i === m.i && s.from <= m.t && s.to >= m.t - 1)).sort((a, b) => a.t - b.t);
+    for (const m of want) {
+      const from = m.t - 7, to = m.t + 3, len = to - from; let best = null;
+      for (let s = Math.ceil(m.t + TBX.rplWait); s <= m.t + TBX.rplWait + TBX.rplLook && s + len < end; s++) {
+        if (P.replays.some(r => s < r.at + (r.to - r.from) + TBX.rplGap && s + len + TBX.rplGap > r.at)) continue;
+        let c = 0; for (const x of act) if (x.a < s + len && x.b > s) c += x.w; const cost = c * 10 + (s - m.t) * 0.01; if (!best || cost < best.cost) best = { s, c, cost };
+      }
+      if (!best || best.c >= 9) continue; if (best.c > 0) { if (over + 1 > Math.max(1, (P.replays.length + 1) * TBX.rplOver)) continue; over++; }
+      P.replays.push({ at: best.s, from, to, i: m.i, key: `r${Math.round(m.t)}` });
+    } P.replays.sort((a, b) => a.at - b.at); }
   // the top centre: Race Control, the fastest lap, retirements (one at a time: whoever's later waits)
   const top = []; const rc = (t, l1, l2, st, cls = '', pri = 2) => top.push({ t, len: TBX.rcLen, kind: 'rc', l1, l2, st, cls, pri });
   const new26 = rp.s.year >= 2026, drs = new26 ? 'OVERTAKE MODE ENABLED' : 'DRS ENABLED';
@@ -102,7 +115,7 @@ function tbTick() {
   const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
-  if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = TB.rpl.back, on = T >= TB.rpl.from - 2; TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
+  if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = Math.min(RP.dur, TB.rpl.back + (TB.rpl.to - TB.rpl.from)), on = T >= TB.rpl.from - 2; /* (the race went on meanwhile) */ TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
   if (!TB.rpl) for (const r of P.replays) if (T < r.at - 2) TB.done.delete(r.key); // (gone back before it: it comes again)
   const i = TB.rpl ? TB.rpl.i : (P.shots.find(s => T >= s.from && T < s.to) || P.shots[P.shots.length - 1])?.i; if (i != null && R3.focus !== i) { R3.focus = i; R3.headSet = false; R3.dirty = true; }
   let md = 'int'; for (const [t, m] of P.tower) if (t <= T) md = m; else break; const k = R3_TOWER.findIndex(x => x[0] === md); if (k >= 0 && TV.mode !== k) TV.mode = k;
@@ -160,12 +173,12 @@ async function tbOpenStart() {
     const B = await bcPrep(rp.s, rp.r.id, rp.k || 'R'); if (!B || TB.open !== O || RP !== rp) { if (TB.open === O) TB.open = null; return; }
     B.lens = bcLens(B, T0); const dl = Math.max(8, B.lens.title - BC.logo), head = dl + BC.logo; B.head = head; B.dl = dl;
     // made beforehand, so it plays without a hitch: the season's racing shots (filmed once a season, see noir.js) and the intro's circuit
-    const box = R3.el?.parentElement, note = document.createElement('div'); note.className = 'tb-prep'; note.textContent = 'Getting the opening ready…'; box?.appendChild(note); const say = (x) => { note.textContent = x; };
+    const box = R3.el?.parentElement, note = document.createElement('div'); note.className = 'tb-prep'; note.innerHTML = '<b>Pre-rendering the opening</b><i></i><small>Getting ready…</small>'; box?.appendChild(note); const say = (x) => { note.lastChild.textContent = x; }; /* (dims the screen: the pictures are made in the 3D under it) */
     try {
       try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
       if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const wait = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
       while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
-      const r = Math.min(2, devicePixelRatio || 1), cw = (R3.el.clientWidth || 1600) * r, ch = (R3.el.clientHeight || 900) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the size they're shown at, 1080 high at most) */
+      const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the full-screen size, 1080 high at most: sharp in full screen, scaled down in the window) */
       try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
       try { B.ty = await tyPrep(B, pw, ph, say); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
       try { B.lg = await op3Logo(1920, 1080, (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (one size: kept on this PC for each logo) */
@@ -193,7 +206,7 @@ function tbOpenFrame() {
   const O = TB.open; if (!O || O.loading) return; if (!R3.el || !RP || !TB.on) { tbOpenEnd(false); return; } if (!R3.el.isConnected) { O.gone ??= performance.now(); if (performance.now() - O.gone > 1500) { tbOpenEnd(false); return; } } else O.gone = null; /* (the replay left: the opening and its song stop) */
   const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return; }
   const k = O.segs.findIndex(s => t >= s.at && t < s.to), s = O.segs[k < 0 ? O.segs.length - 1 : k];
-  if (O.seg !== s) { O.seg = s; // a new shot: the race where it's filmed from
+  if (O.seg !== s) { O.seg = s; R3.el.classList.toggle('tb-air', !!s.air); /* (the fly-over: no names over the cars) */ // a new shot: the race where it's filmed from
     { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }
     R3.dirty = true; }
   const w = R3.el.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (cv) { const r = Math.min(2, devicePixelRatio || 1), W = Math.round(R3.el.clientWidth * r), H = Math.round(R3.el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
@@ -208,7 +221,7 @@ function tbOpenFrame() {
 function tbOpenPause() { const O = TB.open; if (!O || O.loading) return; if (O.paused == null) { O.paused = tbOpenClock(O); O.ctx?.suspend(); RP.playing = false; } else { const t = O.paused; O.paused = null; if (O.ctx) { O.c0 = O.ctx.currentTime - t; O.ctx.resume(); } else O.p0 = performance.now() - t * 1000; O.seg = null; requestAnimationFrame(tbOpenFrame); } replayShow?.(); }
 /** The opening's over (go: the race starts). */
 function tbOpenEnd(go) {
-  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } R3.el?.querySelector('.tb-open')?.remove(); R3.dirty = true;
+  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
   if (RP && !O.loading) { RP.T = 0; R3.src?.seek(0); if (go) { RP.playing = true; replayLoop(); } else RP.playing = false; replayShow?.(); }
 }
 /** The camera over the grid, the intro's last shot (as the highlights' fly-over). */

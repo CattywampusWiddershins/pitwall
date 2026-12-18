@@ -79,7 +79,7 @@ function r3Click(k, v) {
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
-  if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else R3.el.requestFullscreen?.().catch(() => { }); }
+  if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else (R3.el.parentElement || R3.el).requestFullscreen?.().catch(() => { }); }
   if (k === 'scale') r3Scaling(!R3.scaling);
   if (k === 'reset') r3ScaleReset();
   if (k === 'back' || k === 'on') R3.src?.skip?.(k === 'back' ? -1 : 1);

@@ -266,9 +266,11 @@ function tyCam(W, t) {
 /** Before each picture: the tyres placed and the cars out of sight while they're filmed; put away after. */
 function tyFrame(W) {
   if (!TY.rec) { if (W.ty?.on) { for (const T of W.ty.tyres) T.G.visible = false; W.ty.on = false; } return; }
-  const Y = tySet(W); if (!Y) return; Y.on = true; for (const c of R3.drawn) { c.g.visible = false; if (c.trail) c.trail.visible = false; } if (typeof SC3 !== 'undefined' && SC3.on?.g) SC3.on.g.visible = false;
+  const Y = tySet(W); if (!Y) return; Y.on = true; for (const c of R3.drawn) { c.g.visible = false; if (c.trail) c.trail.visible = false; } if (typeof SC3 !== 'undefined' && SC3.on?.g) SC3.on.g.visible = false; op3NoPeople();
   tyPose(Y, TY.rec.t).tyres.forEach((x, k) => { const T = Y.tyres[k]; if (!x) { T.G.visible = false; return; } const p = Y.at(x[0]); T.G.position.set(p.x, p.y + Y.r - 0.012, p.z); T.G.rotation.set(0, Math.atan2(p.dx, p.dz), 0); T.g.rotation.x = x[1]; T.m.userData.u.uBlur.value = x[2]; T.G.visible = true; });
 }
+/** No people: the drivers (drawn apart from their cars) and the pit crews, for shots with the cars hidden. They come back by themselves next frame. */
+function op3NoPeople() { if (typeof DRV !== 'undefined') for (const x of DRV.meshes.values()) x.mesh.visible = false; if (typeof CREW !== 'undefined') for (const rig of CREW.rigs) rig.g.visible = false; }
 /** The Broadcast mode opening's tyres made beforehand, w × h, or null (no 3D of this track, or no car to take them from). */
 async function tyPrep(B, w, h, say) {
   if (!tyOk(B) || !R3.ready) return null; const fps = OP3.fps, n = Math.ceil((BCI.air - BCI.tyres) * fps), ratio = R3.R.getPixelRatio(); R3.busy = true;
