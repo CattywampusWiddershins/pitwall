@@ -1,7 +1,7 @@
 /* ---- Season Montage graphics: the opening over the season's circuits, and the driver banners ---- */
 // (dev mode, as the Highlights Maker: the montage's own parts and an overlay drawn over its race pictures)
 
-const MO = { len: 9, gap: 2.0, speed: 18, up: 16, side: 26, banner: 5.4, minShot: 2.6, flags: 12 };
+const MO = { len: 9, gap: 2.0, speed: 18, up: 16, side: 26, banner: 5.4, minShot: 3.0, flags: 12 };
 
 /** The camera of an opening fly-over: gliding along the track ahead of the cars, high and to one side. null: not one. */
 function moFly(W, f) {
@@ -75,10 +75,10 @@ function moDraw(g, W, H, O, at) {
 
 /** A driver banner, u s in: the dotted team-colour band, red stripes, the first name handwritten over the last, then what they did and the flags of those races. */
 function moBanner(g, W, H, B, u, q, font) {
-  const L = B.len, cl = (v) => Math.max(0, Math.min(1, v)), eo = (v) => 1 - (1 - cl(v)) ** 3, ei = (v) => cl(v) ** 3, out = (d) => 1 - cl((u - (L - 0.45 + d)) / 0.3), R = B.right;
+  const L = B.len, z = Math.min(1, L / MO.banner), cl = (v) => Math.max(0, Math.min(1, v)), eo = (v) => 1 - (1 - cl(v)) ** 3, ei = (v) => cl(v) ** 3, out = (d) => 1 - cl((u - (L - 0.45 + d)) / 0.3), R = B.right;
   const h = 15 * q, Y = B.top ? 3 * q : H - 3 * q - h, X = (x) => R ? W - x : x;
   // the band: in, and out again before the shot ends
-  const bi = eo((u - 0.1) / 0.55) - ei((u - (L - 0.45)) / 0.45), bw = 74 * q, bx = R ? W - bw * bi : -bw + bw * bi;
+  const bi = eo((u - 0.1 * z) / 0.55) - ei((u - (L - 0.45)) / 0.45), bw = 74 * q, bx = R ? W - bw * bi : -bw + bw * bi;
   if (bi > 0) {
     g.save(); g.beginPath(); if (!R) { g.moveTo(bx, Y); g.lineTo(bx + bw, Y); g.lineTo(bx + bw * 0.94, Y + h); g.lineTo(bx, Y + h); } else { g.moveTo(bx + bw * 0.06, Y); g.lineTo(bx + bw, Y); g.lineTo(bx + bw, Y + h); g.lineTo(bx, Y + h); } g.closePath(); g.clip();
     g.fillStyle = B.tc; g.fillRect(bx, Y, bw, h); const gr = g.createLinearGradient(R ? bx + bw : bx, 0, R ? bx : bx + bw, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.35)'); g.fillStyle = gr; g.fillRect(bx, Y, bw, h);
@@ -86,18 +86,19 @@ function moBanner(g, W, H, B, u, q, font) {
     g.restore();
   }
   // the red stripes, growing from the far side
-  const sy = Y + h / 2 - 2.1 * q; [[0, 0.35], [2.6, 0.45]].forEach(([dy, d]) => { const w = eo((u - d) / 0.6) * 66 * q, a = out(-0.05); if (w <= 0 || a <= 0) return; g.globalAlpha = a; g.fillStyle = '#e10600'; const y = sy + dy * q, hh = 1.25 * q; g.beginPath(); if (!R) { g.moveTo(W - w + 0.03 * w, y); g.lineTo(W, y); g.lineTo(W, y + hh); g.lineTo(W - w, y + hh); } else { g.moveTo(0, y); g.lineTo(w * 0.97, y); g.lineTo(w, y + hh); g.lineTo(0, y + hh); } g.closePath(); g.fill(); g.globalAlpha = 1; });
+  g.font = `italic 900 ${6.6 * q}px ${font}`; const nameEnd = 5 * q + g.measureText(B.last).width + 2.2 * q, sx0 = Math.max(34 * q, nameEnd), sw = W - sx0; /* (the stripes start past the name) */
+  const sy = Y + h / 2 - 1.55 * q; [[0, 0.35], [1.85, 0.45]].forEach(([dy, d]) => { const w = eo((u - d * z) / 0.6) * sw, a = out(-0.05); if (w <= 0 || a <= 0) return; g.globalAlpha = a; g.fillStyle = '#e10600'; const y = sy + dy * q, hh = 1.25 * q; g.beginPath(); if (!R) { g.moveTo(W - w + 0.03 * w, y); g.lineTo(W, y); g.lineTo(W, y + hh); g.lineTo(W - w, y + hh); } else { g.moveTo(0, y); g.lineTo(w * 0.97, y); g.lineTo(w, y + hh); g.lineTo(0, y + hh); } g.closePath(); g.fill(); g.globalAlpha = 1; });
   // the white chevron
-  { const a = cl((u - 0.5) / 0.3) * out(-0.1); if (a > 0) { g.globalAlpha = a; g.fillStyle = '#fff'; const cx = R ? W - 1.4 * q - 2.6 * q : 1.4 * q, cw = 2.6 * q, hh = 1.25 * q; for (const dy of [0, 2.6]) { const y = sy + dy * q; g.beginPath(); if (!R) { g.moveTo(cx + cw * 0.3, y); g.lineTo(cx + cw, y); g.lineTo(cx + cw * 0.7, y + hh); g.lineTo(cx, y + hh); } else { g.moveTo(cx, y); g.lineTo(cx + cw * 0.7, y); g.lineTo(cx + cw, y + hh); g.lineTo(cx + cw * 0.3, y + hh); } g.closePath(); g.fill(); } g.globalAlpha = 1; } }
+  { const a = cl((u - 0.5 * z) / 0.3) * out(-0.1); if (a > 0) { g.globalAlpha = a; g.fillStyle = '#fff'; const cx = R ? W - 1.4 * q - 2.6 * q : 1.4 * q, cw = 2.6 * q, hh = 1.25 * q; for (const dy of [0, 1.85]) { const y = sy + dy * q; g.beginPath(); if (!R) { g.moveTo(cx + cw * 0.3, y); g.lineTo(cx + cw, y); g.lineTo(cx + cw * 0.7, y + hh); g.lineTo(cx, y + hh); } else { g.moveTo(cx, y); g.lineTo(cx + cw * 0.7, y); g.lineTo(cx + cw, y + hh); g.lineTo(cx + cw * 0.3, y + hh); } g.closePath(); g.fill(); } g.globalAlpha = 1; } }
   // the names
-  const ly = Y + h * 0.44; { const a = cl((u - 0.55) / 0.45) * out(-0.15), dx = (1 - eo((u - 0.55) / 0.45)) * 3 * q * (R ? 1 : -1); if (a > 0) { g.globalAlpha = a; g.fillStyle = '#fff'; g.font = `italic 900 ${6.6 * q}px ${font}`; g.textAlign = R ? 'right' : 'left'; g.textBaseline = 'middle'; g.fillText(B.last, X(5 * q) + dx, ly); } }
-  { const a = cl((u - 0.85) / 0.5) * out(-0.15); if (a > 0) { const [ff, fs] = bcFirst(); g.save(); g.globalAlpha = a; g.translate(R ? W - 9 * q : 7.5 * q, ly - 4.4 * q); g.rotate(-6 * Math.PI / 180); g.font = `400 ${4.2 * q * fs}px ${ff}`; g.textAlign = R ? 'right' : 'left'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 0.4 * q; g.shadowOffsetY = 0.15 * q; g.fillStyle = B.fc; g.fillText(B.first, 0, 0); g.restore(); } }
+  const ly = Y + h * 0.44; { const a = cl((u - 0.55 * z) / 0.45) * out(-0.15), dx = (1 - eo((u - 0.55 * z) / 0.45)) * 3 * q * (R ? 1 : -1); if (a > 0) { g.globalAlpha = a; g.fillStyle = '#fff'; g.font = `italic 900 ${6.6 * q}px ${font}`; g.textAlign = R ? 'right' : 'left'; g.textBaseline = 'middle'; g.fillText(B.last, X(5 * q) + dx, ly); } }
+  { const a = cl((u - 0.85 * z) / 0.5) * out(-0.15); if (a > 0) { const [ff, fs] = bcFirst(); g.save(); g.globalAlpha = a; g.translate(R ? W - 9 * q : 7.5 * q, ly - 4.4 * q); g.rotate(-6 * Math.PI / 180); g.font = `400 ${4.2 * q * fs}px ${ff}`; g.textAlign = R ? 'right' : 'left'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 0.4 * q; g.shadowOffsetY = 0.15 * q; g.fillStyle = B.fc; g.fillText(B.first, 0, 0); g.restore(); } }
   // what they did: the count, then the flags one after another
-  { const a = cl((u - 1.15) / 0.4) * out(-0.2); if (a > 0) {
+  { const a = cl((u - 1.15 * z) / 0.4) * out(-0.2); if (a > 0) {
     g.globalAlpha = a; g.font = `700 ${0.9 * q}px ${font}`; const kw = g.measureText(B.k).width; g.font = `900 ${2.1 * q}px ${font}`; const vw = g.measureText(B.v).width, bw2 = Math.max(kw, vw) + 1.8 * q, bh = 3.5 * q, by = Y + h - 0.9 * q - bh, bx2 = R ? W - 5.2 * q - bw2 : 5.2 * q;
     g.fillStyle = 'rgba(8,12,30,.55)'; g.beginPath(); g.roundRect ? g.roundRect(bx2, by, bw2, bh, 0.5 * q) : g.rect(bx2, by, bw2, bh); g.fill(); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `700 ${0.9 * q}px ${font}`; g.fillText(B.k, bx2 + bw2 / 2, by + 1.25 * q); g.fillStyle = '#fff'; g.font = `900 ${2.1 * q}px ${font}`; g.fillText(B.v, bx2 + bw2 / 2, by + 3.1 * q);
-    const fw = 2.6 * q, fh = 1.75 * q; B.flags.forEach((im, j) => { const t0 = 1.3 + j * 0.12, v = cl((u - t0) / 0.3) * out(-0.25 + j * 0) ; if (v <= 0 || !im) return; const x = R ? bx2 - 0.8 * q - (j + 1) * (fw + 0.45 * q) + 0.45 * q : bx2 + bw2 + 0.8 * q + j * (fw + 0.45 * q), y = by + (bh - fh) / 2 + (1 - eo((u - t0) / 0.3)) * 0.6 * q; g.globalAlpha = v; g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 0.3 * q; g.drawImage(im, x, y, fw, fh); g.shadowBlur = 0; });
+    const fw = 2.6 * q, fh = 1.75 * q; B.flags.forEach((im, j) => { const t0 = (1.3 + j * 0.12) * z, v = cl((u - t0) / 0.3) * out(-0.25 + j * 0) ; if (v <= 0 || !im) return; const x = R ? bx2 - 0.8 * q - (j + 1) * (fw + 0.45 * q) + 0.45 * q : bx2 + bw2 + 0.8 * q + j * (fw + 0.45 * q), y = by + (bh - fh) / 2 + (1 - eo((u - t0) / 0.3)) * 0.6 * q; g.globalAlpha = v; g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 0.3 * q; g.drawImage(im, x, y, fw, fh); g.shadowBlur = 0; });
     g.globalAlpha = 1;
   } }
 }

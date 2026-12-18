@@ -2,6 +2,12 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.28.0
+
+- Music in montages and under the extended highlights is brought to a set, moderate loudness instead of playing at full strength.
+- Driver banners (dev mode): the red stripes start after the surname, with a smaller gap between them. On short shots the banner comes in quicker, so its stats are fully shown, and it only appears on shots at least 3 seconds long.
+- Reconstructed races (dev mode, behind the scenes): a race with no recording can be simulated so it ends on the real result: the real grid, finishing order and retirements, and the real gaps where known. No button uses it yet.
+
 ## 8.27.0
 
 Season Montage (dev mode):

@@ -189,7 +189,7 @@ async function clipSave() {
 }
 /** Lays a song (as long as the video, silent where it should be) into the sound, brought up to a set loudness. */
 function clipUnder(buf, song) {
-  let pk = 0; for (let c = 0; c < song.numberOfChannels; c++) { const d = song.getChannelData(c); for (let i = 0; i < d.length; i += 7) pk = Math.max(pk, Math.abs(d[i])); } const k = pk > 0 ? 0.85 / pk : 1;
+  const k = sndSongGain(song); /* (to the same loudness as a montage's song) */
   for (let c = 0; c < buf.numberOfChannels; c++) { const O = buf.getChannelData(c), I = song.getChannelData(Math.min(c, song.numberOfChannels - 1)); for (let i = 0, n = Math.min(O.length, I.length); i < n; i++) O[i] = Math.max(-1, Math.min(1, O[i] + I[i] * k)); }
 }
 function clipDownload(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }

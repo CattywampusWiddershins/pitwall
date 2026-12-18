@@ -86,10 +86,16 @@ async function sndRecStart(dur) {
   SND.rec = X; return X;
 }
 /** The sound, made: the engines (as they were told at each moment) and a song under it all, faded out at the end. An AudioBuffer. */
+/** The gain that brings a song to a set loudness under the video (its average, not its peaks: a loud master and a quiet one end up alike). */
+const SND_SONG = 0.1; // the average level a song is brought to (about -20 dB)
+function sndSongGain(buf) {
+  let sq = 0, n = 0, pk = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i += 11) { const v = d[i], a = Math.abs(v); if (a < 0.0005) continue; sq += v * v; n++; if (a > pk) pk = a; } /* (only where it plays: a track that's silent through the race isn't quieter) */ }
+  const rms = Math.sqrt(sq / Math.max(1, n)); return rms > 1e-5 ? Math.min(SND_SONG / rms, 0.95 / Math.max(pk, 1e-5)) : 1;
+}
 async function sndRecFinish(X, dur, song) {
   SND.rec = null; const C = X ? X.ctx : new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000);
   if (X) for (const v of X.v) if (v.set && v.tl.length) new AudioWorkletNode(C, 'pitwall-engine', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { set: v.set, tl: new Float32Array(v.tl) } }).connect(v.f);
-  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); g.gain.setValueAtTime(1, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); s.start(0); }
+  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); const k = sndSongGain(song); g.gain.setValueAtTime(k, 0); g.gain.setValueAtTime(k, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); s.start(0); }
   const B = await C.startRendering(); if (X && !song) { let pk = 0; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i += 3) pk = Math.max(pk, Math.abs(d[i])); } const k = pk > 0 ? Math.min(12, 0.7 / pk) : 1; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } } // (the engines alone: as loud as a video's sound is, not as quiet as they're played beside the app)
   return B;
 }
