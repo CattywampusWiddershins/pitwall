@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.26.0
+
+Season Montage (dev mode):
+- The way into the title fight: the montage's last shot plays on full screen, then shrinks back onto its race's screen at the back of the night scene. Red and white stripes sweep across with "THE FIGHT FOR THE TITLE" and the year, and then the cars set off from the first race. There's no cut from the montage into the graph.
+
 ## 8.25.0
 
 Extended highlights (dev mode):
