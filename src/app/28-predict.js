@@ -361,8 +361,9 @@ function prRecording(B, sim, geo) {
 /** The lap's length, the pace through it, the pit lane and the boxes: from the 3D track once it's read, or a guess before. */
 function prGeo(c, B) {
   const W = R3.world?.tid === B.tid ? R3.world : null; let L = W?.length || 0;
-  if (!L) { const X = B.s.weekends[B.r.id]?.traces; const t = X && Object.values(X).sort((a, b) => (b.spd?.length || 0) - (a.spd?.length || 0))[0]; L = t?.spd?.length ? t.spd.length * (t.bin || 25) : 4500; }
-  const pace = r3Pace(c, B.s, B.r) || ((u) => u);
+  if (!L) { for (const q of [B.s, ...c.seasons]) { for (const y of q.calendar || []) { const X = trackOf(y) === B.tid && q.weekends?.[y.id]?.traces; const t = X && Object.values(X).sort((a, b) => (b.spd?.length || 0) - (a.spd?.length || 0))[0]; if (t?.spd?.length) { L = t.spd.length * (t.bin || 25); break; } } if (L) break; } } /* (a lap of this track, from any season) */
+  if (!L) L = (+D.TRACKS[B.tid]?.km || 0) * 1000 || 4500; /* (else the circuit's length; a reconstruction is worked out again once the 3D track is read) */
+  const pace = r3Pace(c, B.s, B.r) || (W && typeof prPaceGuess === 'function' ? prPaceGuess(W) : null) || ((u) => u); /* (no lap of this track ever recorded: its pace from its corners) */
   let lane = [L - 330, 260], box = (k) => (L - 140 + k * 16 + L) % L;
   if (W?.pits?.length) {
     const toD = (s) => { if (!W.dist) return ((s % L) + L) % L; let a = 0, b = L; for (let k = 0; k < 30; k++) { const m = (a + b) / 2; const v = ((r3Dist(W, m) - s) % W.len + W.len * 1.5) % W.len - W.len / 2; if (v < 0) a = m; else b = m; } return (a + b) / 2; };

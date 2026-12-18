@@ -63,10 +63,11 @@ function sndVoice(X) { const C = X.ctx, n = X.rec ? null : new AudioWorkletNode(
 function sndTell(X, v, m) { if (!X.rec) { v.n.port.postMessage(m); return; } if (m.set) v.set = m.set; else v.tl.push(X.at, m.rpm, m.dop, ...m.g); }
 /** Every picture: who's heard, from where, and how. */
 function sndDraw(dt) {
+  if (typeof GT !== 'undefined' && GT.rec) return; /* (a video's intro, its circuit drawn in 3D: no cars, no sound) */
   const S = R3.src, X = SND.rec || SND; if (!X.ready) { if (sndOn() && S?.playing() && (!S.clip || R3.clip?.reel === 'hl') && !SND.ctx) sndStart(); return; } const C = X.ctx, now = X.rec ? X.at : C.currentTime, set = (p, v, k = 0.03) => { if (isFinite(v)) p.setTargetAtTime(v, now, k); }, sp = X.rec ? 1 : S?.speed() || 1, live = X.rec ? R3.drawn.length > 0 : sndOn() && S?.playing() && (!S.clip || R3.clip?.reel === 'hl' && !(R3.clip.end && R3.clip.at >= R3.clip.end.at)) && !document.hidden && sp <= 2.01 && R3.drawn.length > 0; // (a highlights video plays its cars' sound; a story's and a montage's don't)
   if (!X.rec) set(X.out.gain, live ? SND_MAX * sndVol() ** 2 : 0, live ? 0.05 : 0.04); if (!live) { X.t = null; return; } if (!X.rec && C.state === 'suspended') C.resume();
   const t = S.time(); let gone = X.t == null ? 0 : t - X.t; const jump = X.t == null || gone < 0 || gone > 1; if (jump) gone = 0; X.t = t; const cam = R3.camera, me = R3.seat, right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), cut = X.eye ? X.eye.distanceTo(cam.position) > Math.max(12, 110 * dt * sp * 2) : true; X.eye = cam.position.clone();
-  const L = R3.drawn.filter(c => c.on).map(c => ({ c, d: c === me ? 0 : c.g.position.distanceTo(cam.position) })).sort((a, b) => (b.c === R3.f) - (a.c === R3.f) || a.d - b.d).slice(0, 6).filter(x => x.d < 600 || x.c === R3.f);
+  const P0 = X.rec && R3.clip?.parts?.[R3.clip.part], hush = !!(P0 && (P0.noir || P0.fly?.air)) || (!X.rec && typeof TB !== 'undefined' && !!TB.open); /* (the title sequence's racing and the intro's fly-over: the music only) */ const L = hush ? [] : R3.drawn.filter(c => c.on).map(c => ({ c, d: c === me ? 0 : c.g.position.distanceTo(cam.position) })).sort((a, b) => (b.c === R3.f) - (a.c === R3.f) || a.d - b.d).slice(0, 6).filter(x => x.d < 600 || x.c === R3.f);
   for (const v of X.v) if (v.i != null && !L.some(x => x.c.i === v.i)) { if (!X.rec) v.i = null; set(v.g.gain, 0, 0.05); sndTell(X, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); } // (in a video being made, a voice stays its car's)
   for (const { c, d } of L) {
     const q = S.cars.find(x => x.i === c.i), E = sndEngine(sndName(q || {})); if (!E.set) continue; let v = X.v.find(x => x.i === c.i); if (!v) { v = X.rec ? null : X.v.find(x => x.i == null); if (!v) X.v.push(v = sndVoice(X)); v.i = c.i; v.d = null; } if (v.eng !== E) { v.eng = E; sndTell(X, v, { set: E.set }); }
@@ -95,7 +96,7 @@ function sndSongGain(buf) {
 async function sndRecFinish(X, dur, song) {
   SND.rec = null; const C = X ? X.ctx : new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000);
   if (X) for (const v of X.v) if (v.set && v.tl.length) new AudioWorkletNode(C, 'pitwall-engine', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { set: v.set, tl: new Float32Array(v.tl) } }).connect(v.f);
-  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); const k = sndSongGain(song); g.gain.setValueAtTime(k, 0); g.gain.setValueAtTime(k, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); s.start(0); }
+  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); const k = sndSongGain(song) * thVol(); g.gain.setValueAtTime(k, 0); g.gain.setValueAtTime(k, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); s.start(0); }
   const B = await C.startRendering(); if (X && !song) { let pk = 0; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i += 3) pk = Math.max(pk, Math.abs(d[i])); } const k = pk > 0 ? Math.min(12, 0.7 / pk) : 1; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } } // (the engines alone: as loud as a video's sound is, not as quiet as they're played beside the app)
   return B;
 }

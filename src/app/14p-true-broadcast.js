@@ -47,8 +47,9 @@ function tbPenMark(i, T = RP.T) {
 }
 
 /* ---- the plan: worked out once a race ---- */
-function tbPlan() {
-  if (TB.plan?.rp === RP) return TB.plan; const rp = RP, smp = rp.data.samples, dur = rp.dur, M = reelMoments(rp), P = { rp, shots: [], top: [], low: [], champ: [], replays: [], tower: [] }; TB.plan = P; TB.done = new Set();
+function tbPlan(rp0 = RP) { if (!rp0.tbPlan) reelWith(rp0, () => tbPlanOf(rp0)); return rp0.tbPlan; }
+function tbPlanOf(rp0) {
+  const rp = rp0, smp = rp.data.samples, dur = rp.dur, M = reelMoments(rp), P = { rp, shots: [], top: [], low: [], champ: [], replays: [], tower: [] }; rp.tbPlan = P;
   const lapAt = (t) => Math.max(1, ...smp[smpIdx(smp, Math.max(0, t))].f.map(x => x[1] === 1 ? x[2] : 0)), n = rp.data.meta.totalLaps || lapAt(dur), lapLen = dur / Math.max(1, n);
   const lapStart = (L) => smp.find(S => S.f.some(x => x[1] === 1 && x[2] >= L))?.t;
   // the pictures: second by second, the best moment on (a shot keeps four seconds at least); between them the leader, or the closest fight
@@ -66,7 +67,7 @@ function tbPlan() {
   for (const m of M.list) if ((m.kind === 'pass' || m.kind === 'contact') && m.score >= 70 && !P.shots.some(s => s.i === m.i && s.from <= m.t && s.to >= m.t - 1)) { const at = m.t + 5; if (!P.replays.some(r => Math.abs(r.at - at) < 40)) P.replays.push({ at, from: m.t - 7, to: m.t + 3, i: m.i, key: `r${Math.round(m.t)}` }); }
   // the top centre: Race Control, the fastest lap, retirements (one at a time: whoever's later waits)
   const top = []; const rc = (t, l1, l2, st, cls = '', pri = 2) => top.push({ t, len: TBX.rcLen, kind: 'rc', l1, l2, st, cls, pri });
-  const new26 = (R3.src?.cars || []).some(c => c.year >= 2026), drs = new26 ? 'OVERTAKE MODE ENABLED' : 'DRS ENABLED';
+  const new26 = rp.s.year >= 2026, drs = new26 ? 'OVERTAKE MODE ENABLED' : 'DRS ENABLED';
   const l3 = lapStart(3); if (l3 != null) rc(l3 + 1, 'RACE CONTROL', drs, '', '', 3);
   for (const e of replayMoments()) if (e.kind === 'sc' && /in|ends/i.test(e.label)) { const L = lapAt(e.t), t = lapStart(L + 2); if (t != null && t < dur - 5) rc(t + 1, 'RACE CONTROL', drs, '', '', 3); }
   // (one incident, however many the game rules on: both drivers in a collision are told once, each decision on its own)
@@ -97,8 +98,8 @@ const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
-  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk()) { el.querySelector('.tb')?.replaceChildren(); return; }
-  const P = tbPlan(), T = RP.T; if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
+  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { el.querySelector('.tb')?.replaceChildren(); return; } /* (the opening: its own pictures) */
+  const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
   if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = TB.rpl.back, on = T >= TB.rpl.from - 2; TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
@@ -111,7 +112,7 @@ function tbTick() {
 function tbJump(t, then) { tbWipe(); setTimeout(() => { if (t != null && RP) { RP.T = t; R3.src?.seek(t); } then?.(); }, 380); }
 function tbWipe() { const el = R3.el?.querySelector('.tb-wipe'); if (!el) return; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); TB.wipeAt = performance.now(); }
 /** What the TV overlay shows: { tower, speed, champ, mini, times } (replaces the viewer's own picks while it's on). */
-function tbTvOn() { const P = TB.plan, T = RP?.T ?? 0; return { tower: !TB.rpl, speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
+function tbTvOn() { if (TB.open) return { tower: false, speed: false, champ: false, mini: false, times: false }; const P = RP?.tbPlan, T = RP?.T ?? 0; return { tower: !TB.rpl, speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
 
 function tbDraw(el, P, T) {
   let box = el.querySelector('.tb'); if (!box) { box = document.createElement('div'); box.className = 'tb'; el.querySelector('.r3-gap')?.before(box); }
@@ -139,4 +140,121 @@ function tbLowHtml(g, T) {
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
 }
 /** The button: on, the replay goes to the broadcast camera and its own graphics; off, back to the viewer's picks. */
-function tbToggle() { TB.on = !TB.on; TB.rpl = null; if (TB.on) { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; } R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true; }
+function tbToggle() {
+  TB.on = !TB.on; TB.rpl = null;
+  if (TB.on) { TB.was = { cam: R3.cam, focus: R3.focus, mode: TV.mode, cast: R3.cast }; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; if (RP && RP.T < 2 && !RP.pred) tbOpenStart(); }
+  else { tbOpenEnd(false); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
+  R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;
+}
+
+/* ---- the opening: turned on at the start of a race, the broadcast opens as the extended highlights do ---- */
+/*
+  The title sequence (the drivers, and between them the race's racing in black, white and red), the logo, the race intro
+  (its card, the globe, the track, the tyres, then high over the grid), and the grid, with the theme song under it.
+  The race waits at the start meanwhile; Skip, or the end of the grid, starts it. Play/pause pauses the opening.
+*/
+async function tbOpenStart() {
+  if (TB.open || !RP?.s || !RP.r) return; const rp = RP, O = TB.open = { loading: true, segs: [], t: 0 };
+  try {
+    const T0 = await thLoad('race').catch(() => null), T1 = rp.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (TB.open !== O) return;
+    const B = await bcPrep(rp.s, rp.r.id, rp.k || 'R'); if (!B || TB.open !== O || RP !== rp) { if (TB.open === O) TB.open = null; return; }
+    B.lens = bcLens(B, T0); const dl = Math.max(8, B.lens.title - BC.logo), head = dl + BC.logo; B.head = head; B.dl = dl;
+    try { B.noir = noirShots(rp, 8); } catch { B.noir = null; } B.titlePlan = bcTitlePlan(B, dl);
+    const S = O.segs; for (const sh of B.titlePlan) S.push(sh.noir ? { at: sh.t0, to: sh.t1, from: sh.noir.t, i: sh.noir.i, noir: { cam: sh.noir.cam } } : { at: sh.t0, to: sh.t1, gfx: 'bc-title', from: sh.t0 });
+    const room = S.length ? S[S.length - 1].to : 0; if (room < dl - 0.01) S.push({ at: room, to: dl, gfx: 'bc-title', from: room });
+    const pole = rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, g0 = head + B.lens.intro;
+    S.push({ at: dl, to: head, gfx: 'bc-logo', from: 0 }, { at: head, to: head + BCI.air, gfx: 'bc-intro', from: 0 }, { at: head + BCI.air, to: g0, air: true, i: pole, from: 0 }, { at: g0, to: g0 + B.lens.grid, gfx: 'bc-grid', from: 0 });
+    O.B = B; O.dur = g0 + B.lens.grid; O.pole = pole;
+    const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur: O.dur, end: null }) : null;
+    if (song) { const ctx = O.ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = song; gn.gain.value = sndSongGain(song) * thVol(); src.connect(gn).connect(ctx.destination); O.src = src; src.start(ctx.currentTime + 0.05); O.c0 = ctx.currentTime + 0.05; }
+    else O.p0 = performance.now();
+    O.loading = false; RP.playing = false; tbOpenUi(); requestAnimationFrame(tbOpenFrame);
+  } catch (e) { console.error(e); if (TB.open === O) tbOpenEnd(false); }
+}
+/** The opening's own overlay: its picture and a Skip button. */
+function tbOpenUi() {
+  const el = R3.el; if (!el) return; let w = el.querySelector('.tb-open'); if (!w) { w = document.createElement('div'); w.className = 'tb-open'; w.innerHTML = '<canvas></canvas><button class="r3-b tb-skip" data-r3="tb-skip">Skip intro ›</button>'; el.querySelector('.r3-tags').after(w); }
+}
+const tbOpenClock = (O) => O.paused != null ? O.paused : O.ctx ? O.ctx.currentTime - O.c0 : (performance.now() - O.p0) / 1000;
+function tbOpenFrame() {
+  const O = TB.open; if (!O || O.loading) return; if (!R3.el || !RP || !TB.on) { tbOpenEnd(false); return; } if (!R3.el.isConnected) { O.gone ??= performance.now(); if (performance.now() - O.gone > 1500) { tbOpenEnd(false); return; } } else O.gone = null; /* (the replay left: the opening and its song stop) */
+  const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return; }
+  const k = O.segs.findIndex(s => t >= s.at && t < s.to), s = O.segs[k < 0 ? O.segs.length - 1 : k];
+  if (O.seg !== s) { O.seg = s; // a new shot: the race where it's filmed from
+    if (s.noir) { RP.T = s.from + (t - s.at); R3.src?.seek(RP.T); R3.focus = s.i; R3.headSet = false; if (O.paused == null && !RP.playing) { RP.playing = true; replayLoop(); } }
+    else { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }
+    R3.dirty = true; }
+  const w = R3.el.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (cv) { const r = Math.min(2, devicePixelRatio || 1), W = Math.round(R3.el.clientWidth * r), H = Math.round(R3.el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (s.gfx) bcDraw(g, W, H, O.B, s.gfx, t - s.at + (s.from || 0)); }
+  R3.dirty = true; requestAnimationFrame(tbOpenFrame);
+}
+/** Play/pause during the opening. */
+function tbOpenPause() { const O = TB.open; if (!O || O.loading) return; if (O.paused == null) { O.paused = tbOpenClock(O); O.ctx?.suspend(); RP.playing = false; } else { const t = O.paused; O.paused = null; if (O.ctx) { O.c0 = O.ctx.currentTime - t; O.ctx.resume(); } else O.p0 = performance.now() - t * 1000; O.seg = null; requestAnimationFrame(tbOpenFrame); } replayShow?.(); }
+/** The opening's over (go: the race starts). */
+function tbOpenEnd(go) {
+  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } R3.el?.querySelector('.tb-open')?.remove(); R3.dirty = true;
+  if (RP && !O.loading) { RP.T = 0; R3.src?.seek(0); if (go) { RP.playing = true; replayLoop(); } else RP.playing = false; replayShow?.(); }
+}
+/** The camera over the grid, the intro's last shot (as the highlights' fly-over). */
+function tbOpenFly(W, f) {
+  const O = TB.open, s = O?.seg; if (!s?.air || !W?.lap) return null; const u = Math.max(0, O.t - s.at);
+  if (s.s0 == null) { if (!f?.p) return null; s.s0 = f.p.s - 260; } const p = s.s0 + u * 26, a = r3At(W, W.lap, p - 60, 70), b = r3At(W, W.lap, p + 140, 0);
+  return { x: a.x, y: a.y + 58 - u * 2, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) };
+}
+
+/* ---- in the highlights videos: the same graphics, drawn into the picture ---- */
+/*
+  Highlights are shown the way True Broadcast shows a race: Race Control, the fastest lap and retirements at the top centre
+  when the race's own timeline has them during a shot; along the bottom, the graphic the shot is about (the battle, the
+  undercut, the pit stop); the tower's "!" for penalties and its modes changing by themselves.
+*/
+const tbFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
+const tbFirstFont = () => getComputedStyle(document.body).getPropertyValue('--font-first').trim() || tbFont();
+/** The tower's mode in a video at race time T ('int', 'gap', ...). */
+function tbTowerMode(rp, T) { let md = 'int'; for (const [t, m] of tbPlan(rp).tower) if (t <= T) md = m; else break; return md; }
+/** What the bottom graphic of a shot is: { kind, from, len, ... } in the shot's own seconds, or null. */
+function tbClipLow(gp) {
+  if (gp.tbLow !== undefined) return gp.tbLow; const len = gp.to - gp.from, smp = RP.data.samples; gp.tbLow = null;
+  if (gp.kind === 'battle' && gp.ids?.length > 1 && len >= 8) gp.tbLow = { kind: 'bat', from: 2, len: 6.5, ids: gp.ids.slice(0, 2) };
+  else if (gp.kind === 'undercut' && gp.ids?.length > 1 && gp.last !== false && len >= 5) gp.tbLow = { kind: 'uc', from: Math.max(0, len - 6.5), len: 6.5, ids: gp.ids.slice(0, 2), made: /undercuts/.test(gp.label || '') };
+  else if (gp.kind === 'pit' && gp.i != null) { let pin = null; for (let k = smpIdx(smp, gp.from - 40); k < smp.length && smp[k].t <= gp.to; k++) { const x = smp[k].f.find(y => y[0] === gp.i), p = smp[k - 1]?.f.find(y => y[0] === gp.i); if (!x || !p) continue; if (x[6] && !p[6]) pin = smp[k].t; if (!x[6] && p[6] && pin != null && smp[k].t >= gp.from) { const at = smp[k].t + 1 - gp.from; if (at < len - 2) gp.tbLow = { kind: 'pit', from: at, len: Math.min(6.5, len - at), i: gp.i, lane: smp[k].t - pin, c: x[9], pos: x[1] }; break; } } }
+  return gp.tbLow;
+}
+/** Draws them over a picture of the race (W × H), for the shot gp now (RP.T). */
+function tbClipDraw(g, W, H, C, gp) {
+  if (!RP || RP.pred || RP.data.meta.lapByLap) return; const P = tbPlan(RP), T = RP.T, k = H / 1080; g.save();
+  try {
+    const top = tbAt(P.top, T); if (top) { const u = T - top.t, a = Math.min(1, u / 0.3, (top.len - u) / 0.3); if (a > 0) tbCanvasTop(g, W, k, top, a); }
+    const lw = tbClipLow(gp), u = (C.at ?? 0) - gp.at; if (lw) { const v = u - lw.from, a = Math.min(1, v / 0.3, (lw.len - v) / 0.3); if (a > 0) tbCanvasLow(g, W, H, k, lw, a, T); }
+  } finally { g.restore(); }
+}
+function tbCanvasTop(g, W, k, it, a) {
+  const F = tbFont(), y0 = 16 * k + (1 - a) * -12 * k; g.globalAlpha = a; g.textBaseline = 'middle';
+  if (it.kind === 'rc') {
+    g.font = `800 ${20 * k}px ${F}`; const w1 = g.measureText(it.l1).width; g.font = `400 ${17 * k}px ${F}`; const tail = it.st ? ` - ${it.st}` : '', w2 = g.measureText(it.l2 + tail).width; const w = Math.max(640 * k, 9 * k + 44 * k + 14 * k + Math.max(w1, w2) + 22 * k), h = 62 * k, x = W / 2 - w / 2;
+    const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#1d2d5c'); gr.addColorStop(1, '#16244a'); g.fillStyle = gr; g.fillRect(x, y0, w, h); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = k; g.strokeRect(x + 0.5, y0 + 0.5, w - 1, h - 1);
+    const cx = x + 9 * k + 22 * k, cy = y0 + h / 2, im = fiaLogoUrl() && reelImg(fiaLogoUrl()); if (im) g.drawImage(im, cx - 22 * k, cy - 22 * k, 44 * k, 44 * k); else { g.beginPath(); g.arc(cx, cy, 20.5 * k, 0, Math.PI * 2); g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.stroke(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = `900 ${11 * k}px ${F}`; g.fillText('FIA', cx, cy); }
+    const tx = cx + 22 * k + 14 * k; g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `800 ${20 * k}px ${F}`; g.fillText(it.l1, tx, y0 + 20 * k); g.font = `400 ${17 * k}px ${F}`; g.fillStyle = '#e8ecf8'; g.fillText(it.l2, tx, y0 + 43 * k);
+    if (it.st) { const w0 = g.measureText(it.l2 + ' - ').width; g.fillStyle = it.cls === 'inv' ? '#F5C518' : it.cls === 'pen' ? '#ff6b62' : '#e8ecf8'; g.fillText(it.st, tx + w0, y0 + 43 * k); g.fillStyle = '#e8ecf8'; g.fillText(' - ', tx + g.measureText(it.l2).width, y0 + 43 * k); }
+    g.globalAlpha = 1; return;
+  }
+  const fl = it.kind === 'fl', cp = COMPOUNDS[it.c], first = tbFirst(it.i), last = tbUp(it.i), big = fl ? fmtLap(it.ms) : 'OUT', lab = fl ? 'FASTEST LAP' : `RETIRED · LAP ${it.lap}`, sub = fl ? [`LAP ${it.lap}`, cp ? cp[1].toUpperCase() : ''] : [];
+  g.font = `400 ${18 * k}px ${tbFirstFont()}`; const wf = g.measureText(first).width; g.font = `italic 900 ${25 * k}px ${F}`; const wl = g.measureText(last).width; g.font = `900 ${29 * k}px ${F}`; const wb = g.measureText(big).width; g.font = `400 ${11 * k}px ${F}`; const ws = Math.max(0, ...sub.map(x => g.measureText(x).width));
+  const w = 8 * k + 18 * k + Math.max(wf + 6 * k + wl, 120 * k) + 18 * k + wb + (ws ? 18 * k + ws : 0) + 18 * k, h = 64 * k, x = W / 2 - w / 2; g.fillStyle = 'rgba(15,16,22,.95)'; g.fillRect(x, y0, w, h); g.fillStyle = fl ? '#A32BE0' : tbCol(it.i); g.fillRect(x, y0, 8 * k, h);
+  let tx = x + 26 * k; g.textAlign = 'left'; g.font = `400 ${11 * k}px ${F}`; g.fillStyle = '#c8cede'; g.fillText(lab.split('').join(String.fromCharCode(8202)), tx, y0 + 18 * k);
+  g.font = `400 ${18 * k}px ${tbFirstFont()}`; g.fillStyle = '#cfd6ff'; g.fillText(first, tx, y0 + 43 * k); g.font = `italic 900 ${25 * k}px ${F}`; g.fillStyle = '#fff'; g.fillText(last, tx + wf + 6 * k, y0 + 42 * k);
+  tx += Math.max(wf + 6 * k + wl, 120 * k) + 18 * k; g.font = `900 ${29 * k}px ${F}`; g.fillStyle = fl ? '#d38bff' : '#ff5a4f'; g.fillText(big, tx, y0 + h / 2); tx += wb + 18 * k;
+  g.font = `400 ${11 * k}px ${F}`; g.fillStyle = '#aab'; sub.forEach((x2, j) => g.fillText(x2, tx, y0 + h / 2 + (j - (sub.length - 1) / 2) * 15 * k)); g.globalAlpha = 1;
+}
+function tbCanvasLow(g, W, H, k, lw, a, T) {
+  const smp = RP.data.samples, row = (i, t = T) => smp[smpIdx(smp, Math.max(0, t))].f.find(y => y[0] === i), F = tbFont(), tyre = (x) => { const cp = COMPOUNDS[x?.[9]]; return cp ? `${cp[1].toUpperCase()} ${x[10] >= 0 ? x[10] : '?'} LAPS` : ''; };
+  let head, L, R = null, mid; // L, R: [car, small line]; mid: [small, big, small, colour, ink]
+  if (lw.kind === 'bat') { let A = row(lw.ids[0]), Bq = row(lw.ids[1]); if (!A || !Bq) return; if (A[1] > Bq[1]) [A, Bq] = [Bq, A]; const gap = (Bq[5] || 0) / 1000, lapLen = RP.dur / Math.max(1, RP.data.meta.totalLaps || 50), was = (row(Bq[0], T - lapLen)?.[5] || Bq[5]) / 1000, d = gap - was;
+    head = `BATTLE FOR P${A[1]}`; L = [A[0], `P${A[1]} · ${tyre(A)}`]; R = [Bq[0], `P${Bq[1]} · ${tyre(Bq)}`]; mid = [gap < 1 ? d > 0.05 ? 'PULLING AWAY' : 'WITHIN A SECOND' : d < -0.05 ? 'STRIKING DISTANCE' : 'OUT OF REACH', `${gap.toFixed(1)}s`, Math.abs(d) < 0.05 ? 'STEADY' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}s A LAP`, d < -0.05 ? '#1F9D55' : d > 0.05 ? '#F5C518' : '#2a2d38', d > 0.05 ? '#111' : '#fff']; }
+  else if (lw.kind === 'uc') { const A = row(lw.ids[0]), Bq = row(lw.ids[1]); if (!A || !Bq) return; const ah = A[1] < Bq[1] ? A : Bq; head = 'UNDERCUT'; L = [A[0], `P${A[1]} · STOPPED FIRST`]; R = [Bq[0], `P${Bq[1]} · ${tyre(Bq)}`]; mid = [lw.made ? 'MADE' : 'COVERED', `${tbUp(ah[0])} AHEAD`, `BY ${(Math.abs((ah === A ? Bq : A)[5] || 0) / 1000).toFixed(1)}s`, 'rgba(232,0,45,.78)', '#fff']; }
+  else { const cp = COMPOUNDS[lw.c]; head = 'PIT STOP'; L = [lw.i, `REJOINS P${lw.pos}`]; mid = ['PIT LANE', `${lw.lane.toFixed(1)}s`, cp ? `${cp[1].toUpperCase()} FITTED` : '', '#2f7cf6', '#fff']; }
+  g.font = `900 ${24 * k}px ${F}`; const mw = Math.max(130 * k, g.measureText(mid[1]).width + 40 * k), sw = 200 * k, w = sw + mw + (R ? sw : 0), hh = 18 * k, h = hh + 58 * k, x = W / 2 - w / 2, y = H - 64 * k - h + (1 - a) * 14 * k;
+  g.globalAlpha = a; g.fillStyle = 'rgba(12,13,17,.94)'; g.fillRect(x, y, w, h); g.fillStyle = '#15161c'; g.fillRect(x, y, w, hh); g.fillStyle = '#c8cede'; g.font = `400 ${11 * k}px ${F}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(head.split('').join(String.fromCharCode(8202)), x + w / 2, y + hh / 2);
+  const side = ([i, sub], x0, r) => { g.fillStyle = tbCol(i); g.fillRect(r ? x0 + sw - 13 * k - 6 * k : x0 + 13 * k, y + hh + 8 * k, 6 * k, 42 * k); g.textAlign = r ? 'right' : 'left'; const tx = r ? x0 + sw - 28 * k : x0 + 28 * k; g.fillStyle = '#fff'; g.font = `italic 900 ${22 * k}px ${F}`; g.fillText(tbUp(i), tx, y + hh + 23 * k); g.fillStyle = '#aab'; g.font = `400 ${10.5 * k}px ${F}`; g.fillText(sub, tx, y + hh + 44 * k); };
+  side(L, x, false); g.fillStyle = mid[3]; g.fillRect(x + sw, y + hh, mw, h - hh); g.fillStyle = mid[4]; g.textAlign = 'center'; const mx = x + sw + mw / 2; g.font = `400 ${10 * k}px ${F}`; g.fillText(mid[0], mx, y + hh + 11 * k); g.font = `900 ${24 * k}px ${F}`; g.fillText(mid[1], mx, y + hh + 30 * k); g.font = `400 ${10 * k}px ${F}`; g.fillText(mid[2], mx, y + hh + 49 * k);
+  if (R) side(R, x + sw + mw, true); g.globalAlpha = 1;
+}

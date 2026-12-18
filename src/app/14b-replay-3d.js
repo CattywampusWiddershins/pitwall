@@ -75,7 +75,7 @@ function r3Click(k, v) {
   if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; R3.cast = null; }
   if (k === 'scenery') { localStorage.setItem('pw.r3scenery', scnOn() ? '0' : '1'); R3.cast = null; r3Load(R3.world?.tid || trackOf(RP?.r)); }
   if (k === 'sound') { localStorage.setItem('pw.r3sound', sndOn() ? '0' : '1'); if (!sndOn()) sndStop(); R3.dirty = true; }
-  if (k === 'tb') { tbToggle(); if (TB.on && RP) RP.speed = 1; }
+  if (TB.open && k === 'play') { tbOpenPause(); return; } if (k === 'tb-skip') { tbOpenEnd(true); return; } if (k === 'tb') { tbToggle(); if (TB.on && RP) RP.speed = 1; }
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
@@ -169,7 +169,7 @@ function r3World(r, tid) {
   const ground = (id) => {
     if (mats[id] !== undefined) return mats[id];
     const m = r.mats[id], n = (id || '').split('/').pop().replace('.material', ''), v = m?.v || {}, fx = m?.fx || ''; let kind = r3Kind(n, fx.split('/').pop()); if (kind === 'none') return (mats[id] = null); if (kind === 'soil') kind = /gravel|sand|dirt|desert/.test(n) ? 'gravel' : 'grass'; else if (kind === 'road' && /red|green|blue|yellow|white|orange|aqua|salmon|turf/.test(n)) kind = 'paint';
-    const map = kind === 'line' ? null : tex(m?.map); const k = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: FEEL[kind][0], envMap: R3.env, envMapIntensity: FEEL[kind][1], bumpMap: map, bumpScale: kind === 'grass' || kind === 'gravel' ? 0.05 : 0.012 }); bin.push(k);
+    const map = kind === 'line' ? null : tex(m?.map); const k = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: FEEL[kind][0], envMap: R3.env, envMapIntensity: FEEL[kind][1], bumpMap: map, bumpScale: kind === 'grass' || kind === 'gravel' ? 0.05 : 0.012 }); bin.push(k); k.userData.kind = kind;
     if (!map) k.color.set(kind === 'kerb' ? 0x8a2020 : 0x3a3d42).convertSRGBToLinear(); if (!map && v.me_paintLineColour) k.color.setRGB(...v.me_paintLineColour.map(x => kind === 'kerb' ? x * 0.6 : x));
     const tint = v.me_baseMapTint || v.me_diffuseTint || v.me_diffuseColour; if (map && Array.isArray(tint)) k.color.setRGB(...tint.map(x => Math.min(1.5, x)));
     if (kind === 'line' || /decal|drain|manhole/.test(n + fx)) { k.polygonOffset = true; k.polygonOffsetFactor = kind === 'line' ? -3 : -2; k.polygonOffsetUnits = kind === 'line' ? -6 : -4; }
@@ -428,19 +428,19 @@ function r3Draw(dt) {
   let f = C.view === 'track' ? null : R3.drawn.find(c => c.i === R3.focus && c.on); if (!f && C.view !== 'track') { const i = S.order().find(i1 => R3.drawn.some(d => d.i === i1 && d.on)); f = R3.drawn.find(c => c.i === i); }
   const T = f ? f.g.position.clone() : W.box.getCenter(new THREE.Vector3()); let moving = false;
   if (f) { const h = Math.atan2(f.p.dx, f.p.dz); if (!R3.headSet) { R3.head = h; R3.headSet = true; } else { const e = r3Ang(h - R3.head); R3.head += e * (Math.abs(e) > 2 ? 1 : 1 - Math.exp(-dt * 5)); moving = Math.abs(e) > 0.002; } }
-  const fly = R3.clip && typeof moFly === 'function' ? moFly(W, f) : null; /* (a montage's opening: gliding over the track) */
+  const fly = (typeof noirCam === 'function' && noirCam(W, f)) || (R3.clip && typeof moFly === 'function' ? moFly(W, f) : null) || (!R3.clip && typeof tbOpenFly === 'function' && TB.open ? tbOpenFly(W, f) : null); /* (a video's shots, or Broadcast mode's opening) */ /* (a montage's opening: gliding over the track) */
   const cast = !fly && C.view === 'cast' && f ? castDraw(W, S, f, t, dt) : null, seat = cast ? cast.c : r3Seat(C.view) ? f : null, onb = !!seat, back = cast ? !!cast.back : C.view === 'rear'; R3.seat = seat; if (!cast) { cam.fov = onb ? 72 : 45; cam.zoom = 1; } // (seat: whose car we're in)
-  if (fly) { cam.fov = 50; cam.zoom = 1; cam.up.set(0, 1, 0); cam.position.set(fly.x, fly.y, fly.z); cam.lookAt(fly.l); } else if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch, back);
+  if (fly) { cam.fov = fly.fov || 50; cam.zoom = 1; cam.up.set(0, 1, 0); cam.position.set(fly.x, fly.y, fly.z); cam.lookAt(fly.l); } else if (cast) { if (!onb) T.y += 0.5; } else if (onb) r3Onboard(cam, f, C.yaw, C.pitch, back);
   else {
     const dist = C.dist || r3Fit(); const a = (!f || C.view === 'above' ? 0 : R3.head) + Math.PI + C.yaw; if (f) T.y += 0.5; cam.up.set(0, 1, 0);
     cam.position.set(T.x + Math.sin(a) * Math.cos(C.pitch) * dist, T.y + Math.sin(C.pitch) * dist, T.z + Math.cos(a) * Math.cos(C.pitch) * dist);
     if (f && dist < 60) { const n = r3Near(W, cam.position.x, cam.position.z, f.p.s); if (n.d < 40) cam.position.y = Math.max(cam.position.y, r3At(W, W.lap, n.s, n.o).y + 0.35); } // (never under the ground)
     cam.lookAt(T);
   }
-  const zoom = onb ? 5 : cast ? cast.far : C.dist || 1500; cam.near = cast && !onb ? Math.max(0.3, Math.min(8, zoom * 0.15)) : Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
+  const zoom = onb ? 5 : cast ? cast.far : fly?.near ?? (C.dist || 1500); cam.near = cast && !onb ? Math.max(0.3, Math.min(8, zoom * 0.15)) : Math.max(0.12, Math.min(8, zoom / 40)); cam.far = Math.max(2500, zoom * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); W.S.fog.near = Math.max(350, zoom * 1.6); W.S.fog.far = Math.max(1300, zoom * 4);
   const sh = onb ? 60 : cast ? 80 : Math.max(45, Math.min(140, zoom * 2.5)); r3Light(W, onb ? seat.g.position.clone().add(new THREE.Vector3(seat.p.dx, 0, seat.p.dz).multiplyScalar(back ? -45 : 45)) : T, sh); if (W.sh !== sh) { W.sh = sh; Object.assign(W.sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh }); W.sun.shadow.camera.updateProjectionMatrix(); }
   const fr = new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const reach = Math.max(900, zoom * 2.2); for (const g of W.groups) g.x.visible = zoom < 900 && fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < reach; if (W.scn) scnDraw(W, cam, fr, zoom, sh);
-  drvDraw(W, S, t, seat); r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb && !back, t); r3Screen(S, seat || f); R3.R.render(W.S, cam); sndDraw(dt); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
+  drvDraw(W, S, t, seat); r3Trails(W, S, t); const other = R3.f?.i !== f?.i; R3.f = f; r3Hud(S, seat || f, onb && !back, t); r3Screen(S, seat || f); if (typeof noirFrame === 'function') noirFrame(W); R3.R.render(W.S, cam); sndDraw(dt); if (other) r3Tv(true); r3Tags(S, f, seat, cast ? 10 : zoom); r3Mini(W, S, t); // (someone else in view: the graphics follow, paused or not)
   return moving || flap;
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
@@ -693,7 +693,7 @@ async function r3Load(tid) {
   const full = scnOn(); if (R3.world?.tid !== tid || R3.world.full !== full) {
     const key = tid + (full ? '+' : ''); if (R3.loading === key) return; R3.loading = key; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' '), full); } catch (e) { r = { ok: false, error: e.message }; }
     if (R3.loading !== key) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
-    R3.game = true; try { R3.world = r3World(r, tid); R3.world.tid = tid; R3.world.full = full; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
+    R3.game = true; try { R3.world = r3World(r, tid); R3.world.tid = tid; R3.world.full = full; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (typeof recGeoFix === 'function') try { recGeoFix(tid); } catch (e) { console.warn('reconstruct', e); } /* (a reconstructed race: worked out again on the track, now it's read) */ if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
   }
   const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; R3.ready = false; r3Msg('Reading the cars…'); await r3Cars(S, W); if (R3.carsFor === S.key && R3.world === W) R3.ready = true; } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
 }

@@ -6,7 +6,9 @@
    grid's part of the song loops, and plays again under the results pages. bcPrep gathers what they show; bcDraw draws
    one at a moment of the video. */
 'use strict';
-const BC = { slot: 2.0, car: 1.3, logo: 2.6, pair: 2.6, wipe: 0.7 };
+/* The race intro, as long as the broadcast's (s): its parts start at these; the circuit's map is drawn in 2 s, its sectors in 2 s, its corners in 2 s. The last part is the 3D fly-over the grid comes after. */
+const BCI = { len: 63, card: 2, globe: 5.5, track: 17.5, tyres: 39.5, air: 52.5, draw: 0.8, sec: 3.4, secOff: 10.5, cor: 12 };
+const BC = { slot: 2.0, car: 1.5, logo: 2.6, pair: 2.6, wipe: 0.7, mosaic: 0.45, cover: 0.45 };
 /** Everything the opening shows for one race (k: 'R' or 'SPR'). */
 async function bcPrep(s, rid, k = 'R', say) {
   const c = career(), rounds = activeRounds(s), ri = rounds.findIndex(r => r.id === rid), r = rounds[ri]; if (!r) return null;
@@ -54,7 +56,7 @@ function bcOrder(c, s, ri, k, drivers) {
 /** How long each section is: the title sequence and the intro fill their parts of the song (or a set length without one); the grid, a pair at a time. */
 function bcLens(B, th) {
   const S = th?.sec, title = S?.title ? S.title[1] - S.title[0] : 30, intro = S?.intro ? S.intro[1] - S.intro[0] : 26;
-  return { title: Math.max(12, title), intro: Math.max(14, intro), grid: BC.pair * (1 + Math.ceil(B.drivers.length / 2)) };
+  return { title: thMax('title'), intro: BCI.len, grid: BC.pair * (1 + Math.ceil(B.drivers.length / 2)) }; /* (each as long as the broadcast's: a song part shorter than that is looped to fill it) */
 }
 const bcFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
 const bcFirst = () => { const cs = getComputedStyle(document.body); return [cs.getPropertyValue('--font-first').trim() || bcFont(), +cs.getPropertyValue('--first-scale') || 1]; };
@@ -73,8 +75,8 @@ function bcPic(g, im, x, y, w, h, fx = 0.5) { if (!im) return; const k = Math.ma
 
 /* ---- the title sequence ---- */
 function bcTitlePlan(B, len) {
-  const L = B.order, room = len, carEvery = 3, nc = B.cars.cars ? Math.floor((L.length - 1) / carEvery) : 0, per = Math.max(1.1, Math.min(BC.slot, (room - nc * BC.car) / L.length)), fit = Math.max(3, Math.floor((room - nc * BC.car) / per)), list = L.slice(-fit), shots = []; let t = 0; /* (everyone, each a little quicker if need be) */
-  list.forEach((x, j) => { if (j && j % carEvery === 0 && B.cars.cars && j < list.length - 2) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } shots.push({ x, t0: t, t1: t + per }); t += per; });
+  const L = B.order, room = len, carEvery = 3, has = !!(B.noir?.length || B.cars.cars), nc = has ? Math.floor((L.length - 1) / carEvery) : 0, per = Math.max(1.1, Math.min(BC.slot, (room - nc * BC.car) / L.length)), fit = Math.max(3, Math.floor((room - nc * BC.car) / per)), list = L.slice(-fit), shots = []; let t = 0; /* (everyone, each a little quicker if need be) */
+  list.forEach((x, j) => { if (j && j % carEvery === 0 && has && j < list.length - 2) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, noir: B.noir?.length ? B.noir[(j / carEvery - 1) % B.noir.length] : null, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } /* (noir: racing filmed in black, white and red, see noir.js; else a picture of a car) */ shots.push({ x, t0: t, t1: t + per }); t += per; });
   const k = room / Math.max(1, t); for (const s of shots) { s.t0 *= k; s.t1 *= k; } return shots;
 }
 function bcTitleDraw(g, W, H, B, t, len) {
@@ -98,8 +100,9 @@ function bcTitleDraw(g, W, H, B, t, len) {
 
 /* ---- the race intro ---- */
 function bcIntroDraw(g, W, H, B, t, len) {
-  const q = W / 100, font = bcFont(), cut = [1.3, 5.3, 12.5], tyre = B.tyres.length || 3, trk = len - cut[2] - 5;
+  const q = W / 100, font = bcFont(), cut = [BCI.card, BCI.globe, BCI.track], trk = BCI.tyres - BCI.track;
   if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
+  if (t >= cut[2] && t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; } /* (it fills its own background, or leaves the 3D under it) */
   g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t);
   if (t < cut[1]) { // the title card
     const u = (t - cut[0]) / (cut[1] - cut[0]), a = bcOut(u / 0.15) * (1 - bcCl((u - 0.9) / 0.1)); g.globalAlpha = a; g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.32, 1, 0, 0); g.fillRect(W * 0.8 + H * 0.32 * 0.5, 0, q * 0.9, H); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -119,7 +122,6 @@ function bcIntroDraw(g, W, H, B, t, len) {
     g.fillStyle = '#fff'; g.font = `900 italic ${6 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = q; g.fillText(B.country, W / 2, H * 0.82); g.shadowBlur = 0; g.fillStyle = '#bbb'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(up2(B.city).split('').join(' '), W / 2, H * 0.89);
     if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${1.8 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.94); } g.globalAlpha = 1; return;
   }
-  if (t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; }
   // the tyres for the weekend
   const u = (t - cut[2] - trk) / 5, CO = { SOFT: '#e10600', MEDIUM: '#f5c400', HARD: '#eeeeee' }, names = ['SOFT', 'MEDIUM', 'HARD'], cs = B.tyres.length === 3 ? B.tyres : [];
   names.forEach((nm, j) => { const a = bcOut((u - j * 0.08) / 0.2), cx = W * (0.3 + j * 0.2), cy = H * 0.46, R = H * 0.15; g.globalAlpha = a; g.save(); g.translate(cx, cy + (1 - a) * q * 4);
@@ -130,17 +132,19 @@ function bcIntroDraw(g, W, H, B, t, len) {
 const up2 = (t) => String(t || '').toUpperCase();
 /** The circuit: tilted back, drawn in, then its three sectors, then its corners, with its numbers along the bottom. */
 function bcTrackDraw(g, W, H, B, t, len) {
-  const q = W / 100, font = bcFont(), P = B.pts; g.fillStyle = '#12151b'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, 'rgba(255,255,255,.05)');
+  const q = W / 100, font = bcFont(), G3 = typeof gtView === 'function' ? gtView(B, { t, len }, W, H) : null, P = G3 ? G3.S : B.pts;
+  if (G3) { const [cx, cy] = G3.c, fade = g.createRadialGradient(cx, cy, W * 0.24, cx, cy, W * 0.52); fade.addColorStop(0, 'rgba(21,23,28,0)'); fade.addColorStop(0.5, 'rgba(21,23,28,.6)'); fade.addColorStop(1, 'rgba(21,23,28,1)'); g.fillStyle = fade; g.fillRect(0, 0, W, H); } /* (the circuit's own 3D underneath, grey: faded out past it) */
+  else { g.fillStyle = '#12151b'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, 'rgba(255,255,255,.05)'); }
   if (P) {
-    const spin = -0.25 + t / len * 0.5, tilt = 0.55, sc = H * 0.0078, cx = W / 2, cy = H * 0.44, pj = ([x, y]) => { const X = x - 50, Y = y - 50, rx = X * Math.cos(spin) - Y * Math.sin(spin), ry = X * Math.sin(spin) + Y * Math.cos(spin), f = 1 + ry * 0.004; return [cx + rx * sc * f, cy + ry * sc * tilt * f]; };
-    const S = P.map(pj), draw = (a, b, col, wd) => { g.beginPath(); for (let i = a; i <= b; i++) { const p = S[Math.min(S.length - 1, i)]; i === a ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]); } g.strokeStyle = col; g.lineWidth = wd; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); };
-    g.save(); g.translate(0, q * 1.2); draw(0, S.length - 1, 'rgba(0,0,0,.5)', q * 1.6); g.restore(); // (its shadow)
-    const grow = bcCl(t / (len * 0.25)), n = Math.round(grow * (S.length - 1)); draw(0, S.length - 1, '#2a2e38', q * 1.4); draw(0, n, '#f2f2f2', q * 0.9);
-    const sec = bcCl((t - len * 0.3) / (len * 0.25)), third = Math.floor((S.length - 1) / 3), cols = ['#e10600', '#2f7cf6', '#f5c400'];
-    if (sec > 0) for (let j = 0; j < 3; j++) { const e = Math.round(third * j + third * bcCl(sec * 3 - j)); if (e > third * j) draw(third * j, e, cols[j], q * 0.6); if (sec * 3 > j + 0.5) { const m = S[third * j + Math.floor(third / 2)]; g.save(); g.translate(m[0], m[1] - q * 2.4); g.transform(1, 0, -0.2, 1, 0, 0); g.fillStyle = cols[j]; g.font = `800 ${1 * q}px ${font}`; const w = g.measureText(`SECTOR ${j + 1}`).width + q; g.fillRect(-w / 2, -q * 0.9, w, q * 1.8); g.fillStyle = j === 2 ? '#000' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`SECTOR ${j + 1}`, 0, 0); g.restore(); } }
-    const cor = bcCl((t - len * 0.62) / (len * 0.25)), nc = B.corners || 0;
+    const e0 = bcCl(t / len), spin = -0.75 + 1.5 * (e0 < 0.5 ? 2 * e0 * e0 : 1 - (-2 * e0 + 2) ** 2 / 2), tilt = 0.55, sc = H * 0.0078 * (1 + 0.12 * e0), cx = W / 2, cy = H * 0.44, pj = ([x, y]) => { const X = x - 50, Y = y - 50, rx = X * Math.cos(spin) - Y * Math.sin(spin), ry = X * Math.sin(spin) + Y * Math.cos(spin), f = 1 + ry * 0.004; return [cx + rx * sc * f, cy + ry * sc * tilt * f]; };
+    const S = G3 ? P : P.map(pj), draw = (a, b, col, wd, glow) => { g.save(); if (glow) { g.shadowColor = col; g.shadowBlur = glow; } g.beginPath(); for (let i = a; i <= b; i++) { const p = S[Math.min(S.length - 1, i)]; i === a ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]); } g.strokeStyle = col; g.lineWidth = wd; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); g.restore(); };
+    if (!G3) { g.save(); g.translate(0, q * 1.2); draw(0, S.length - 1, 'rgba(0,0,0,.5)', q * 1.6); g.restore(); } /* (its shadow) */
+    const grow = bcCl((t - BCI.draw) / 2), n = Math.round(grow * (S.length - 1)); if (G3) { if (n > 0) { draw(0, n, 'rgba(0,0,0,.55)', q * 0.95); draw(0, n, '#e10600', q * 0.5, q * 0.8); } } else { draw(0, S.length - 1, '#2a2e38', q * 1.4); draw(0, n, '#f2f2f2', q * 0.9); }
+    const sec = bcCl((t - BCI.sec) / 2), secA = 1 - bcCl((t - BCI.secOff) / 0.7), third = Math.floor((S.length - 1) / 3), cols = ['#e10600', '#2f7cf6', '#f5c400'];
+    g.globalAlpha = secA; if (sec > 0 && secA > 0) for (let j = 0; j < 3; j++) { const e = Math.round(third * j + third * bcCl(sec * 3 - j)); if (e > third * j) draw(third * j, e, cols[j], q * (G3 ? 0.55 : 0.6), G3 ? q * 0.6 : 0); if (sec * 3 > j + 0.5) { const m = S[third * j + Math.floor(third / 2)]; g.save(); g.translate(m[0], m[1] - q * 2.4); g.transform(1, 0, -0.2, 1, 0, 0); g.fillStyle = cols[j]; g.font = `800 ${1 * q}px ${font}`; const w = g.measureText(`SECTOR ${j + 1}`).width + q; g.fillRect(-w / 2, -q * 0.9, w, q * 1.8); g.fillStyle = j === 2 ? '#000' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`SECTOR ${j + 1}`, 0, 0); g.restore(); } }
+    g.globalAlpha = 1; const cor = bcCl((t - BCI.cor) / 2), nc = B.corners || 0;
     if (cor > 0 && nc) { // the corners: where the line turns most, in order round the lap
-      const turn = S.map((p, i) => { const a = S[(i - 4 + S.length) % S.length], b = S[(i + 4) % S.length]; const v1 = [p[0] - a[0], p[1] - a[1]], v2 = [b[0] - p[0], b[1] - p[1]]; return Math.abs(Math.atan2(v1[0] * v2[1] - v1[1] * v2[0], v1[0] * v2[0] + v1[1] * v2[1])); });
+      const T = G3 ? G3.plan : S, turn = T.map((p, i) => { const a = T[(i - 4 + T.length) % T.length], b = T[(i + 4) % T.length]; const v1 = [p[0] - a[0], p[1] - a[1]], v2 = [b[0] - p[0], b[1] - p[1]]; return Math.abs(Math.atan2(v1[0] * v2[1] - v1[1] * v2[0], v1[0] * v2[0] + v1[1] * v2[1])); });
       const picks = []; for (const i of turn.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1])) { if (picks.length >= nc) break; if (picks.every(j => Math.min(Math.abs(j - i), S.length - Math.abs(j - i)) > 5)) picks.push(i); } picks.sort((a, b) => a - b);
       picks.forEach((i, k) => { if (k / picks.length > cor) return; const p = S[i]; g.fillStyle = '#e10600'; g.fillRect(p[0] - q * 0.9, p[1] - q * 2.6, q * 1.8, q * 1.6); g.fillStyle = '#fff'; g.font = `800 ${0.95 * q}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k + 1), p[0], p[1] - q * 1.8); });
     }
@@ -155,13 +159,13 @@ function bcTrackDraw(g, W, H, B, t, len) {
 
 /* ---- the starting grid ---- */
 function bcGridDraw(g, W, H, B, t) {
-  const q = W / 100, font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair);
+  const q = W / 100, font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair), tp = u * BC.pair, h = BC.mosaic;
   if (j < 0) { // the cover card
     g.fillStyle = '#101218'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.2, 1, 0, 0); g.fillRect(W / 2 + H * 0.1 - q * 0.5, 0, q, H); g.setTransform(1, 0, 0, 1, 0, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1} · ${B.country}`.split('').join(' '), W / 2, H * 0.38);
     if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${2.2 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.31); }
     g.fillStyle = '#fff'; g.font = `900 italic ${5.6 * q}px ${font}`; g.fillText('STARTING GRID', W / 2, H * 0.48); g.save(); g.translate(W / 2, H * 0.58); g.rotate(-0.05); g.fillStyle = '#e10600'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(B.city, 0, 0); g.restore();
-    bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q); bcWipe(g, W, H, u, '#e10600'); return;
+    bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q); if (tp > BC.pair - BC.cover) { const P0 = B.drivers[(pairs - 1) * 2], P1 = B.drivers[(pairs - 1) * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, P0?.tc || '#e10600', P1?.tc || P0?.tc || '#e10600'); } return;
   }
   const p = Math.max(0, pairs - 1 - Math.min(j, pairs - 1)), L = B.drivers[p * 2], R = B.drivers[p * 2 + 1];
   const half = (x, k, side) => {
@@ -170,22 +174,59 @@ function bcGridDraw(g, W, H, B, t) {
     g.strokeStyle = 'rgba(255,255,255,.025)'; g.lineWidth = q * 0.4; for (let i = -10; i < 30; i++) { g.beginPath(); g.moveTo(x0 + i * q * 3.4, H); g.lineTo(x0 + i * q * 3.4 + H * 0.7, 0); g.stroke(); }
     if (x.pic) { const ph = H * 2.05, k = ph / x.pic.height, iw = x.pic.width * k, cx = side ? x0 + hw * 0.66 : x0 + hw * 0.34; g.drawImage(x.pic, cx - iw / 2, H * 0.1, iw, ph); } /* (head and shoulders: the picture's top half fills the height) */
     const n1 = k + 1, posTxt = String(n1), sfx = n1 % 100 >= 11 && n1 % 100 <= 13 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n1 % 10] || 'TH';
-    g.fillStyle = '#e8e8e8'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = `900 italic ${7.5 * q}px ${font}`; const pw = g.measureText(posTxt).width, px = side ? x0 + 6 * q : x0 + hw - 15 * q; g.fillText(posTxt, px, H * 0.62); g.font = `900 italic ${3.2 * q}px ${font}`; g.fillText(sfx, px + pw + 0.4 * q, H * 0.52);
+    g.fillStyle = '#e8e8e8'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = `900 italic ${7.5 * q}px ${font}`; const pw = g.measureText(posTxt).width; g.font = `900 italic ${3.2 * q}px ${font}`; const sw = g.measureText(sfx).width, px = side ? x0 + 6 * q : x0 + hw - 3.6 * q - pw - 0.4 * q - sw; /* (the left one ends short of the middle strip, however wide) */ g.font = `900 italic ${7.5 * q}px ${font}`; g.fillText(posTxt, px, H * 0.62); g.font = `900 italic ${3.2 * q}px ${font}`; g.fillText(sfx, px + pw + 0.4 * q, H * 0.52);
     // the team down the outer side, its badge centred under it
     g.save(); const sx = side ? x0 + hw - 2.4 * q : x0 + 2.4 * q; g.translate(sx, H / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d8d8d8'; g.font = `700 ${1.3 * q}px ${font}`; g.fillText(x.team.split('').join(' '), 0, 0); g.restore();
     if (x.logo) { const lh = 2.4 * q, lw = x.logo.width * lh / x.logo.height; g.drawImage(x.logo, sx - lw / 2, H * 0.72, lw, lh); }
     g.textAlign = side ? 'right' : 'left'; const nx = side ? x0 + hw - 6 * q : x0 + 9 * q; g.fillStyle = x.tc; g.font = `900 ${4.8 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = q; g.fillText(x.last, nx, H * 0.95); g.shadowBlur = 0;
-    g.save(); g.translate(nx + (side ? -8 * q : 8 * q), H * 0.86); g.rotate(-0.09); g.fillStyle = '#fff'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(x.first, 0, 0); g.restore(); g.restore();
+    g.save(); g.translate(nx + (side ? -8 * q : 8 * q), H * 0.86); g.rotate(-0.09); g.fillStyle = '#fff'; g.font = `${3 * q * fs}px ${ff}`; g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = q * 0.7; g.shadowOffsetY = q * 0.12; g.fillText(x.first, 0, 0); g.shadowBlur = q * 0.25; g.fillText(x.first, 0, 0); /* (a shadow: readable over a white suit) */ g.restore(); g.restore();
   };
   half(L, p * 2, 0); half(R, p * 2 + 1, 1);
   // the whole grid down the middle: odd places left, even right, the two on screen left out
-  const col = (side) => { const xs = side ? W * 0.516 : W * 0.484 - 7.5 * q; const y = side ? 3 * q : 1 * q, cnt = B.drivers.filter((_, k) => k % 2 === side).length; B.drivers.forEach((x, k) => { if (k % 2 !== side) return; const n = Math.floor(k / 2), yy = n < 5 ? y + n * 3 * q : H - (cnt - n) * 3 * q - (side ? 0 : 2 * q); if (k !== p * 2 && k !== p * 2 + 1) { g.strokeStyle = '#d6c34a'; g.lineWidth = q * 0.12; g.beginPath(); g.moveTo(xs, yy + 2.2 * q); g.lineTo(xs, yy); g.lineTo(xs + 7.5 * q, yy); g.lineTo(xs + 7.5 * q, yy + 2.2 * q); g.stroke();
-    g.fillStyle = '#eee'; g.font = `700 ${1.15 * q}px ${font}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(k + 1), xs + 0.5 * q, yy + 1.2 * q); g.beginPath(); g.arc(xs + 3 * q, yy + 1.2 * q, 0.45 * q, 0, Math.PI * 2); g.fillStyle = x.tc; g.fill(); g.textAlign = 'right'; g.fillStyle = '#eee'; g.fillText(x.abbr, xs + 7.1 * q, yy + 1.2 * q); } }); };
+  const col = (side) => { const xs = side ? W * 0.516 : W * 0.484 - 7.5 * q; const y = side ? 3 * q : 1 * q, cnt = B.drivers.filter((_, k) => k % 2 === side).length; B.drivers.forEach((x, k) => { if (k % 2 !== side) return; const n = Math.floor(k / 2), yy = n < 5 ? y + n * 3 * q : H - (cnt - n) * 3 * q - (side ? 0 : 2 * q); if (k >= p * 2 + 2) { const nw = k < p * 2 + 4 ? bcOut(tp / 0.35) : 1; g.globalAlpha = nw; g.save(); g.translate((1 - nw) * (side ? 2 : -2) * q, 0); g.strokeStyle = '#d6c34a'; g.lineWidth = q * 0.12; g.beginPath(); g.moveTo(xs, yy + 2.2 * q); g.lineTo(xs, yy); g.lineTo(xs + 7.5 * q, yy); g.lineTo(xs + 7.5 * q, yy + 2.2 * q); g.stroke();
+    g.fillStyle = '#eee'; g.font = `700 ${1.15 * q}px ${font}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(k + 1), xs + 0.5 * q, yy + 1.2 * q); g.beginPath(); g.arc(xs + 3 * q, yy + 1.2 * q, 0.45 * q, 0, Math.PI * 2); g.fillStyle = x.tc; g.fill(); g.textAlign = 'right'; g.fillStyle = '#eee'; g.fillText(x.abbr, xs + 7.1 * q, yy + 1.2 * q); g.restore(); g.globalAlpha = 1; } }); }; /* (only the places already shown: each pair's boxes go in as the next pair comes up) */
   col(0); col(1);
   g.fillStyle = '#c8150e'; for (const [a, b] of [[0, 0.32], [0.68, 1]]) { g.fillRect(W / 2 - 1.8 * q, H * a, 1.3 * q, H * (b - a)); g.fillRect(W / 2 + 0.5 * q, H * a, 1.3 * q, H * (b - a)); }
   g.save(); g.translate(W / 2, H / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#d6c34a'; g.font = `800 ${1.6 * q}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(B.sprint ? 'SPRINT GRID' : 'STARTING GRID', 0, 0); g.restore();
   bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q);
-  if (j < pairs - 1) bcWipe(g, W, H, u, L?.tc || '#e10600');
+  // the change of pair: bars in each driver's colour cover their half, the cut made under them, and go back to the middle
+  if (tp < h) bcBarsBack(g, W, H, tp / h, L?.tc || '#e10600', R?.tc || L?.tc || '#e10600'); else if (j < pairs - 1 && tp > BC.pair - BC.cover) { const n = Math.max(0, p - 1), A = B.drivers[n * 2], Z = B.drivers[n * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, A?.tc || '#e10600', Z?.tc || A?.tc || '#e10600'); }
+}
+/** The grid's change of pair, its first half (c 0 → 1): bars in the next pair's colours (the middle one first, then outwards in pairs) shoot out from the middle to the sides, then close back in from the sides until nothing of the old pair shows. Their ends dotted, as the wipe's. */
+function bcBars(g, W, H, c, colL, colR) {
+  c = bcCl(c); if (c <= 0) return; const q = W / 100, rows = 13, mid = (rows - 1) / 2, rh = H / rows, dot = q * 0.9;
+  const dots = (x0, x1, y, h, dir) => { for (let yy = y + dot / 2; yy < y + h; yy += dot) for (let k = 0, xx = x0; k < 6; k++, xx += dir * dot) { const r = dot * 0.42 * (1 - k / 6); if (r <= 0.3) break; g.moveTo(xx + r, yy); g.arc(xx, yy, r, 0, Math.PI * 2); } };
+  for (let r = 0; r < rows; r++) {
+    const n = Math.abs(r - mid) / mid, v = bcCl((c - n * 0.3) / 0.7), y = r * rh; /* (the middle bar first, then the two either side of it together, and so on out to the edges, as the broadcast's) */
+    for (const [side, col] of [[-1, colL], [1, colR]]) {
+      g.fillStyle = col; g.beginPath();
+      if (v < 0.5) { // out: a thin bar from the middle to the side, gone past it
+        const a = bcOut(v / 0.5), head = W / 2 + side * (W / 2 + q * 8) * a, tail = W / 2 + side * (W / 2 + q * 8) * Math.max(0, a * 1.6 - 0.6), th = rh * 0.28, yy = y + (rh - th) / 2;
+        g.rect(Math.min(head, tail), yy, Math.abs(head - tail), th); dots(head, 0, yy, th, side);
+      } else { // back in: the row filled from the side to the middle
+        const a = bcOut((v - 0.5) / 0.5), edge = W / 2 + side * (W / 2) * (1 - a), x = side < 0 ? 0 : edge, w = side < 0 ? edge : W - edge;
+        g.rect(x, y - 0.5, w, rh + 1); if (a < 1) dots(edge, 0, y, rh, -side); g.fill(); bcShade(g, x, y - 0.5, w, rh + 1, W); continue;
+      }
+      g.fill();
+    }
+  }
+}
+/** A team colour made the broadcast's: darker towards the bottom, with a fine dot screen over it. */
+function bcShade(g, x, y, w, h, W) {
+  const k = Math.max(4, Math.round(W / 100 * 0.9)); let P = bcShade.p; if (!P || P.k !== k || P.g !== g) { const c = document.createElement('canvas'); c.width = c.height = k; const t = c.getContext('2d'); t.fillStyle = 'rgba(0,0,0,.34)'; t.beginPath(); t.arc(k / 2, k / 2, k * 0.3, 0, Math.PI * 2); t.fill(); P = bcShade.p = { k, g, pat: g.createPattern(c, 'repeat') }; }
+  g.save(); const gr = g.createLinearGradient(0, 0, 0, g.canvas.height); gr.addColorStop(0, 'rgba(0,0,0,.18)'); gr.addColorStop(1, 'rgba(0,0,0,.58)'); g.fillStyle = gr; g.fillRect(x, y, w, h); g.fillStyle = P.pat; g.fillRect(x, y, w, h); g.restore();
+}
+/** The grid's change of pair, its second half (c 0 → 1): the same bars in reverse order (the outer ones first, the middle one last) go back to the middle, the new pair under them. */
+function bcBarsBack(g, W, H, c, colL, colR) {
+  c = bcCl(c); if (c >= 1) return; const q = W / 100, rows = 13, mid = (rows - 1) / 2, rh = H / rows, dot = q * 0.9;
+  for (let r = 0; r < rows; r++) {
+    const n = 1 - Math.abs(r - mid) / mid, v = bcOut(bcCl((c - n * 0.3) / 0.7)), y = r * rh, w = (W / 2) * (1 - v); if (w <= 0.5) continue;
+    for (const [side, col] of [[-1, colL], [1, colR]]) {
+      const x = side < 0 ? W / 2 - w : W / 2, edge = W / 2 + side * w; g.fillStyle = col; g.beginPath(); g.rect(x, y - 0.5, w, rh + 1);
+      if (v > 0) for (let yy = y + dot / 2; yy < y + rh; yy += dot) for (let k = 0, xx = edge; k < 6; k++, xx += side * dot) { const rr = dot * 0.42 * (1 - k / 6); if (rr <= 0.3) break; g.moveTo(xx + rr, yy); g.arc(xx, yy, rr, 0, Math.PI * 2); }
+      g.fill(); bcShade(g, x, y - 0.5, w, rh + 1, W);
+    }
+  }
 }
 /** Between pairs: bars of dots in the outgoing team's colour sweep across and away. */
 function bcWipe(g, W, H, u, col) {
@@ -209,7 +250,12 @@ function bcSong(T0, T1, L, at) {
       for (let i = 0, N = Math.floor(len * sr); i < N; i++) { let u = i / sr; if (loop) u %= seg; else if (u >= seg) break; const j = Math.floor((a + u) * S.sampleRate), o = Math.floor(t0 * sr) + i; if (o >= n) break; const fi = Math.min(1, i / sr / fadeIn), fo = Math.min(1, (len - i / sr) / fadeOut); O[o] += (I[j] || 0) * Math.min(fi, fo) * 0.9; } } };
   const m = T0?.sec?.title, hd = L.head || L.title; if (m) { const seg = m[1] - m[0], pre = Math.max(0, hd - seg); if (pre > 0) put(T0, m[0], m[1], 0, pre + 0.6, 0.05, 0.6, true); put(T0, Math.max(m[0], m[1] - hd), m[1], pre, Math.min(seg, hd), pre > 0 ? 0.6 : 0.05, 0.3); } /* (the hit at the end of the title part lands on the logo) */
   const I = T1?.sec?.intro ? T1 : T0, si = I?.sec?.intro, sg = I?.sec?.grid;
-  if (si) put(I, si[0], si[1], hd, L.intro, 0.05, 0.3); if (sg) { put(I, sg[0], sg[1], hd + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, sg[0], sg[1], at.end, at.dur - at.end, 1.2, 2.5, true); }
+  if (si) { const xf = 1.5, sl = si[1] - si[0], E = hd + L.intro + 1;
+    if (sl <= xf * 3) put(I, si[0], si[1], hd, E - hd, 0.05, 2, true);
+    else { const st = []; for (let s0 = E - sl; s0 > hd + 0.01; s0 -= sl - xf) st.unshift(s0);
+      if (!st.length) put(I, si[1] - (E - hd), si[1], hd, E - hd, 0.05, 2);
+      else { put(I, si[0], si[0] + st[0] - hd + xf, hd, st[0] - hd + xf, 0.05, xf); st.forEach((s0, j) => put(I, si[0], si[1], s0, sl, xf, j === st.length - 1 ? 2 : xf)); } } } /* (the intro part as long as the intro: it starts from its start and ends on its own end as the grid comes in, again from its start in between, crossfaded) */
+  if (sg) { put(I, sg[0], sg[1], hd + L.intro - 1, L.grid + 2.5, 2, 1.5, true); /* (crossfaded from the intro over two seconds) */ if (at.end != null) put(I, sg[0], sg[1], at.end, at.dur - at.end, 1.2, 2.5, true); }
   return out;
 }
 async function xhMake(s, rid, k = 'R') {
@@ -220,16 +266,20 @@ async function xhMake(s, rid, k = 'R') {
   let C = null;
   try {
     const T0 = await thLoad('race').catch(() => null), T1 = k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (XH.stop) return;
-    const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); if (k === 'SPR' && T1 && T1 !== T0) B.lens.intro = Math.max(14, T1.sec.intro[1] - T1.sec.intro[0]); /* (a Sprint: the theme's title sequence, its own song's intro) */
+    const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); /* (a Sprint: the theme's title sequence, its own song's intro; the intro as long as a Grand Prix's whatever the song) */
     say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
     const dl = Math.max(8, B.lens.title - BC.logo), SDp = B.decider ? await sdParts(s, dl, (t) => say(t, 0.04)).catch(e => { console.warn('showdown', e); return null; }) : null; if (XH.stop) return;
     const head = dl + (SDp ? SDp.dur : 0) + BC.logo; B.head = head; B.dl = dl;
+    // the title sequence: its drivers as graphics, the racing between them filmed from the race itself
+    try { B.noir = typeof noirShots === 'function' ? noirShots(rp, 8) : null; } catch (e) { console.warn('noir', e); B.noir = null; } B.titlePlan = bcTitlePlan(B, dl); const tparts = [];
+    for (const sh of B.titlePlan) tparts.push(sh.noir ? { key, si: s.index, rid, k, i: sh.noir.i, from: sh.noir.t, to: sh.noir.t + sh.t1 - sh.t0, at: sh.t0, label: '', noir: { cam: sh.noir.cam } } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
+    const room = B.titlePlan.length ? B.titlePlan[B.titlePlan.length - 1].t1 : 0; if (room < dl - 0.01) tparts.push({ gfx: 'bc-title', from: room, to: dl, at: room, label: '' });
     const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro + B.lens.grid;
     say('Picking the moments…', 0.05); const plan = reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len - open - (end?.dur || 0)) }));
-    const parts = [{ gfx: 'bc-title', from: 0, to: dl, at: 0, label: '' }, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: B.lens.intro, at: head, label: '' }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
+    const parts = [...tparts, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air, label: '', fly: { side: 1, air: true } }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
-    clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
+    clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
     const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur, end: endAt }) : null;
     const [vw, vh] = clipSize(), bits = 8e6 / Math.max(0.5, vw * vh / (1920 * 1080)); /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */

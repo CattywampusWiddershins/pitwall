@@ -2,6 +2,17 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.30.0
+
+- Theme songs (dev mode): a volume slider, and a stripe that shows where you are in the song. Each part has three play buttons before its lane: ▶ plays the whole part; ↻ plays its last 5 seconds, then loops from its start until stopped; ⇥ plays its last 5 seconds and carries on into the next part (title sequence into race intro, race intro into grid). Each part has a longest length (shown as "up to"); it can be shorter, and then it loops to fill the time.
+- Extended and normal highlights (dev mode): shown with True Broadcast's graphics: its tower modes and penalty marks, and its battle, undercut and pit stop graphics along the bottom.
+- Extended highlights title sequence (dev mode): between the drivers, short shots of the race's own racing in black, white and red (plain gloss black cars on glossy black asphalt, everything else gone) instead of still car pictures.
+- Race intro (dev mode): always as long as the real broadcast's, whatever the song's length, with the song crossfaded to fit. The circuit is now the track's own 3D, untextured and grey, turning as it's shown and fading out past the circuit, with the lap, its three sectors and its corners drawn over it (each in 2 seconds). It ends high over the grid.
+- Starting grid (dev mode): each driver's box appears as they're revealed. Between pairs, bars in the next drivers' team colours shoot out from the centre (the middle one first, then the next two, and so on), then fill back in to a dark dotted cover and draw back to the centre to reveal the next pair. The position suffix no longer runs into the centre strip, and first names have a shadow.
+- True Broadcast mode (dev mode): turning it on at the start of a race plays the opening (title sequence, intro and grid, with the theme song); Skip intro starts the race. Turning it off brings back the replay's own controls and view.
+- Reconstructed races (dev mode): they start cleanly on the grid on the real track length (no cars starting halfway round the lap or jumping), and lap times come from your own laps at that track in any season, or the lap record, so speeds are realistic.
+- Season Montage (dev mode): any season can be picked. Races with no recording are reconstructed for it, and the note says how many.
+
 ## 8.29.0
 
 - Race Replay: a season drop-down, so each year's races have their own list.

@@ -6,7 +6,8 @@ const MO = { len: 9, gap: 2.0, speed: 18, up: 16, side: 26, banner: 5.4, minShot
 /** The camera of an opening fly-over: gliding along the track ahead of the cars, high and to one side. null: not one. */
 function moFly(W, f) {
   const C = R3.clip, p = C?.parts?.[C.part]; if (!p?.fly || !W?.lap) return null; const u = Math.max(0, (C.at ?? 0) - p.at);
-  if (p.fly.s0 == null) { if (!f?.p) return null; p.fly.s0 = f.p.s + 90; } /* (ahead of the car the shot is about: it comes through under the camera) */
+  if (p.fly.s0 == null) { if (!f?.p) return null; p.fly.s0 = f.p.s + (p.fly.air ? -260 : 90); } /* (ahead of the car the shot is about: it comes through under the camera) */
+  if (p.fly.air) { const s = p.fly.s0 + u * 26, a = r3At(W, W.lap, s - 60, p.fly.side * 70), b = r3At(W, W.lap, s + 140, 0); return { x: a.x, y: a.y + 58 - u * 2, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) }; } /* (the race intro's last shot: high over the grid, the way the broadcast's goes over the city) */
   const s = p.fly.s0 + u * MO.speed, a = r3At(W, W.lap, s - 30, p.fly.side * MO.side), b = r3At(W, W.lap, s + 45, 0);
   return { x: a.x, y: a.y + MO.up, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) };
 }

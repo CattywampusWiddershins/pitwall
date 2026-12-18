@@ -11,11 +11,13 @@
 */
 const HL = { imgs: new Map(), min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
 /** The recording of a race's session, if Pitwall has it: its key, or null. */
-const reelKey = (s, r, k = 'R') => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; return key && replayList?.some(y => y.key === key) ? key : null; };
+const reelKey = (s, r, k = 'R', recon = false) => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; if (key && replayList?.some(y => y.key === key)) return key; return recon ? reelRecKey(s, r, k) : null; };
+/** A race with no recording, reconstructed (dev mode): its key, where its result can be steered to. */
+const reelRecKey = (s, r, k = 'R') => { if (!DEV_MODE || !r || typeof recRace !== 'function') return null; const sd = s.weekends[r.id]?.sessions?.[k]; return sd?.done && (sd.results || []).filter(x => x.st === 'FIN').length >= 2 ? `rec:${s.index}:${r.id}:${k}` : null; };
 /** A race's recording as a replay (the last three asked for are kept). */
 function reelRace(s, r, k = 'R') {
-  const key = reelKey(s, r, k); if (!key) return Promise.resolve(null); let e = HL.cache.find(x => x.key === key);
-  if (!e) { e = { key, p: replayState({ x: { key }, s, r, k }).catch(() => null) }; } HL.cache = [e, ...HL.cache.filter(x => x !== e)].slice(0, 3); return e.p;
+  const key = reelKey(s, r, k, true); if (!key) return Promise.resolve(null); let e = HL.cache.find(x => x.key === key);
+  if (!e) { e = { key, p: (key.startsWith('rec:') ? recRace(s, r, k) : replayState({ x: { key }, s, r, k })).catch(() => null) }; } /* (a reconstructed race: worked out, labelled as such where it's shown) */ HL.cache = [e, ...HL.cache.filter(x => x !== e)].slice(0, 3); return e.p;
 }
 /** Runs fn with rp as the replay open (what finds a race's moments reads that), then puts things back. */
 function reelWith(rp, fn) { const was = RP, mv = TV.moves; RP = rp; TV.moves = null; try { return fn(); } finally { RP = was; TV.moves = mv; } }
@@ -101,7 +103,7 @@ function reelPlanOf(rp, o = {}) {
   // the extended kind, still short: the whole fastest lap, then pit stops (the front of the field first)
   if (ext) { const RM = replayMoments(), fl = RM.find(e => e.kind === 'fl');
     if (fl && total < budget) { const i = fl.ids[0], lt = (rp.data.laps?.[i]?.[fl.lap - 1]?.[0] || 90000) / 1000, f = Math.max(0, fl.t - lt - 2), t = Math.min(rp.dur, fl.t + 3); if (free(f, t)) { pick.push({ t: fl.t, i, ids: [i], from: f, to: t, score: 0, label: `${nm(i)}: the fastest lap of the race` }); used.push([f, t]); total += t - f; } }
-    for (const e of RM.filter(e => e.kind === 'pit').map(e => ({ e, p: smp[replayIdx(e.t)].f.find(x => x[0] === e.ids[0])?.[1] || 99 })).sort((a, b) => a.p - b.p)) { if (total >= budget) break; const f = Math.max(0, e.e.t - 8), t = Math.min(rp.dur, e.e.t + 22); if (!free(f, t)) continue; pick.push({ t: e.e.t, i: e.e.ids[0], ids: e.e.ids, from: f, to: t, score: 0, label: `${nm(e.e.ids[0])} pits` }); used.push([f, t]); total += t - f; }
+    for (const e of RM.filter(e => e.kind === 'pit').map(e => ({ e, p: smp[replayIdx(e.t)].f.find(x => x[0] === e.ids[0])?.[1] || 99 })).sort((a, b) => a.p - b.p)) { if (total >= budget) break; const f = Math.max(0, e.e.t - 8), t = Math.min(rp.dur, e.e.t + 22); if (!free(f, t)) continue; pick.push({ t: e.e.t, i: e.e.ids[0], ids: e.e.ids, from: f, to: t, score: 0, label: `${nm(e.e.ids[0])} pits`, kind: 'pit' }); used.push([f, t]); total += t - f; }
   }
   // still too few: the closest fights on track in what's left of the race
   for (let T = t0 + 60; total < budget && T < rp.dur - 30; T += 45) {
@@ -110,7 +112,7 @@ function reelPlanOf(rp, o = {}) {
   }
   // and at most half a minute over: the least of them go
   for (const m of pick.slice().sort((a, b) => a.score - b.score)) if (total - (m.to - m.from) >= budget && total > budget + 30) { pick.splice(pick.indexOf(m), 1); total -= m.to - m.from; }
-  const parts = [...head]; for (const m of pick.sort((a, b) => a.t - b.t)) { const P = m.seq ? m.seq.map((q, k) => ({ ...q, t: m.t, label: m.label, lap: m.lap, ch: k ? null : m.label })) : [{ i: m.i, from: m.from, to: m.to, t: m.t, label: m.label, lap: m.lap, ch: m.label }]; parts.push(...P); }
+  const parts = [...head]; for (const m of pick.sort((a, b) => a.t - b.t)) { const P = m.seq ? m.seq.map((q, k) => ({ ...q, t: m.t, label: m.label, lap: m.lap, ch: k ? null : m.label, kind: m.kind, ids: m.ids, last: k === m.seq.length - 1 })) : [{ i: m.i, from: m.from, to: m.to, t: m.t, label: m.label, lap: m.lap, ch: m.label, kind: m.kind, ids: m.ids }]; /* (kind and ids: what True Broadcast's graphics in the video go by) */ parts.push(...P); }
   parts.push(...tail); const out = [];
   for (const p of parts) { const was = out[out.length - 1]; if (was && p.from < was.to) p.from = was.to; if (p.to - p.from >= 2.5) out.push(p); }
   let at = 0; for (const p of out) { p.at = at; p.lap ??= Math.max(1, ...smp[replayIdx(p.t ?? p.from)].f.map(x => x[1] === 1 ? x[2] : 0)); at += p.to - p.from; }
@@ -225,9 +227,9 @@ function reelEndDraw(g, W, H, E, t) {
 }
 /** The end pages over the view while a highlights video plays them. */
 function reelEndLive() {
-  const C = R3.clip, card = R3.el && reelCardAt(C, C?.at ?? 0), on = !!(C?.end && C.at >= C.end.at && R3.el); let cv = R3.el?.querySelector('.hl-end'); if (!on && !card) { if (cv) cv.style.display = 'none'; return; }
+  const C = R3.clip, card = R3.el && reelCardAt(C, C?.at ?? 0), on = !!(C?.end && C.at >= C.end.at && R3.el), gp = C?.parts?.[C.part], tb = !!(C?.tb && !on && R3.el && gp && !gp.gfx && !gp.end && RP && !RP.data.meta.lapByLap); let cv = R3.el?.querySelector('.hl-end'); if (tb) { const k2 = R3_TOWER.findIndex(m => m[0] === tbTowerMode(RP, RP.T)); if (k2 >= 0 && TV.mode !== k2) TV.mode = k2; } if (!on && !card && !tb) { if (cv) cv.style.display = 'none'; return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'hl-end'; R3.el.appendChild(cv); } cv.style.display = ''; const r = window.devicePixelRatio || 1, w = Math.round(R3.el.clientWidth * r), h = Math.round(R3.el.clientHeight * r); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  const g = cv.getContext('2d'); if (on) reelEndDraw(g, w, h, C.end, C.at - C.end.at); else { g.clearRect(0, 0, w, h); lapCardDraw(g, w, h, card[0].lap, card[1]); } // (a lap card: over the race, which goes on under it)
+  const g = cv.getContext('2d'); if (on) reelEndDraw(g, w, h, C.end, C.at - C.end.at); else { g.clearRect(0, 0, w, h); if (tb) tbClipDraw(g, w, h, C, gp); if (card) lapCardDraw(g, w, h, card[0].lap, card[1]); } // (a lap card: over the race, which goes on under it; True Broadcast's graphics)
 }
 
 /* ---- the lap card: between two shots on different laps ---- */
@@ -268,7 +270,7 @@ function reelTowerDraw(g, W, H) {
   txt('FIA Formula 1 World Championship', x0 + w / 2, y + 37 * k, '#c8cede', 500, 'center', Math.round(9 * k)); y += hh;
   const lh = Math.round(30 * k); box(x0, y, w, lh, '#0c0d11'); if (lead?.st === 3) txt('FINISH', x0 + w / 2, y + lh / 2, '#fff', 700, 'center', Math.round(18 * k)); else { const L = String(Math.max(1, Math.min(n || 99, lead?.lap || 1))), A = 'LAP ', B = ` / ${n || '?'}`; g.font = `700 ${Math.round(14 * k)}px ${font}`; const wa = g.measureText(A).width, wc = g.measureText(B).width; g.font = `700 ${Math.round(18 * k)}px ${font}`; const wb = g.measureText(L).width; let xx = x0 + w / 2 - (wa + wb + wc) / 2; xx += txt(A, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); xx += txt(L, xx, y + lh / 2, '#fff', 700, 'left', Math.round(18 * k)); txt(B, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); } y += lh;
   const fl = r3Flag(RP.data.samples[replayIdx(RP.T)]); if (fl) { const col = { sc: '#F5C400', vsc: '#F5C400', red: '#E10600', yellow: '#F5C400' }[fl[0]]; box(x0, y, w, Math.round(28 * k), col); txt(fl[1].toUpperCase(), x0 + w / 2, y + Math.round(14 * k), fl[0] === 'red' ? '#fff' : '#111', 800, 'center'); y += Math.round(28 * k); }
-  const mh = Math.round(24 * k); box(x0, y, w, mh, '#0c0d11'); box(x0, y, w, Math.max(1, Math.round(k)), '#262932'); txt('INTERVAL', x0 + w / 2, y + mh / 2, '#fff', 700, 'center', Math.round(11.5 * k)); y += mh;
+  const mh = Math.round(24 * k); box(x0, y, w, mh, '#0c0d11'); box(x0, y, w, Math.max(1, Math.round(k)), '#262932'); const md = R3.clip?.tb ? tbTowerMode(RP, RP.T) : 'int'; txt((R3_TOWER.find(m => m[0] === md) || R3_TOWER[0])[1].toUpperCase(), x0 + w / 2, y + mh / 2, '#fff', 700, 'center', Math.round(11.5 * k)); y += mh; /* (with True Broadcast's graphics: its modes change by themselves) */
   const focus = R3.f?.i ?? R3.focus;
   order.forEach((x, j) => {
     const id = RP.idOf(x.i), car = S?.cars?.find(q => q.i === x.i), on = x.i === focus, o = out(x), tc = car?.col || teamColor(s, id), ink = o ? '#7d828e' : '#fff';
@@ -276,8 +278,8 @@ function reelTowerDraw(g, W, H) {
     if (!j && !o) box(x0, y, Math.round(26 * k), rh, '#E10600'); txt(o ? '' : String(j + 1), x0 + Math.round(13 * k), y + rh / 2, ink, 700, 'center');
     const T = teamOf(s, id); g.globalAlpha = o ? 0.5 : 1; if (!fit(reelImg(T && teamLogoUrl(c, T.id)), x0 + Math.round(38 * k), y + rh / 2, 20 * k, rh * 0.6)) box(x0 + Math.round(36 * k), y + rh * 0.2, Math.max(2, Math.round(4 * k)), rh * 0.6, tc); g.globalAlpha = 1;
     txt(car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, ink, 700);
-    let v = ''; if (o) v = 'Out'; else if (x.pit) v = 'IN PIT'; else if (!j) v = 'Interval'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
-    txt(v, x0 + w - Math.round(27 * k), y + rh / 2, ink, 700, 'right'); const cp = COMPOUNDS[x.c]; if (cp && !o) txt(cp[0], x0 + w - Math.round(12 * k), y + rh / 2, cp[2], 900, 'center'); y += rh;
+    let v = ''; const gg0 = G[x.i], sec = (ms) => `+${(ms / 1000).toFixed(1)}`; if (o) v = 'Out'; else if (x.pit) v = 'IN PIT'; else if (md === 'gap') v = !j ? 'Leader' : gg0?.down ? `+${gg0.down} LAP${gg0.down > 1 ? 'S' : ''}` : sec(gg0?.g || 0); else if (md === 'last') v = x.last ? fmtLap(x.last) : '–'; else if (md === 'best') { const b = r3Best(x); v = b ? fmtLap(b) : '–'; } else if (md === 'age') v = x.age == null ? '–' : `${x.age} ${x.age === 1 ? 'lap' : 'laps'}`; else if (md === 'stops') v = String(x.stops || 0); else if (!j) v = 'Interval'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
+    txt(v, x0 + w - Math.round(27 * k), y + rh / 2, ink, 700, 'right'); const cp = COMPOUNDS[x.c]; if (cp && !o) txt(cp[0], x0 + w - Math.round(12 * k), y + rh / 2, cp[2], 900, 'center'); const pm = R3.clip?.tb && !o && tbPenMark(x.i, RP.T); if (pm) { const b = Math.round(rh * 0.78); box(x0 + w + Math.round(4 * k), y + (rh - b) / 2, b, b, pm === 'inv' ? '#F5C518' : '#E10600'); txt('!', x0 + w + Math.round(4 * k) + b / 2, y + rh / 2, pm === 'inv' ? '#111' : '#fff', 900, 'center'); } y += rh;
   });
   g.textAlign = 'left';
 }
@@ -321,7 +323,7 @@ function mtCuts(B, sens, len) {
 async function mtPool(s, races, say) {
   replayList ??= await replayApi().list().catch(() => []); const out = []; let n = 0;
   for (const r of races) {
-    say(`Reading ${r.name}… (${++n} of ${races.length})`, n / races.length); const rp = await reelRace(s, r); if (!rp) continue; let M; try { M = reelMoments(rp); } catch (e) { console.warn(e); continue; } const base = { key: reelKey(s, r), si: s.index, rid: r.id, k: 'R', ri: activeRounds(s).findIndex(x => x.id === r.id), dur: rp.dur };
+    say(`Reading ${r.name}… (${++n} of ${races.length})`, n / races.length); const rp = await reelRace(s, r); if (!rp) continue; let M; try { M = reelMoments(rp); } catch (e) { console.warn(e); continue; } const base = { key: reelKey(s, r, 'R', true), si: s.index, rid: r.id, k: 'R', ri: activeRounds(s).findIndex(x => x.id === r.id), dur: rp.dur };
     for (const m of M.list) if (!m.seq) out.push({ ...base, t: m.t, kind: m.kind, i: m.i, ids: m.ids, dIds: m.dIds, pos: m.pos, score: m.score, big: m.big, label: m.label });
     for (const f of M.finish) out.push({ ...base, t: f.t, kind: 'finish', i: f.i, ids: [f.i], dIds: [rp.idOf(f.i)], pos: f.pos, score: 60 - f.pos * 10, label: f.pos === 1 ? `${lastName(dName(s, rp.idOf(f.i)))} wins` : `P${f.pos}` });
     await mtYield();
@@ -601,7 +603,7 @@ function sdAfter() {
 /** The showdown's parts, from at0 (s) on: the title scene, the permutations, the hashtag. { parts, V, D, dur } or null. */
 async function sdParts(s, at0, say = () => { }) {
   const c = career(), on = sdOn(s); if (!on) return null; const id = sdId(s), R = activeRounds(s).length;
-    replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r) && activeRounds(s).indexOf(r) <= R - 2);
+    replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r, 'R', true) && activeRounds(s).indexOf(r) <= R - 2);
     const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return null; say('Posing the drivers…', 0.15);
     const D = await tfPrep(s, R - 2, pool); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return null;
     const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
@@ -702,7 +704,7 @@ function mtOpen(preset) {
 /** The races of a season that can go in one: done, with a recording. */
 const mtRaces = (s) => activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.done);
 function mtDraw() {
-  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], all = mtRaces(s), withRec = all.filter(r => reelKey(s, r)), pick = m.races ? withRec.filter(r => m.races.includes(r.id)) : withRec;
+  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], all = mtRaces(s), withRec = all.filter(r => reelKey(s, r, 'R', true)), recN = withRec.filter(r => !reelKey(s, r)).length, pick = m.races ? withRec.filter(r => m.races.includes(r.id)) : withRec;
   const S = MT.song, len = S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length;
   const st = driverStandings(s), ids = [...new Set([...st.map(x => x.id)])].filter(d => s.drivers[d]);
   const chip = (on, act, v, label, col) => `<button class="${on ? 'on' : ''}${col ? ' drv' : ''}" data-act="${act}" data-v="${esc(v)}">${col ? `<i style="background:${col}"></i>` : ''}${esc(label)}</button>`;
@@ -716,7 +718,7 @@ function mtDraw() {
         ${S ? `<div class="mt-wave">${wave}</div><div class="mt-sens"><span>Strong beats only</span><input type="range" min="0" max="100" value="${Math.round(m.sens * 100)}" data-ch="mt-sens"><span>Every beat</span></div><small class="muted">The red lines are where the shots change: ${cuts.length - 2} cuts, never closer than 2.5 s apart.</small>` : ''}
       </div>
       <div class="mt-two">
-        <div class="mt-fld"><label>Season</label><div class="mt-chips">${c.seasons.filter(x => mtRaces(x).some(r => reelKey(x, r))).map(x => chip(x.index === m.si, 'mt-si', x.index, String(x.year))).join('') || chip(true, 'mt-si', s.index, String(s.year))}</div>
+        <div class="mt-fld"><label>Season</label><div class="mt-chips">${c.seasons.filter(x => mtRaces(x).some(r => reelKey(x, r, 'R', true))).map(x => chip(x.index === m.si, 'mt-si', x.index, String(x.year))).join('') || chip(true, 'mt-si', s.index, String(s.year))}</div>
           <label>Races</label><div class="mt-chips">${chip(!m.races, 'mt-race', '*', 'Every race')}${withRec.map(r => chip(!!m.races?.includes(r.id), 'mt-race', r.id, `R${activeRounds(s).indexOf(r) + 1} ${r.name}`)).join('')}</div></div>
         <div class="mt-fld"><label>Drivers to focus on</label><div class="mt-chips">${chip(!m.drivers.length, 'mt-drv', '*', 'Everyone')}${ids.map(d => chip(m.drivers.includes(d), 'mt-drv', d, d === PLAYER ? 'You' : lastName(dName(s, d)), teamColor(s, d))).join('')}</div></div>
       </div>
@@ -727,14 +729,14 @@ function mtDraw() {
       </div>
       ${season ? '' : `<div class="mt-fld"><label>Your post</label><input class="no-caps" data-ch="mt-text" maxlength="280" placeholder="Say something with it (or leave it empty)" value="${esc(m.text || '')}"></div>`}
     </div>
-    <div class="modal-f mt-foot"><small class="muted">${replayList == null ? 'Looking for the races’ recordings…' : `Uses ${pick.length} race${pick.length === 1 ? '' : 's'} with a recording${all.length > withRec.length ? ` (${all.length - withRec.length} without one ${all.length - withRec.length === 1 ? 'is' : 'are'} left out)` : ''}. It plays through once to be made: about ${reelClk(len)}${pick.length > 1 ? ', plus reading each track' : ''}.`}${!r3Can() ? ' Montages are made on the PC with F1 25.' : ''}</small><button class="btn" data-act="mt-make" ${pick.length && r3Can() && (m.type === 'season' || m.type !== 'title' || m.drivers.length >= 2) ? '' : 'disabled'}>${m.type === 'title' && m.drivers.length < 2 ? 'Pick two drivers or more' : 'Make montage'}</button></div>`, 'mt-modal');
+    <div class="modal-f mt-foot"><small class="muted">${replayList == null ? 'Looking for the races’ recordings…' : `Uses ${pick.length} race${pick.length === 1 ? '' : 's'} ${recN ? `(${recN} reconstructed: not recorded, simulated to end on the real result)` : 'with a recording'}${all.length > withRec.length ? ` (${all.length - withRec.length} without one ${all.length - withRec.length === 1 ? 'is' : 'are'} left out)` : ''}. It plays through once to be made: about ${reelClk(len)}${pick.length > 1 ? ', plus reading each track' : ''}.`}${!r3Can() ? ' Montages are made on the PC with F1 25.' : ''}</small><button class="btn" data-act="mt-make" ${pick.length && r3Can() && (m.type === 'season' || m.type !== 'title' || m.drivers.length >= 2) ? '' : 'disabled'}>${m.type === 'title' && m.drivers.length < 2 ? 'Pick two drivers or more' : 'Make montage'}</button></div>`, 'mt-modal');
 }
 async function mtSong(file) {
   if (!file) return; try { const ac = new AudioContext(), buf = await ac.decodeAudioData(await file.arrayBuffer()); ac.close(); MT.song = { name: file.name, buf, B: mtBeats(buf) }; } catch (e) { toast('That song couldn’t be read: ' + e.message); } mtDraw();
 }
 /** Makes it: the moments found, the shots cut to the song, played through into a file, kept, and posted. */
 async function mtMake() {
-  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], races = mtRaces(s).filter(r => reelKey(s, r) && (!m.races || m.races.includes(r.id))); if (!races.length) return;
+  const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], races = mtRaces(s).filter(r => reelKey(s, r, 'R', true) && (!m.races || m.races.includes(r.id))); if (!races.length) return;
   const S = MT.song, len = S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length, season = m.type === 'season';
   MT.busy = true; MT.stop = false; const id = Date.now().toString(36);
   modal(`<div class="modal-h"><h2>Making your montage</h2><button class="btn sm ghost" data-act="mt-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Finding the moments…</small></div>`, 'mt-modal');
