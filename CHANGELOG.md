@@ -2,6 +2,16 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.21.0
+
+Season Montage title section (dev mode):
+- The camera now zooms into each contender's win until that race fills the screen, plays a few of its moments, and zooms back out onto its screen.
+- The race that decided the title gets the most time and ends on the champion crossing the line. The champion screen follows, and the video ends there. The final race is no longer shown twice.
+- The title section takes about a minute of the montage, and the season's moments and winners come before it.
+- Fixed: a screen in the title scene could show the winner's picture, stretched, instead of the race footage.
+- The title scene's two lights now sit far behind the screens and move with the scene.
+- Pass shots are now timed to the moment the cars actually swap places on track, so a short shot no longer ends before the pass.
+
 ## 8.20.1
 
 - Title showdown (dev mode): a "Make again" button on F1's post, beside Save MP4, to make its video again (for example in the new one-camera style).

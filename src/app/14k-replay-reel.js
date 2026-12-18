@@ -35,12 +35,15 @@ function reelMoments(rp) {
       if (!m.seq) { const [b, a] = WIN[m.kind] || [6, 6]; m.from = Math.max(0, m.t - b); m.to = Math.min(rp.dur, m.t + a); } else { m.from = m.seq[0].from; m.to = m.seq[m.seq.length - 1].to; } m.dIds = ids; list.push(m); };
     // passes, contact, rivals' fights and retirements, as the tower's miniboxes find them
     let mv = []; try { mv = r3Moves(); } catch (e) { console.warn('moves', e); }
+    // a pass happens on track a little before the game's order flips: the moment the one behind gets ahead, from how far round the lap each is
+    const lapLen = Math.max(1000, ...smp.map(S => Math.max(0, ...S.f.map(x => x[3] || 0)))), prog = (S, i) => { const x = S.f.find(y => y[0] === i); return x && x[2] > 0 ? x[2] * lapLen + (x[3] || 0) : null; };
+    const swap = (a, b, t) => { let k = replayIdx(Math.max(0, t)); const k0 = replayIdx(Math.max(0, t - 12)); for (; k > k0; k--) { const p = prog(smp[k - 1], a), q = prog(smp[k - 1], b); if (p == null || q == null || p < q) break; } const A = smp[k - 1], B = smp[k]; if (!A || !B) return t; const d0 = prog(A, a) - prog(A, b), d1 = prog(B, a) - prog(B, b); return isFinite(d0) && isFinite(d1) && d1 !== d0 ? A.t + (B.t - A.t) * Math.max(0, Math.min(1, -d0 / (d1 - d0))) : B.t; };
     for (const e of mv) {
       if (e.skip || e.why === 'penalty') continue; const [a, b] = e.ids;
       if (e.why === 'out') add({ t: e.t, kind: 'out', i: a, ids: [a], pos: e.pos, label: `${nm(a)} is out` });
       else if (/touch|contact/.test(e.why)) add({ t: e.t, kind: 'contact', i: e.i, ids: e.ids, pos: e.pos, big: e.big, label: `${nm(a)} and ${nm(b)} touch` });
       else if (e.why === 'fight') add({ t: e.t, kind: 'battle', i: e.i, ids: e.ids, pos: e.pos, big: true, len: 30, label: `${nm(e.i)} v ${nm(e.i === a ? b : a)} for P${e.pos}` });
-      else add({ t: e.t, kind: 'pass', i: a, ids: e.ids, pos: e.pos, big: e.big, label: `${nm(a)} passes ${nm(b)} for P${e.pos}` });
+      else add({ t: swap(a, b, e.t), kind: 'pass', i: a, ids: e.ids, pos: e.pos, big: e.big, label: `${nm(a)} passes ${nm(b)} for P${e.pos}` });
     }
     // battles: a car within a second of the one ahead for fifteen seconds or more (in the top fifteen, racing, not behind the safety car)
     const runs = new Map(), close = (R) => { if (R.to - R.from >= 15 && !list.some(m => m.kind === 'battle' && m.ids.includes(R.a) && m.ids.includes(R.b) && Math.abs(m.t - R.best.t) < 60)) add({ t: R.best.t, kind: 'battle', i: R.a, ids: [R.a, R.b], pos: R.best.pos, len: R.to - R.from, label: `${nm(R.a)} v ${nm(R.b)} for P${R.best.pos}` }); };
@@ -331,17 +334,18 @@ function mtShots(pool, o) {
   const N0 = o.cuts.length - 1, lastRi = Math.max(...pool.map(m => m.ri)), champs = mtContenders(s, lastRi);
   // the last shot: the champion (or the leader) over the line in the last race, or that race's winner
   const lastFin = pool.filter(m => m.kind === 'finish' && m.ri === lastRi); const end = (o.end === 'champ' && lastFin.find(m => m.dIds[0] === champs[0])) || lastFin.find(m => m.pos === 1) || null;
-  const rest = pool.filter(m => m !== end), N = end ? N0 - 1 : N0; let L;
+  if (o.tf && o.kind === 'season') { const cu = o.cuts, T = cu[cu.length - 1], want = Math.min(T * 0.65, Math.max(60, T * 0.4)); let n = 1; for (let k = 1; k < cu.length - 1; k++) if (Math.abs(T - cu[k] - want) < Math.abs(T - cu[n] - want)) n = k; o.tfAt = n; }
+  const rest = pool.filter(m => m !== end || o.tfAt != null), N = o.tfAt != null ? o.tfAt : end ? N0 - 1 : N0; let L;
   if (o.kind === 'season') {
     // about half the season's moments, a tenth its winners and podiums, the rest the title fight (the last two races count for more if it went that far)
-    const nA = Math.round(N * 0.5), nB = Math.max(1, Math.round(N * 0.1)), C = new Set(champs), rounds = activeRounds(s).length, done = lastRi >= rounds - 1;
+    const nA = o.tfAt != null ? Math.max(1, Math.round(N * 5 / 6)) : Math.round(N * 0.5), nB = o.tfAt != null ? Math.max(0, N - Math.max(1, Math.round(N * 5 / 6))) : Math.max(1, Math.round(N * 0.1)), C = new Set(champs), rounds = activeRounds(s).length, done = lastRi >= rounds - 1;
     let close = false; try { const st = driverStandings(s, seasonStats(s, Math.max(0, rounds - 2))); close = done && st[1] && st[0].pts - st[1].pts <= 50; } catch { }
     const A = mtChoose(rest, nA, m => m.kind === 'finish' ? 0 : m.score, 0.7), used = new Set(A);
     // each winner once (their latest win), then each other podium finisher once (their best place, the latest time)
     const best = {}; for (const m of rest) if (m.kind === 'finish' && m.pos <= 3) { const d = m.dIds[0], o = best[d]; if (!o || m.pos < o.pos || m.pos === o.pos && m.ri > o.ri) best[d] = m; }
-    const B = Object.values(best).filter(m => m !== end).sort((a, b) => a.pos - b.pos || b.ri - a.ri).slice(0, Math.max(nB, Math.min(Object.keys(best).length, Math.round(N * 0.2)))); B.forEach(m => used.add(m));
+    const B = Object.values(best).filter(m => m !== end).sort((a, b) => a.pos - b.pos || b.ri - a.ri).slice(0, o.tfAt != null ? nB : Math.max(nB, Math.min(Object.keys(best).length, Math.round(N * 0.2)))); B.forEach(m => used.add(m));
     const Cm = mtChoose(rest.filter(m => !used.has(m)), Math.max(0, N - A.length - B.length), m => { const k = m.dIds.filter(d => C.has(d)).length; const v = !k || m.kind === 'finish' ? 0 : k > 1 ? 100 + place(m) : 50 + place(m); return v * (close && m.ri >= rounds - 2 ? 2.5 : 1); }, 0.8);
-    L = [...mtOrder(A), ...mtOrder(B), ...mtOrder(Cm)]; if (o.tf) { L = [...mtOrder(A), ...mtOrder(B)]; o.tfFrom = L.length; } /* (the title section: the fight's graph and screens instead, below) */
+    L = [...mtOrder(A), ...mtOrder(B), ...mtOrder(Cm)]; if (o.tfAt != null) { L = [...mtOrder(A), ...mtOrder(B)].slice(0, o.tfAt); while (L.length < o.tfAt && rest.length) { const m = rest.find(x => !L.includes(x)); if (!m) break; L.push(m); } mtOrder(L); o.tfFrom = L.length; } /* (the title section: the fight's graph and screens instead, below) */
   } else {
     const val = {
       title: (m) => F.size < 2 ? 0 : m.kind === 'finish' ? (m.pos === 1 && lead(m) ? 90 : 0) : both(m) && m.kind !== 'out' ? 100 + place(m) : m.kind === 'pass' && lead(m) ? 60 + place(m) : m.kind === 'contact' && has(m) && F.size ? 45 : 0,
@@ -353,13 +357,13 @@ function mtShots(pool, o) {
     }[o.kind] || ((m) => m.score);
     L = mtOrder(mtChoose(rest, N, val));
   }
-  if (end) L.push(end); if (!L.length) return [];
+  if (end && o.tfFrom == null) L.push(end); if (!L.length && o.tfFrom == null) return [];
   // fewer moments than shots: the cuts thin out, the weakest beats going first (here: the shortest shots joined to the next)
   let cuts = o.cuts.slice(); while (cuts.length - 1 > L.length) { let k = 1, best = 1e9; for (let j = 1; j < cuts.length - 1; j++) { const d = cuts[j + 1] - cuts[j - 1]; if (d < best) { best = d; k = j; } } cuts.splice(k, 1); }
   // where in its shot the moment falls: a pass most of the way in, the finish nearly at the end
   const AT = { pass: 0.62, battle: 0.5, contact: 0.45, out: 0.4, restart: 0.25, finish: 0.7 };
   const shot = (m, at, d) => { const from = Math.max(0, Math.min(m.dur - d, m.t - d * (AT[m.kind] ?? 0.5))); return { key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + d, t: m.t, i: m.i, at, label: '' }; };
-  if (o.tfFrom != null) { const n = o.tfFrom, cu = o.cuts, endAt = end ? cu[cu.length - 2] : cu[cu.length - 1], A = L.slice(0, n).map((m, k) => shot(m, cu[k], cu[k + 1] - cu[k])), t0 = n ? cu[n] : 0, T = tfPlan(o.tf, t0, endAt - t0); const out = [...A, ...T]; if (end) out.push(shot(end, endAt, cu[cu.length - 1] - endAt)); return out; } // (the shots, then the title fight, then the last shot)
+  if (o.tfFrom != null) { const n = o.tfFrom, cu = o.cuts, A = L.slice(0, n).map((m, k) => shot(m, cu[k], cu[k + 1] - cu[k])), t0 = n ? cu[n] : 0; return [...A, ...tfPlan(o.tf, t0, cu[cu.length - 1] - t0, { zoom: true })]; } /* (the season's shots, then the title scene to the end: the decider's finish in it, once) */ // (the shots, then the title fight, then the last shot)
   return L.map((m, k) => shot(m, cuts[k], cuts[k + 1] - cuts[k]));
 }
 
@@ -373,7 +377,7 @@ function mtShots(pool, o) {
   still in it go on into the last race.
 */
 /** What the title fight shows, the pictures loaded: { ids, nm, col, pts: { id: [pts after each race] }, out: { id: race after which they were out }, last, R, screens, mark } or null (no fight). */
-async function tfPrep(s, last, pool) {
+async function tfPrep(s, last, pool, o = {}) {
   const c = career(), rounds = activeRounds(s), R = rounds.length, ref = Math.max(1, Math.min(last, R - 2)); if (last < 1) return null;
   let ids = []; try { ids = titleMath(s, 'driver', ref).rows.filter(x => x.alive).map(x => x.id); } catch { } if (last < R - 2) ids = mtContenders(s, last); /* (before the last two races, nearly everyone can still win it: the leader and those in reach) */ if (ids.length < 2) return null; ids = ids.slice(0, 6);
   const st = []; for (let j = 0; j <= last; j++) st.push(seasonStats(s, j + 1)); const pts = {}, out = {};
@@ -381,19 +385,23 @@ async function tfPrep(s, last, pool) {
   const img = (u) => u ? loadImg(u) : null, face = async (id, pose) => { let u = null; try { u = (await modelPicReady(c, id, s, pose))?.url; } catch { } return img(u || bodyOf(c, id)?.url || bodyFor(c, id, s)?.url || driverPhoto(c, id)); };
   const screens = [];
   for (let j = 0; j <= last; j++) {
-    const r = rounds[j], w = (s.weekends[r.id]?.sessions?.R?.results || [])[0]?.d; if (!w || !ids.includes(w)) continue; const P = pool.filter(m => m.ri === j), best = (L) => L.sort((a, b) => b.score - a.score)[0];
+    const r = rounds[j], w = (s.weekends[r.id]?.sessions?.R?.results || [])[0]?.d, dec = j === o.dec; if (!w || !ids.includes(w) && !dec) continue; const P = pool.filter(m => m.ri === j), best = (L) => L.sort((a, b) => b.score - a.score)[0];
     const m = best(P.filter(m => m.kind !== 'finish' && m.kind !== 'out' && m.kind !== 'restart' && m.dIds.filter(d => ids.includes(d)).length >= 2)) || best(P.filter(m => m.kind === 'pass' && m.dIds[0] === w)) || P.find(m => m.kind === 'finish' && m.pos === 1) || null;
-    const pose = !m && typeof dmPosed === 'function' ? dmPosed('win', `${s.index}-${r.id}`) : null;
-    screens.push({ j, w, m, rank: m ? (m.kind === 'finish' ? 1 : m.dIds.filter(d => ids.includes(d)).length >= 2 ? 3 : 2) : 0.5, name: `${j + 1}. ${(r.name || '').toUpperCase()}`, face: await face(w, null), pic: m ? null : await face(w, pose), col: teamColor(s, w) });
+    const pose = typeof dmPosed === 'function' ? dmPosed('win', `${s.index}-${r.id}`) : null;
+    // the moments it can show full screen: the contenders' fights, the winner's passes, the contenders' other moves, in that order; the winner over the line last (in the decider: the champion)
+    const val = (q) => q.kind === 'finish' || q.kind === 'out' || q.kind === 'restart' ? 0 : q.dIds.filter(d => ids.includes(d)).length >= 2 ? 300 + q.score : q.kind === 'pass' && q.dIds[0] === w ? 200 + q.score : q.dIds.some(d => ids.includes(d)) ? 100 + q.score : dec ? q.score : 0;
+    const ms = P.filter(q => val(q) > 0).sort((a, b) => val(b) - val(a)).slice(0, dec ? 8 : 4), fin = dec && o.champ ? P.find(q => q.kind === 'finish' && q.dIds[0] === o.champ) : P.find(q => q.kind === 'finish' && q.pos === 1);
+    screens.push({ j, w, m, ms, fin, dec, rank: m ? (m.kind === 'finish' ? 1 : m.dIds.filter(d => ids.includes(d)).length >= 2 ? 3 : 2) : 0.5, name: `${j + 1}. ${(r.name || '').toUpperCase()}`, face: await face(w, null), pic: await face(w, pose), col: teamColor(s, w) });
   }
   const flags = []; for (let j = 0; j <= last; j++) { const code = roundFlagCode(rounds[j]), svg = code && A.flags[code]; flags.push(svg ? await img(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`) : null); }
   const D = { si: s.index, flags, ids, nm: Object.fromEntries(ids.map(d => [d, dName(s, d)])), col: Object.fromEntries(ids.map(d => [d, teamColor(s, d)])), pts, out, last, R, screens, mark: await img(gfxLogoUrl()) };
   await tfCars(D).catch(e => console.warn('title cars', e)); return D;
 }
 /* ---- the title fight as one scene: one camera, no cuts ---- */
-const TFS = { race: 0.3, hold: 3.4, pic: 2, lead: 0.8, rise: 2.6, gap: 16, deep: 120, carM: 3.4 / 5.6 }; // s a race takes at least; s a screen's race plays; s before the cars go; s the camera rises at the end; a race's width; the depth of the most points; scene units a metre
+const TFS = { zoom: 1.1, race: 0.3, hold: 3.4, pic: 2, lead: 0.8, rise: 2.6, gap: 16, deep: 120, carM: 3.4 / 5.6 }; // s a race takes at least; s a screen's race plays; s before the cars go; s the camera rises at the end; a race's width; the depth of the most points; scene units a metre
 /** The title section, from at for len s: the parts of the video (a screen's race read in its part) and, in D.plan, where the cars are at each frame. [part] */
-function tfPlan(D, at, len) {
+function tfPlan(D, at, len, o = {}) {
+  if (o.zoom) return tfZoomPlan(D, at, len);
   const N = D.last + 1, fps = CLIP_REC.fps, hl = (sc) => sc.m ? TFS.hold : TFS.pic, budget = len - TFS.lead - TFS.rise - N * TFS.race;
   // the screens the camera goes to: the best win in each part of the season, as many as there's time for (each with time to drive between)
   const pick = (k) => { const L = []; for (let b = 0; b < k; b++) { const inn = D.screens.filter(sc => sc.j >= b * N / k && sc.j < (b + 1) * N / k && !L.includes(sc)).sort((a, b2) => b2.rank - a.rank || b2.j - a.j); if (inn[0]) L.push(inn[0]); } return L; };
@@ -408,6 +416,33 @@ function tfPlan(D, at, len) {
   const out = []; let tp = 0; const gap = (t1) => { if (t1 - tp > 1e-3) out.push({ gfx: 'tfs', from: 0, to: t1 - tp, at: at + tp, label: '' }); tp = t1; };
   for (const H0 of holds) { const m = H0.sc.m; if (!m) continue; gap(H0.ts); const from = Math.max(0, Math.min(m.dur - TFS.hold, m.t - TFS.hold * (m.kind === 'finish' ? 0.75 : 0.6))); out.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + TFS.hold, t: m.t, i: m.i, at: at + H0.ts, label: '', tfs: true, scr: H0.sc }); tp = H0.te; }
   gap(len); return out;
+}
+/** A montage's title section: the camera zooms into every contender's win until its race is full screen, plays a few of its moments, and zooms back out; the deciding race gets the most, and ends on the champion over the line. [part] */
+function tfZoomPlan(D, at, len) {
+  const N = D.last + 1, fps = CLIP_REC.fps, Z = TFS.zoom, md = 2.4, dec = D.screens.find(sc => sc.dec), vis = D.screens.filter(sc => sc !== dec && (sc.ms.length || sc.fin));
+  const decLen = dec ? Math.min(len * 0.4, Math.max(10, len * 0.28)) : 0, room = len - TFS.lead - N * TFS.race - decLen - (dec ? Z : TFS.rise);
+  // every race once (a moment and its zooms), the closest-run first given more, while there's time
+  const n = new Map(vis.map(sc => [sc, 1])), cost = () => [...n].reduce((a, [sc, k]) => a + 2 * Z + k * md, 0);
+  const order = vis.slice().sort((a, b) => b.rank - a.rank || b.j - a.j); while (cost() > room && order.length) { const sc = order.pop(); n.delete(sc); }
+  for (let more = true; more;) { more = false; for (const sc of vis.slice().sort((a, b) => b.rank - a.rank)) { const k = n.get(sc); if (k && k < Math.min(3, sc.ms.length + (sc.fin ? 1 : 0)) && cost() + md <= room) { n.set(sc, k + 1); more = true; } } }
+  const visits = [...n.keys(), ...(dec ? [dec] : [])].sort((a, b) => a.j - b.j), drive = Math.max(1, len - TFS.lead - [...n].reduce((a, [, k]) => a + 2 * Z + k * md, 0) - decLen - (dec ? Z : TFS.rise));
+  const v = Math.max(0.1, N - 0.3 * visits.length) / drive, K = [[0, 0], [TFS.lead, 0]], holds = [], out = []; let t = TFS.lead, x = 0;
+  const shot = (q, d) => { const from = Math.max(0, Math.min(q.dur - d, q.t - d * (q.kind === 'finish' ? 0.75 : 0.62))); return { key: q.key, si: q.si, rid: q.rid, k: 'R', ri: q.ri, from, to: from + d, t: q.t, i: q.i, label: '', tfs: true }; };
+  for (const sc of visits) {
+    const to = Math.max(x, sc.j + 0.9); t += (to - x) / v; x = to; K.push([t, x]); const isDec = sc === dec, total = isDec ? decLen : 2 * Z + n.get(sc) * md;
+    // its moments, in race order; the winner (the champion, in the decider) over the line last
+    let L = sc.ms.slice(0, isDec ? 6 : n.get(sc) - (sc.fin && n.get(sc) > 1 ? 1 : 0)); if (!L.length && !sc.fin) continue; L.sort((a, b) => a.t - b.t); if (sc.fin && (isDec || n.get(sc) > L.length || !L.length)) L.push(sc.fin);
+    if (isDec) { const per = (total - Z) / L.length; if (per < 2) L = [...L.slice(-Math.max(1, Math.floor((total - Z) / 2) - 1)).filter(q => q !== sc.fin), sc.fin].filter(Boolean); }
+    const ts = t, te = t + total, inner = total - Z - (isDec ? 0 : Z), d = inner / L.length; holds.push({ sc, ts, te, zoom: true, out: !isDec });
+    L.forEach((q, k) => { const p = shot(q, d + (k === 0 ? Z : 0) + (k === L.length - 1 && !isDec ? Z : 0)); p.at = at + (k === 0 ? ts : ts + Z + k * d); p.scr = sc; out.push(p); }); t = te; if (!isDec) { x = Math.min(N, x + 0.3); K.push([t, x]); } else K.push([t, x]);
+  }
+  if (!dec) { t += (N - x) / v; K.push([Math.min(t, len - 0.1), N]); } K.push([len, K[K.length - 1][1]]);
+  const m = Math.ceil(len * fps) + 1, raw = new Float32Array(m); let q = 0; for (let i = 0; i < m; i++) { const tt = i / fps; while (q < K.length - 2 && K[q + 1][0] <= tt) q++; const [t0, x0] = K[q], [t1, x1] = K[Math.min(K.length - 1, q + 1)]; raw[i] = t1 > t0 ? x0 + (x1 - x0) * Math.min(1, Math.max(0, (tt - t0) / (t1 - t0))) : x1; }
+  const xs = new Float32Array(m), h = Math.round(fps * 0.45); for (let i = 0; i < m; i++) { let a = 0, c = 0; for (let j = i - h; j <= i + h; j++) { a += raw[Math.max(0, Math.min(m - 1, j))]; c++; } xs[i] = a / c; }
+  D.plan = { t0: at, len, fps, xs, holds, N, end: dec ? 'dec' : 'rise' }; D.snap = new Map();
+  // the parts: the scene between the visits; each visit's moments one after another
+  const P = []; let tp = at; for (const p of out.sort((a, b) => a.at - b.at)) { if (p.at - tp > 1e-3) P.push({ gfx: 'tfs', from: 0, to: p.at - tp, at: tp, label: '' }); P.push(p); tp = p.at + p.to - p.from; } if (at + len - tp > 1e-3) P.push({ gfx: 'tfs', from: 0, to: at + len - tp, at: tp, label: '' });
+  return P;
 }
 const tfEase = (v) => v < 0.5 ? 2 * v * v : 1 - (-2 * v + 2) ** 2 / 2;
 /** The contenders' cars, from the replay viewer: the game's car for each one's team (your own livery on yours). Needs the 3D view started. */
@@ -430,8 +465,8 @@ function tfSceneDraw(g, W, H, D, at, src) {
   const maxP = Math.max(1, ...D.ids.map(id => D.pts[id][D.last] || 0)), X = (j) => j * TFS.gap, Z = (p) => 6 + p / maxP * TFS.deep, ptsAt = (id, xx) => { const L = D.pts[id], i = Math.floor(xx), f = xx - i, a = i <= 0 ? 0 : L[Math.min(N, i) - 1], b = L[Math.min(N - 1, i)]; return i >= N ? L[N - 1] : a + (b - a) * f; };
   const isOut = (id) => D.out[id] != null && x > D.out[id] + 1, SZ = 6 + TFS.deep + 24, SW = 7.4, SH = 8.6;
   // the camera: behind the cars; drawn to a screen while its race plays; up over the whole season at the end
-  let w = 0, hs = null; for (const h0 of P0.holds) { const v = Math.min(cl((t - h0.ts + 0.9) / 0.9), cl((h0.te + 0.9 - t) / 0.9)); if (v > w) { w = v; hs = h0; } } w = tfEase(w);
-  const lead = X(x), tz = Z(Math.max(...D.ids.map(id => ptsAt(id, Math.min(x, N))))) * 0.75, rise = tfEase(cl((t - (P0.len - TFS.rise)) / TFS.rise)), mid = X(N / 2);
+  let w = 0, hs = null; for (const h0 of P0.holds) { const v = Math.min(cl((t - h0.ts + 0.9) / 0.9), h0.out === false ? 1 : cl((h0.te + 0.9 - t) / 0.9)); if (v > w) { w = v; hs = h0; } } w = tfEase(w);
+  const lead = X(x), tz = Z(Math.max(...D.ids.map(id => ptsAt(id, Math.min(x, N))))) * 0.75, rise = P0.end === 'dec' ? 0 : tfEase(cl((t - (P0.len - TFS.rise)) / TFS.rise)), mid = X(N / 2);
   const L3 = (a, b, k) => a.map((v, n) => v + (b[n] - v) * k); let cp = [lead - 5, 26, tz - 46], ct = [lead + 4, 0, tz + 8];
   if (hs) { const sx = X(hs.sc.j + 1); cp = L3(cp, [sx - 2, 6, SZ - 19], w); ct = L3(ct, [sx, SH * 0.55, SZ], w); }
   const cz = 6 + TFS.deep * 0.55; cp = L3(cp, [mid, 50 + N * 3.6, cz - 70 - N * 5], rise); ct = L3(ct, [mid, 0, cz], rise);
@@ -441,7 +476,7 @@ function tfSceneDraw(g, W, H, D, at, src) {
   g.save();
   // night, and the wet floor
   const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0d1528'); sky.addColorStop(0.45, '#1b2a48'); sky.addColorStop(0.56, '#07090f'); sky.addColorStop(1, '#030406'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  for (const [lx, ly] of [[0.28, 0.1], [0.78, 0.08]]) { const rg = g.createRadialGradient(W * lx, H * ly, 0, W * lx, H * ly, W * 0.08); rg.addColorStop(0, 'rgba(255,255,255,.85)'); rg.addColorStop(1, 'rgba(160,190,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H); }
+  for (const [lx, ly] of [[0.22, 150], [0.8, 170]]) { const p = P(X(N * lx), ly, SZ + 520); if (!p) continue; const rr = Math.min(W * 0.06, W * 45 / p[2]), rg = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], rr); rg.addColorStop(0, 'rgba(255,255,255,.75)'); rg.addColorStop(0.35, 'rgba(200,215,255,.25)'); rg.addColorStop(1, 'rgba(160,190,255,0)'); g.fillStyle = rg; g.fillRect(p[0] - rr, p[1] - rr, rr * 2, rr * 2); } // (lights far off behind the screens: they move with the scene)
   const poly = (pts, fill) => { const v = pts.map(p => P(...p)); if (v.some(a => !a)) return; g.beginPath(); v.forEach((a, k) => k ? g.lineTo(a[0], a[1]) : g.moveTo(a[0], a[1])); g.closePath(); g.fillStyle = fill; g.fill(); };
   poly([[-60, 0, -10], [X(N) + 80, 0, -10], [X(N) + 80, 0, SZ + 30], [-60, 0, SZ + 30]], 'rgba(18,22,32,.55)');
   for (let j = 0; j <= N; j++) { const a = P(X(j), 0, 3), b = P(X(j), 0, SZ - 6); if (a && b) { g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = Math.max(1, q * 0.1); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
@@ -453,13 +488,13 @@ function tfSceneDraw(g, W, H, D, at, src) {
   const pic = (im, bx, by, bw, bh) => { if (!im) return; const iw = im.videoWidth || im.width, ih = im.videoHeight || im.height, s2 = Math.max(bw / iw, bh / ih), sw = bw / s2, sh = bh / s2; g.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, bx, by, bw, bh); };
   for (const sc of D.screens) { const sx = X(sc.j + 1), on = tfEase(cl((x - sc.j - 0.1) * 1.6)); if (on <= 0) continue; const h = SH * on, live = hs?.sc === sc && src && t >= hs.ts && t <= hs.te;
     if (live) { let c2 = D.snap.get(sc.j); if (!c2) { c2 = document.createElement('canvas'); c2.width = 640; c2.height = 360; D.snap.set(sc.j, c2); } c2.getContext('2d').drawImage(src, 0, 0, 640, 360); }
-    const shot = D.snap.get(sc.j) || sc.pic || sc.face;
+    const snap = D.snap.get(sc.j), still = sc.pic || sc.face;
     for (const refl of [1, 0]) { const TL = P(sx - SW, refl ? -h : h, SZ), TR = P(sx + SW, refl ? -h : h, SZ), BL = P(sx - SW, 0, SZ); if (!TL || !TR || !BL) continue;
       g.save(); g.globalAlpha = refl ? 0.16 : 1; g.setTransform((TR[0] - TL[0]) / 1000, (TR[1] - TL[1]) / 1000, (BL[0] - TL[0]) / 600, (BL[1] - TL[1]) / 600, TL[0], TL[1]);
       g.fillStyle = '#08090d'; g.fillRect(0, 0, 1000, 600); g.fillStyle = sc.col; g.fillRect(0, 0, 250, 600); const fg = g.createLinearGradient(0, 0, 250, 600); fg.addColorStop(0, 'rgba(0,0,0,0)'); fg.addColorStop(1, 'rgba(0,0,0,.45)'); g.fillStyle = fg; g.fillRect(0, 0, 250, 600);
       if (sc.face) { g.save(); g.beginPath(); g.rect(0, 150, 250, 450); g.clip(); pic(sc.face, -10, 160, 270, 440); g.restore(); }
       g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = `600 22px ${font}`; g.fillText(sc.name, 18, 44); g.font = `900 42px ${font}`; g.fillText("WINNER", 16, 98); g.font = `700 24px ${font}`; g.fillText(lastName(dName(career().seasons[D.si], sc.w)).toUpperCase(), 18, 134);
-      g.save(); g.beginPath(); g.rect(250, 0, 750, 600); g.clip(); if (shot) pic(shot, 250, 0, 750, 600); else { g.fillStyle = '#1a1c24'; g.fillRect(250, 0, 750, 600); } g.restore(); g.fillStyle = '#e10600'; g.fillRect(250, 0, 750, 8); g.restore(); } }
+      g.save(); g.beginPath(); g.rect(250, 0, 750, 600); g.clip(); if (snap) pic(snap, 250, 0, 750, 600); else { const bg2 = g.createRadialGradient(625, 300, 0, 625, 300, 520); bg2.addColorStop(0, '#2a2e3a'); bg2.addColorStop(1, '#0c0d12'); g.fillStyle = bg2; g.fillRect(250, 0, 750, 600); if (still) { const iw = still.width, ih = still.height, k2 = Math.min(560 / ih, 700 / iw); g.drawImage(still, 625 - iw * k2 / 2, 590 - ih * k2, iw * k2, ih * k2); } } g.restore(); /* (a picture whole, never cropped: footage once it has played) */ g.fillStyle = '#e10600'; g.fillRect(250, 0, 750, 8); g.restore(); } }
   // the contenders: each line drawn by its car, a light trail just behind it
   const draw = D.ids.map((id, k) => ({ id, k, z: Z(ptsAt(id, Math.min(x, N))) })).sort((a, b) => b.z - a.z); // (the farthest first)
   for (const { id, k } of draw) { const grey = isOut(id), col = grey ? 'rgba(140,140,150,.55)' : D.col[id], to = Math.min(x, N); g.lineCap = 'round'; g.lineJoin = 'round';
@@ -473,8 +508,12 @@ function tfSceneDraw(g, W, H, D, at, src) {
       const im = tfCarPic(D, id, az, ev), cw = 7.2 * TFS.carM * FL / p[2] * 1.8, ch = cw / 2; g.save(); g.shadowColor = D.col[id]; g.shadowBlur = 1.6 * q; g.fillStyle = D.col[id]; g.globalAlpha = 0.5; g.beginPath(); g.ellipse(p[0], p[1], cw * 0.3, cw * 0.06, 0, 0, Math.PI * 2); g.fill(); g.restore();
       if (im) g.drawImage(im, p[0] - cw / 2, p[1] - ch / 2 - ch * 0.06, cw, ch); else { g.fillStyle = D.col[id]; g.beginPath(); g.arc(p[0], p[1], 0.6 * q, 0, Math.PI * 2); g.fill(); } }
     const xv = Math.min(x, N); if (xv >= 1) { const j = Math.floor(xv) - 1, p = P(X(j + 1), 1, Z(D.pts[id][j])); if (p && p[2] < 160) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `700 ${Math.min(1.5 * q, 50 * q / p[2])}px ${font}`; g.textAlign = 'center'; g.fillText(String(D.pts[id][j]), p[0], p[1] - 0.5 * q); } } }
-  // always on the screen: the names and the POINTS box
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = cl(t / 0.6); g.textAlign = 'left'; g.font = `italic 800 ${1.35 * q}px ${font}`;
+  // a visit's race, growing from its screen to the whole frame (and back)
+  let zf = 0; if (hs?.zoom && src && t >= hs.ts && t <= hs.te) { const Zt = TFS.zoom; zf = tfEase(cl((t - hs.ts) / Zt)); if (hs.out) zf = Math.min(zf, tfEase(cl((hs.te - t) / Zt))); }
+  if (zf > 0) { const sx = X(hs.sc.j + 1), TL = P(sx - SW, SH, SZ), TR = P(sx + SW, SH, SZ), BL = P(sx - SW, 0, SZ); if (TL && TR && BL) { const at3 = (u, v) => [TL[0] + (TR[0] - TL[0]) * u + (BL[0] - TL[0]) * v, TL[1] + (TR[1] - TL[1]) * u + (BL[1] - TL[1]) * v], a = at3(0.25, 0), b = at3(1, 0), c = at3(0.25, 1), lp = (p, q) => p + (q - p) * zf;
+    const o0 = [lp(a[0], 0), lp(a[1], 0)], ox2 = [lp(b[0], W), lp(b[1], 0)], oy2 = [lp(c[0], 0), lp(c[1], H)]; g.save(); g.setTransform((ox2[0] - o0[0]) / W, (ox2[1] - o0[1]) / W, (oy2[0] - o0[0]) / H, (oy2[1] - o0[1]) / H, o0[0], o0[1]); g.drawImage(src, 0, 0, W, H); g.restore(); } }
+  // always on the screen: the names and the POINTS box (gone while a race is full screen)
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = cl(t / 0.6) * (1 - zf); g.textAlign = 'left'; g.font = `italic 800 ${1.35 * q}px ${font}`;
   D.ids.forEach((id, k) => { const grey = isOut(id); g.fillStyle = grey ? '#777' : D.col[id]; g.fillRect(ox + 3.5 * q, 4 * q + k * 2.1 * q, 1.9 * q, 0.38 * q); g.fillStyle = grey ? '#888' : '#fff'; g.fillText(D.nm[id].toUpperCase(), ox + 6.2 * q, 4.6 * q + k * 2.1 * q); });
   const rows = D.ids.map(id => [id, Math.round(ptsAt(id, Math.min(x, N)))]).sort((a, b) => b[1] - a[1]), bx = ox + 87 * q; g.fillStyle = 'rgba(10,11,16,.78)'; g.fillRect(bx, 3 * q, 10 * q, 3.4 * q + rows.length * 2.1 * q); g.fillStyle = '#fff'; g.font = `800 ${1.25 * q}px ${font}`; g.fillText('POINTS', bx + 1.1 * q, 5.1 * q);
   rows.forEach(([id, v], k) => { const grey = isOut(id); g.fillStyle = grey ? '#777' : D.col[id]; g.fillRect(bx + 1.1 * q, 6.4 * q + k * 2.1 * q, 0.75 * q, 0.75 * q); g.fillStyle = grey ? '#888' : '#fff'; g.font = `700 ${1.35 * q}px ${font}`; g.fillText(String(v), bx + 2.5 * q, 7.15 * q + k * 2.1 * q); });
@@ -669,8 +708,9 @@ async function mtMake() {
   let C = null;
   try {
     const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const wc = season && m.end === 'champ' ? await wcPrep(s, (t) => say(t, 0.15)).catch(e => { console.warn('champion', e); return null; }) : null; if (MT.stop) return;
-    const tf = season ? await tfPrep(s, Math.max(...races.map(r => activeRounds(s).indexOf(r))), pool).catch(e => { console.warn('title fight', e); return null; }) : null; if (MT.stop) return; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts, end: m.end, tf }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
-    if (wc) { const z0 = parts[parts.length - 1], T = z0.at + z0.to - z0.from, k = Math.max(0.5, (T - WC.len) / T); for (const p of parts) { p.at *= k; p.to = p.from + (p.to - p.from) * k; } parts.push({ gfx: 'wc', from: 0, to: T - (T - WC.len) - 0 + (T * k - (T - WC.len)), at: T * k, label: '' }); parts[parts.length - 1].to = T - T * k; } /* (the champion's screen: the last six seconds, the rest squeezed to make room) */
+    const lastRi = Math.max(...races.map(r => activeRounds(s).indexOf(r))), dA = wc ? fightHistory(s, 'driver').decidedAt?.i ?? lastRi : null, decAt = dA != null && races.includes(activeRounds(s)[dA]) ? dA : null; /* (the race that decided it, when it has a recording) */
+    const tf = season ? await tfPrep(s, decAt ?? lastRi, pool, { dec: decAt, champ: wc?.id }).catch(e => { console.warn('title fight', e); return null; }) : null; if (MT.stop) return; const T0 = cuts[cuts.length - 1], cutsS = wc ? [...cuts.filter(t => t < T0 - WC.len - 1.5), T0 - WC.len] : cuts; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts: cutsS, end: m.end, tf }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
+    if (wc) parts.push({ gfx: 'wc', from: 0, to: WC.len, at: T0 - WC.len, label: '' }); /* (the champion's screen: the last seconds, kept clear for it) */
     const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { tf, wc, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
     R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
     const blob = await clipRecord(C, { song: S?.buf, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
