@@ -16,7 +16,7 @@
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
+const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -64,6 +64,10 @@ function tbPlanOf(rp0) {
     if (cur && t - cur.from < TBX.minShot && !(want.m && !cur.m && want.m.score > 60)) { cur.to = t + 1; continue; }
     cur = { from: t, to: t + 1, i: want.i, why: want.why, m: want.m || null }; P.shots.push(cur);
   }
+  // the finish: the winner over the line, unless someone else is passing just then (the winner in the minibox meanwhile); the results after
+  const fw = (M.finish || []).find(f => f.pos === 1); if (fw) { P.fin = fw; const a = fw.t - 8, b = fw.t + 5, pass = M.list.find(m => m.kind === 'pass' && m.i !== fw.i && m.t >= a && m.t <= fw.t + 1);
+    if (pass) P.finMini = { i: fw.i, t: fw.t, big: 1 }; else { const S = []; for (const s of P.shots) { if (s.to <= a || s.from >= b) { S.push(s); continue; } if (s.from < a) S.push({ ...s, to: a }); if (s.to > b) S.push({ ...s, from: b }); } S.push({ from: a, to: b, i: fw.i, why: 'finish', m: null }); P.shots = S.sort((x, y) => x.from - y.from); }
+    (rp.tbEnd ||= reelEndPrep(rp.s, rp.r.id, rp.k || 'R').catch(() => null)).then(e => { P.end = e; }); }
   // REPLAYs: a big pass the pictures didn't have, shown later with hindsight: 30 s after it at the soonest, where nothing
   // much is happening; if no such spell, over the least action, the further down the order the better (3 in 10 at most)
   { const act = M.list.map(m => ({ a: m.from, b: m.to, w: 1.05 - Math.min(20, m.pos || 20) / 20 })); act.push({ a: 0, b: half1 + 20, w: 9 }); /* (the start: never) */
@@ -107,17 +111,24 @@ function tbPlanOf(rp0) {
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   return P;
 }
+/** The results pages over the race, after the finish (their own clock: the recording may stop first). */
+function tbEndDraw(el) {
+  let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? (performance.now() - E.t0) / 1000 : 0; if (!E || u > E.E.dur) { cv?.remove(); return; }
+  if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); reelEndDraw(g, W, H, E.E, u); R3.dirty = true;
+}
 const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
-  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { el.querySelector('.tb')?.replaceChildren(); return; } /* (the opening: its own pictures) */
+  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
   const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
   if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = Math.min(RP.dur, TB.rpl.back + (TB.rpl.to - TB.rpl.from)), on = T >= TB.rpl.from - 2; /* (the race went on meanwhile) */ TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
   if (!TB.rpl) for (const r of P.replays) if (T < r.at - 2) TB.done.delete(r.key); // (gone back before it: it comes again)
   const i = TB.rpl ? TB.rpl.i : (P.shots.find(s => T >= s.from && T < s.to) || P.shots[P.shots.length - 1])?.i; if (i != null && R3.focus !== i) { R3.focus = i; R3.headSet = false; R3.dirty = true; }
+  if (P.fin) { if (T < P.fin.t) TB.end = null; else if (!TB.end && P.end && !TB.rpl && T >= Math.min(P.fin.t + TBX.endAfter, RP.dur - 0.5)) TB.end = { t0: performance.now(), E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
   let md = 'int'; for (const [t, m] of P.tower) if (t <= T) md = m; else break; const k = R3_TOWER.findIndex(x => x[0] === md); if (k >= 0 && TV.mode !== k) TV.mode = k;
   tbDraw(el, P, T);
 }
@@ -154,7 +165,7 @@ function tbLowHtml(g, T) {
 }
 /** The button: on, the replay goes to the broadcast camera and its own graphics; off, back to the viewer's picks. */
 function tbToggle() {
-  TB.on = !TB.on; TB.rpl = null;
+  TB.on = !TB.on; TB.rpl = null; TB.end = null;
   if (TB.on) { TB.was = { cam: R3.cam, focus: R3.focus, mode: TV.mode, cast: R3.cast }; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; if (RP && RP.T < 2 && !RP.pred) tbOpenStart(); }
   else { tbOpenEnd(false); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
   R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;

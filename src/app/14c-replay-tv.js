@@ -322,7 +322,7 @@ function r3MiniPlan(me) {
 }
 /** The minibox on now, or null (faster than five times the speed they'd only flash by). */
 function r3MiniNow() { const o = r3TvOn(); if (R3.scaling && o.mini && o.tower && RP && !R3.src?.laps) { const L = R3.src.order().filter(i => i !== R3.focus); const i = L[Math.min(L.length - 1, 9)]; return i == null ? null : R3.scMini?.i === i ? R3.scMini : (R3.scMini = { i, t: RP.T }); } // (one to see while they're being scaled)
-  if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
+  if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; const fm = typeof TB !== 'undefined' && TB.on && RP.tbPlan?.finMini; if (fm && RP.T >= fm.t - 5 && RP.T < fm.t + 3 && (R3.f?.i ?? R3.focus) !== fm.i) return fm; /* (Broadcast mode: the winner over the line while someone else's pass has the picture) */ return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
 /** The minibox's picture: that car's onboard, drawn in the hole its row leaves. A car that has stopped keeps its last view. */
 function r3Mini(W, S, t) {
   const e = S.laps ? null : r3MiniNow(), box = e && R3.el.querySelector('.tv-cam'); if (!box) { TV.mini = null; return; } const a = R3.el.getBoundingClientRect(), b = box.getBoundingClientRect(), R = R3.R; if (b.width < 20 || b.height < 20) return;
