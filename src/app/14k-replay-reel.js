@@ -463,12 +463,12 @@ async function tfCars(D) {
   for (const id of D.ids) { const w = r3Who(c, s, id); let p = null; try { p = await r3Car(w.team, w.year, w.col, w.design); } catch { try { p = await r3Car(null, w.year, w.col); } catch (e) { console.warn('title car', e); } } if (p) D.cars[id] = r3Build(p).lod; }
 }
 /** A contender's car as a picture, seen from a direction (around it, in 64ths of a turn; up, in degrees): made once, kept. */
-function tfCarPic(D, id, az, el) {
-  const key = `${id}:${az}:${el}`; D.carPics ||= new Map(); if (D.carPics.has(key)) return D.carPics.get(key); const car = D.cars?.[id]; if (!car) return null;
+function tfCarPic(D, id, az, el, px = 448) {
+  const key = `${id}:${az}:${el}:${px}`; D.carPics ||= new Map(); if (D.carPics.has(key)) return D.carPics.get(key); const car = D.cars?.[id]; if (!car) return null;
   const R = dmRenderer(), S0 = D.carScene ||= (() => { const S1 = new THREE.Scene(); S1.environment = DM.env; S1.add(new THREE.HemisphereLight(0xc8d8ff, 0x101014, 1.1)); const L = new THREE.DirectionalLight(0xffffff, 2.2); L.position.set(3, 8, 4); S1.add(L); const L2 = new THREE.DirectionalLight(0x8fb0ff, 0.8); L2.position.set(-4, 3, -6); S1.add(L2); return S1; })();
   const cam = D.carCam ||= new THREE.OrthographicCamera(-3.6, 3.6, 1.8, -1.8, 0.1, 100), a = az / 64 * Math.PI * 2, e = el * Math.PI / 180; cam.position.set(Math.sin(a) * Math.cos(e) * 30, Math.sin(e) * 30 + 0.45, Math.cos(a) * Math.cos(e) * 30); cam.lookAt(0, 0.45, 0); cam.updateProjectionMatrix();
-  S0.add(car); R.setSize(448, 224, false); R.setClearColor(0x000000, 0); R.render(S0, cam); S0.remove(car);
-  const cv = document.createElement('canvas'); cv.width = 448; cv.height = 224; cv.getContext('2d').drawImage(R.domElement, 0, 0); D.carPics.set(key, cv); return cv;
+  S0.add(car); R.setSize(px, px / 2, false); R.setClearColor(0x000000, 0); R.render(S0, cam); S0.remove(car);
+  const cv = document.createElement('canvas'); cv.width = px; cv.height = px / 2; cv.getContext('2d').drawImage(R.domElement, 0, 0); D.carPics.set(key, cv); return cv;
 }
 /** The title scene at a moment of the video (at, in s), src: the race on the screen being looked at, if any. */
 function tfSceneDraw(g, W, H, D, at, src) {
@@ -583,6 +583,19 @@ function sdPostHtml(v) {
 function sdAfter() {
   document.querySelectorAll('video[data-sd]:not([src])').forEach(v => mtGet(v.dataset.sd).then(b => { if (b && !v.src) { v.src = URL.createObjectURL(b); v.closest('.sd-v')?.classList.remove('gen'); } }).catch(() => { }));
 }
+/** The showdown's parts, from at0 (s) on: the title scene, the permutations, the hashtag. { parts, V, D, dur } or null. */
+async function sdParts(s, at0, say = () => { }) {
+  const c = career(), on = sdOn(s); if (!on) return null; const id = sdId(s), R = activeRounds(s).length;
+    replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r) && activeRounds(s).indexOf(r) <= R - 2);
+    const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return null; say('Posing the drivers…', 0.15);
+    const D = await tfPrep(s, R - 2, pool); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return null;
+    const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
+    for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
+    cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
+    const parts = tfPlan(D, at0, Math.max(SD.graph, (D.last + 1) * 0.45 + 3 * TFS.hold + TFS.lead + TFS.rise)), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' });
+    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag - at0;
+  return { parts, V, D, dur };
+}
 async function sdMake(si) {
   const c = career(), s = c.seasons[si]; if (!s || SD.busy || MT.busy) return; const on = sdOn(s); if (!on) return; const id = sdId(s), R = activeRounds(s).length;
   SD.busy = MT.busy = true; MT.stop = false;
@@ -590,14 +603,7 @@ async function sdMake(si) {
   const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
   let C = null, ok = false;
   try {
-    replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r) && activeRounds(s).indexOf(r) <= R - 2);
-    const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return; say('Posing the drivers…', 0.15);
-    const D = await tfPrep(s, R - 2, pool); if (!D) throw new Error('there’s no title fight to show'); if (MT.stop) return;
-    const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
-    for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
-    cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
-    const parts = tfPlan(D, 0, Math.max(SD.graph, (D.last + 1) * 0.45 + 3 * TFS.hold + TFS.lead + TFS.rise)), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' });
-    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag: SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)] }, dur = g0 + pd + SD.tag; let blob = null;
+    const P0 = await sdParts(s, 0, say); if (!P0 || MT.stop) return; const { parts, V, D, dur } = P0; let blob = null;
     if (parts.some(p => p.key)) { // (race footage on the screens: drawn in the 3D view, race by race)
       clipEnd(); C = R3.clip = { tf: D, sd: V, id: 'sd:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
       R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); say('Reading the first track…', 0.15); await clipSwap(); r3Mount();

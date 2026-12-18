@@ -32,8 +32,24 @@ async function bcPrep(s, rid, k = 'R', say) {
   if (path) { const pe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); pe.setAttribute('d', path); const L = pe.getTotalLength(); pts = []; for (let i = 0; i <= 240; i++) { const p = pe.getPointAtLength(L * i / 240); pts.push([p.x, p.y]); } }
   const tyres = (() => { try { const got = new Set(); for (const x of Object.values(w?.sessions || {})) for (const st of Object.values(x?.game?.tyreSets?.sets || {})) if (st?.actual >= 16 && st.actual <= 22) got.add(st.actual); const C = { 16: 5, 17: 4, 18: 3, 19: 2, 20: 1, 21: 0, 22: 6 }; return [...got].sort((a, b) => C[b] - C[a]).slice(0, 3).map(v => C[v]); } catch { return []; } })();
   const lastWin = (() => { for (let j = s.index - 1; j >= 0; j--) { const ps = c.seasons[j], pr = ps && activeRounds(ps).find(x => trackOf(x) === tid), wd = pr && ps.weekends[pr.id]?.sessions?.R?.results?.[0]?.d; if (wd) return up(lastName(dName(ps, wd))); } const h = T.history?.[0]; return h ? h[1] : ''; })();
-  return { s, r, k, ri, year: s.year, gp: up(gpTitle(r)), country: up(T.country || r.venue || r.name), city: T.city || r.venue || '', drivers, cars, carIds, logo: await img(gfxLogoUrl()), feat: typeof worldFeaturesLow === 'function' ? worldFeaturesLow() : null, at: ci ? [ci.lon, ci.lat] : null, from: pc ? [pc.lon, pc.lat] : null,
+  const order0 = bcOrder(c, s, ri, k, drivers);
+  return { order: order0.list, decider: order0.decider, s, r, k, ri, year: s.year, gp: up(gpTitle(r)), country: up(T.country || r.venue || r.name), city: T.city || r.venue || '', drivers, cars, carIds, logo: await img(gfxLogoUrl()), feat: typeof worldFeaturesLow === 'function' ? worldFeaturesLow() : null, at: ci ? [ci.lon, ci.lat] : null, from: pc ? [pc.lon, pc.lat] : null,
     pts, km: T.km, laps: T.laps ? Math.round(T.laps * (raceLength(s, rid) || 100) / 100) : '', corners: T.corners, record: T.record, lastWin, tyres, sprint: k === 'SPR' };
+}
+/**
+ * The title sequence's order: teams in reverse of last season's constructors' order (a new team first), and last
+ * season's champion last. In a final race that decides the title, its contenders come last of all: the defending
+ * champion last among them, else the leader going in.
+ */
+function bcOrder(c, s, ri, k, drivers) {
+  const prev = c.seasons[s.index - 1]; let tRank = new Map(), champ = null;
+  try { if (prev) { constructorStandings(prev, seasonStats(prev)).forEach((x, j) => { tRank.set(x.team?.id, j); tRank.set(x.team?.name, j); }); champ = driverStandings(prev, seasonStats(prev))[0]?.id || null; } } catch { }
+  if (!tRank.size) try { constructorStandings(s, seasonStats(s, ri)).forEach((x, j) => { tRank.set(x.team?.id, j); tRank.set(x.team?.name, j); }); } catch { }
+  const WAS = { audi: 'sauber' }, by = (x) => { const t = teamOf(s, x.d), id = t?.id; return tRank.has(id) ? tRank.get(id) : tRank.has(WAS[id]) ? tRank.get(WAS[id]) : tRank.has(t?.name) ? tRank.get(t.name) : 99; } /* (by the team, whatever it's called now: a renamed one keeps its place) */, R = activeRounds(s).length, on = k === 'R' && ri === R - 1 ? sdOn(s) : null;
+  let L = drivers.slice().sort((a, b) => by(b) - by(a) || (teamOf(s, a.d)?.id || '').localeCompare(teamOf(s, b.d)?.id || '') || a.d.localeCompare(b.d)); const last = (id) => { const x = L.find(y => y.d === id); if (x) { L = L.filter(y => y !== x); L.push(x); } };
+  if (champ) last(champ);
+  if (on) { let st = []; try { st = driverStandings(s, seasonStats(s, ri)); } catch { } const pts = (id) => st.find(x => x.id === id)?.pts ?? 0, ids = on.P.clinch.map(o => o.x.id).sort((a, b) => pts(a) - pts(b)); if (champ && ids.includes(champ)) { ids.splice(ids.indexOf(champ), 1); ids.push(champ); } for (const id of ids) last(id); }
+  return { list: L, decider: !!on };
 }
 /** How long each section is: the title sequence and the intro fill their parts of the song (or a set length without one); the grid, a pair at a time. */
 function bcLens(B, th) {
@@ -57,19 +73,17 @@ function bcPic(g, im, x, y, w, h, fx = 0.5) { if (!im) return; const k = Math.ma
 
 /* ---- the title sequence ---- */
 function bcTitlePlan(B, len) {
-  const lead = B.drivers.find(x => x.d === (B.carIds[0])), rest = B.drivers.filter(x => x !== lead), rnd = seeded('bct' + B.s.index + B.r.id), L = rest.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]); if (lead) L.push(lead);
-  const room = len - BC.logo, per = BC.slot, carEvery = 3, fit = Math.max(3, Math.floor(room / (per + BC.car / carEvery))), list = L.slice(-fit), shots = []; let t = 0;
-  list.forEach((x, j) => { if (j && j % carEvery === 0 && B.cars.cars) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } shots.push({ x, t0: t, t1: t + per }); t += per; });
+  const L = B.order, room = len, carEvery = 3, nc = B.cars.cars ? Math.floor((L.length - 1) / carEvery) : 0, per = Math.max(1.1, Math.min(BC.slot, (room - nc * BC.car) / L.length)), fit = Math.max(3, Math.floor((room - nc * BC.car) / per)), list = L.slice(-fit), shots = []; let t = 0; /* (everyone, each a little quicker if need be) */
+  list.forEach((x, j) => { if (j && j % carEvery === 0 && B.cars.cars && j < list.length - 2) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } shots.push({ x, t0: t, t1: t + per }); t += per; });
   const k = room / Math.max(1, t); for (const s of shots) { s.t0 *= k; s.t1 *= k; } return shots;
 }
 function bcTitleDraw(g, W, H, B, t, len) {
   const P = B.titlePlan ||= bcTitlePlan(B, len), q = W / 100, font = bcFont(), [ff, fs] = bcFirst();
-  if (t >= len - BC.logo) { const u = t - (len - BC.logo); bcLogoScreen(g, W, H, B, t, 1.35 - 0.35 * bcOut(u / 0.4), bcCl(u / 0.25)); if (u < 0.2) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - u / 0.2)})`; g.fillRect(0, 0, W, H); } return; }
   const sh = P.find(x => t >= x.t0 && t < x.t1) || P[P.length - 1], u = (t - sh.t0) / (sh.t1 - sh.t0), zoom = 1.08 - 0.08 * u;
   g.fillStyle = '#07080b'; g.fillRect(0, 0, W, H); g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-W / 2, -H / 2);
   if (sh.car) { // a close-up: the car, big and cropped, sliding past in a red glow
     const rg = g.createRadialGradient(W * 0.55, H * 0.55, 0, W * 0.55, H * 0.55, W * 0.6); rg.addColorStop(0, 'rgba(225,6,0,.45)'); rg.addColorStop(1, 'rgba(5,5,7,1)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
-    const im = tfCarPic(B.cars, sh.car, sh.az, 8); if (im) { const w = W * 1.9, h = w / 2, x = -W * 0.45 + (u - 0.5) * -W * 0.25; g.globalAlpha = 0.25; g.drawImage(im, x - q * 3, H * 0.55 - h / 2, w, h); g.globalAlpha = 1; g.drawImage(im, x, H * 0.55 - h / 2, w, h); }
+    const im = tfCarPic(B.cars, sh.car, sh.az, 8, 2048); if (im) { const w = W * 1.9, h = w / 2, x = -W * 0.45 + (u - 0.5) * -W * 0.25; g.globalAlpha = 0.25; g.drawImage(im, x - q * 3, H * 0.55 - h / 2, w, h); g.globalAlpha = 1; g.drawImage(im, x, H * 0.55 - h / 2, w, h); }
   } else { // a driver: their colour, their name across the screen behind them, then in front
     const x = sh.x, rg = g.createRadialGradient(W * 0.68, H * 0.6, 0, W * 0.68, H * 0.6, W * 0.5); rg.addColorStop(0, x.tc + '66'); rg.addColorStop(1, 'rgba(7,8,11,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, x.tc + '22');
     g.font = `900 italic ${22 * q}px ${font}`; g.textBaseline = 'top'; g.textAlign = 'left'; g.lineWidth = 0.15 * q; g.strokeStyle = 'rgba(255,255,255,.08)'; g.strokeText(x.last, -2 * q + u * 4 * q, 8 * q);
@@ -182,7 +196,8 @@ function bcWipe(g, W, H, u, col) {
   g.globalAlpha = 1;
 }
 /** One of the sections at a moment (u: seconds into it). */
-function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-title') bcTitleDraw(g, W, H, B, u, B.lens.title); else if (part === 'bc-intro') bcIntroDraw(g, W, H, B, u, B.lens.intro); else bcGridDraw(g, W, H, B, u); } finally { g.restore(); } }
+function bcLogoIn(g, W, H, B, u) { bcLogoScreen(g, W, H, B, u, 1.35 - 0.35 * bcOut(u / 0.4), bcCl(u / 0.25)); if (u < 0.2) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - u / 0.2)})`; g.fillRect(0, 0, W, H); } }
+function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-logo') bcLogoIn(g, W, H, B, u); else if (part === 'bc-title') bcTitleDraw(g, W, H, B, u, B.dl ?? B.lens.title - BC.logo); else if (part === 'bc-intro') bcIntroDraw(g, W, H, B, u, B.lens.intro); else bcGridDraw(g, W, H, B, u); } finally { g.restore(); } }
 
 /* ---- the 30-minute extended highlights: an MP4 to keep, never posted ---- */
 const XH = { len: 1800, busy: false };
@@ -192,9 +207,9 @@ function bcSong(T0, T1, L, at) {
   const put = (src, a, b, t0, len, fadeIn = 0.05, fadeOut = 1.2, loop = false) => { if (!src || b <= a) return; const S = src.buf, rs = S.sampleRate / sr;
     for (let c = 0; c < ch; c++) { const I = S.getChannelData(Math.min(c, S.numberOfChannels - 1)), O = out.getChannelData(c), seg = b - a;
       for (let i = 0, N = Math.floor(len * sr); i < N; i++) { let u = i / sr; if (loop) u %= seg; else if (u >= seg) break; const j = Math.floor((a + u) * S.sampleRate), o = Math.floor(t0 * sr) + i; if (o >= n) break; const fi = Math.min(1, i / sr / fadeIn), fo = Math.min(1, (len - i / sr) / fadeOut); O[o] += (I[j] || 0) * Math.min(fi, fo) * 0.9; } } };
-  const m = T0?.marks; if (m) put(T0, m[0], m[1], 0, L.title, 0.05, 0.3);
+  const m = T0?.marks, hd = L.head || L.title; if (m) { const seg = m[1] - m[0], pre = Math.max(0, hd - seg); if (pre > 0) put(T0, m[0], m[1], 0, pre + 0.6, 0.05, 0.6, true); put(T0, Math.max(m[0], m[1] - hd), m[1], pre, Math.min(seg, hd), pre > 0 ? 0.6 : 0.05, 0.3); } /* (the hit at the end of the title part lands on the logo) */
   const I = T1?.marks?.length === 3 ? T1 : T0, mi = I?.marks, o = I === T1 && T1?.marks?.length === 3 ? 0 : 1;
-  if (mi) { put(I, mi[o], mi[o + 1], L.title, L.intro, 0.05, 0.3); put(I, mi[o + 1], mi[o + 2], L.title + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, mi[o + 1], mi[o + 2], at.end, at.dur - at.end, 1.2, 2.5, true); }
+  if (mi) { put(I, mi[o], mi[o + 1], hd, L.intro, 0.05, 0.3); put(I, mi[o + 1], mi[o + 2], hd + L.intro, L.grid + 1.5, 0.05, 1.5, true); if (at.end != null) put(I, mi[o + 1], mi[o + 2], at.end, at.dur - at.end, 1.2, 2.5, true); }
   return out;
 }
 async function xhMake(s, rid, k = 'R') {
@@ -207,14 +222,16 @@ async function xhMake(s, rid, k = 'R') {
     const T0 = await thLoad('race').catch(() => null), T1 = k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (XH.stop) return;
     const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); if (k === 'SPR' && T1 && T1 !== T0) B.lens.intro = Math.max(14, T1.marks[1] - T1.marks[0]); /* (a Sprint: the theme's title sequence, its own song's intro) */
     say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
-    const end = await reelEndPrep(s, rid, k).catch(() => null), open = B.lens.title + B.lens.intro + B.lens.grid;
+    const dl = Math.max(8, B.lens.title - BC.logo), SDp = B.decider ? await sdParts(s, dl, (t) => say(t, 0.04)).catch(e => { console.warn('showdown', e); return null; }) : null; if (XH.stop) return;
+    const head = dl + (SDp ? SDp.dur : 0) + BC.logo; B.head = head; B.dl = dl;
+    const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro + B.lens.grid;
     say('Picking the moments…', 0.05); const plan = reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len - open - (end?.dur || 0)) }));
-    const parts = [{ gfx: 'bc-title', from: 0, to: B.lens.title, at: 0, label: '' }, { gfx: 'bc-intro', from: 0, to: B.lens.intro, at: B.lens.title, label: '' }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: B.lens.title + B.lens.intro, label: '' }];
+    const parts = [{ gfx: 'bc-title', from: 0, to: dl, at: 0, label: '' }, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: B.lens.intro, at: head, label: '' }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
-    clipEnd(); C = R3.clip = { bc: B, end, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
+    clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
-    const song = (T0 || T1) ? bcSong(T0, T1, B.lens, { dur, end: endAt }) : null;
+    const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur, end: endAt }) : null;
     const [vw, vh] = clipSize(), bits = 8e6 / Math.max(0.5, vw * vh / (1920 * 1080)); /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
     const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
     if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-extended-highlights.mp4`); closeModal(); toast('Your extended highlights are saved');

@@ -2,6 +2,13 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.25.0
+
+Extended highlights (dev mode):
+- The title sequence shows the drivers in reverse of last season's constructors' order (a new team first), and last season's World Champion always comes last.
+- In a final race that decides the title, the contenders come last of all: the defending champion last among them, otherwise the championship leader. Then the title-fight graph plays, with how each contender can be champion and the hashtag, before the logo leads into the race intro. The title-sequence music carries on under it.
+- The car close-ups in the title sequence are rendered sharp instead of blown up from a small picture.
+
 ## 8.24.0
 
 Extended highlights (dev mode):
