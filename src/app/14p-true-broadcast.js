@@ -105,8 +105,14 @@ function tbPlanOf(rp0) {
   low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'bat' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 240) g.skip = true; else { free = g.t + g.len + (g.kind === 'bat' ? 45 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle at most every 50 s, the same two every four minutes) */ P.low = low.filter(g => !g.skip);
   // the championship: when a pass changes the title picture (in a decider, every eight laps or so and on the last lap too)
   let dec = false; try { dec = !!liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf).canDecide; } catch { /* none */ }
-  const ch = []; for (const e of r3Moves()) if (e.why === 'title') ch.push(e.t + 3); if (dec) { for (let L = 8; L < n; L += 8) { const t = lapStart(L); if (t != null) ch.push(t + 20); } const t = lapStart(n); if (t != null) ch.push(t + 15); }
-  for (const t of ch.sort((a, b) => a - b)) if (!P.champ.some(([a]) => Math.abs(a - t) < 40)) P.champ.push([t, t + TBX.champLen]);
+  // each one about someone: the title rival who passed, the leader in a decider, or the team whose pass moved the constructors' top three
+  const PTS = rp.k === 'SPR' ? D.SPRINT_POINTS : D.RACE_POINTS, base = (kind) => { try { return Object.fromEntries(liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf, kind).rows.map(x => [x.id, x.pts])); } catch { return null; } }, bD = base('driver'), bT = career().single ? null : base('team');
+  const order = (t, B, team) => { const pts = { ...B }; for (const x of smp[smpIdx(smp, Math.max(0, t))].f) { const d = rp.idOf(x[0]); if (!d || x[1] < 1 || !(x[7] === 2 || x[7] === 3)) continue; const id = team ? teamOf(rp.s, d)?.id : d; if (id) pts[id] = (pts[id] || 0) + (PTS[x[1] - 1] || 0); } return Object.entries(pts).sort((a, b) => b[1] - a[1]).map(x => x[0]); };
+  const iOf = (d) => smp[0]?.f.find(x => rp.idOf(x[0]) === d)?.[0];
+  const ch = []; for (const e of r3Moves()) if (e.why === 'title') ch.push([e.t + 3, { i: e.i }]);
+  if (dec && bD) { const at = (t) => ch.push([t, { i: iOf(order(t, bD)[0]) }]); for (let L = 8; L < n; L += 8) { const t = lapStart(L); if (t != null) at(t + 20); } const t = lapStart(n); if (t != null) at(t + 15); }
+  if (bT) for (const m of M.list) if (m.kind === 'pass' && m.pos <= 10) { const a = order(m.t - 2, bT, 1).slice(0, 3), b = order(m.t + 2, bT, 1).slice(0, 3); if (a.join() !== b.join()) { const d = rp.idOf(m.i), tm = d && teamOf(rp.s, d)?.id; ch.push([m.t + 3, { team: b.includes(tm) ? tm : b[0] }]); } }
+  for (const [t, sub] of ch.sort((a, b) => a[0] - b[0])) if (!P.champ.some(([a]) => Math.abs(a - t) < 40)) P.champ.push([t, t + TBX.champLen, sub]);
   // the tower's modes: mostly the interval; the gap to the leader for a while; now and then something else
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   return P;

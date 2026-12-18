@@ -180,7 +180,7 @@ function bcTrackDraw(g, W, H, B, t, len) {
 function bcGridDraw(g, W, H, B, t) {
   const q = bcQ(W, H), font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair), tp = u * BC.pair, h = BC.mosaic;
   if (j < 0) { // the cover card
-    g.fillStyle = '#101218'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.2, 1, 0, 0); g.fillRect(W / 2 + H * 0.1 - q * 0.5, 0, q, H); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#101218'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.fillStyle = '#c8150e'; for (const [a, b] of [[0, 0.25], [0.67, 1]]) { g.fillRect(W / 2 - 1.8 * q, H * a, 1.3 * q, H * (b - a)); g.fillRect(W / 2 + 0.5 * q, H * a, 1.3 * q, H * (b - a)); } /* (the grid's own two red lines, clear of the words) */
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1} · ${B.country}`.split('').join(' '), W / 2, H * 0.38);
     if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${2.2 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.31); }
     g.fillStyle = '#fff'; g.font = `900 italic ${5.6 * q}px ${font}`; g.fillText('STARTING GRID', W / 2, H * 0.48); g.save(); g.translate(W / 2, H * 0.58); g.rotate(-0.05); g.fillStyle = '#e10600'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(B.city, 0, 0); g.restore();

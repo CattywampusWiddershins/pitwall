@@ -244,7 +244,8 @@ function r3Frames() {
 /* ---- the championship as it stands ---- */
 /** Four drivers around the one in view, with the points they're gaining now (the live race's own standings). */
 function r3Champ(el, on) {
-  const f = on ? R3.f : null, id = f && RP.idOf(f.i); if (!id) { if (el.innerHTML) el.innerHTML = ''; TV.champAt = null; return; } const key = `${replayIdx(RP.T)}:${id}`; if (TV.champAt === key || TV.champAt && RP.playing && RP.speed > 2 && performance.now() - (TV.champMs || 0) < 500) return; TV.champAt = key; TV.champMs = performance.now();
+  const sub = on && typeof TB !== 'undefined' && TB.on ? RP.tbPlan?.champ.find(([a, b]) => RP.T >= a && RP.T < b)?.[2] : null; if (sub?.team) return r3ChampTeam(el, sub); /* (Broadcast mode: whoever it's about, not the car on screen) */
+  const f = on ? (sub?.i != null ? { i: sub.i } : R3.f) : null, id = f && RP.idOf(f.i); if (!id) { if (el.innerHTML) el.innerHTML = ''; TV.champAt = null; el._mode = null; return; } if (el._mode !== 'driver') { el.innerHTML = ''; el._mode = 'driver'; } const key = `${replayIdx(RP.T)}:${id}`; if (TV.champAt === key || TV.champAt && RP.playing && RP.speed > 2 && performance.now() - (TV.champMs || 0) < 500) return; TV.champAt = key; TV.champMs = performance.now();
   const c = career(), s = RP.s; if (c.single) { if (el.innerHTML) el.innerHTML = ''; return; } /* (a single weekend has no championship) */ let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf); } catch { /* no standings for this one */ } if (!S?.rows.length) { el.innerHTML = ''; return; }
   const was = Object.fromEntries(S.before.map(x => [x.id, x.pos])), at = S.rows.findIndex(x => x.id === id), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)); const done = (RP.L.field || []).some(x => x.pos === 1 && x.st === 3), say = r3ChampSay(S, s, id, done), who = say.who, t = teamOf(s, who);
   if (!el.querySelector('.tc-rows')) { el.innerHTML = '<div class="tc-tbl"><div class="tc-h">LIVE DRIVERS’ CHAMPIONSHIP <span>| POINTS</span></div><div class="tc-rows"></div></div><div class="tc-face"></div><div class="tc-say"></div>'; el._rows = new Map(); el._at = null; }
@@ -260,6 +261,16 @@ function r3Champ(el, on) {
   fade('.tc-face', `<span>${esc(String(s.drivers[who]?.number ?? ''))}</span>${faceImg(c, s, who)}`, r3Bright(t?.color || '#888888')); fade('.tc-say', `<small>${done ? 'CHAMPIONSHIP' : 'AS IT STANDS'}</small><b>${esc(say.text)}</b>`);
 }
 
+/** The constructors' version, in Broadcast mode when a pass moves the top three teams: the four round the team it's about. */
+function r3ChampTeam(el, sub) {
+  const c = career(), s = RP.s, key = `T${replayIdx(RP.T)}:${sub.team}`; if (TV.champAt === key) return; TV.champAt = key;
+  let S = null; try { S = liveStandings(c, s, RP.r, { ...RP.L, key: RP.k === 'SPR' ? 'SPR' : 'R' }, RP.idOf, 'team'); } catch { /* none */ } if (!S?.rows.length) { el.innerHTML = ''; el._mode = null; return; }
+  if (el._mode !== 'team') { el.innerHTML = '<div class="tc-tbl"><div class="tc-h">LIVE CONSTRUCTORS’ CHAMPIONSHIP <span>| POINTS</span></div><div class="tc-rows"></div></div><div class="tc-face tc-team"></div><div class="tc-say"></div>'; el._mode = 'team'; el._rows = new Map(); }
+  const was = Object.fromEntries((S.before || []).map(x => [x.id, x.pos])), at = Math.max(0, S.rows.findIndex(x => x.id === sub.team)), from = Math.max(0, Math.min(S.rows.length - 4, at - 2)), T = (id) => s.teams.find(t => t.id === id), nm = (t) => (t?.short || t?.name || '?').toUpperCase();
+  el.querySelector('.tc-rows').innerHTML = S.rows.slice(from, from + 4).map((x, k) => { const t = T(x.id), mv = was[x.id] ? was[x.id] - x.pos : 0; return `<div class="tc-row${x.id === sub.team ? ' me' : ''}" style="transform:translateY(${k * 25}px)"><span class="tc-p">${x.pos}</span><span class="tc-l">${t ? teamLogo(c, t, 18) : ''}</span><b>${esc(nm(t))}</b><i class="${mv > 0 ? 'up' : mv < 0 ? 'dn' : ''}">${mv > 0 ? '▲' : mv < 0 ? '▼' : ''}</i><span class="tc-d">${x.now ? '+' + x.now : ''}</span><span class="tc-t">${fmtPts(x.pts)}</span></div>`; }).join('');
+  const t = T(sub.team), L0 = S.rows[0], L1 = S.rows[1], face = el.querySelector('.tc-face'); face.innerHTML = t ? teamLogo(c, t, 64) : ''; face.style.setProperty('--c', r3Bright(t?.color || '#888888'));
+  el.querySelector('.tc-say').innerHTML = `<small>AS IT STANDS</small><b>${esc(`${nm(T(L0.id))} ${L1 ? `LEAD BY ${fmtPts(L0.pts - L1.pts)}` : 'LEAD'}`)}</b>`;
+}
 /**
  * The headline beside the standings: { text, who (whose picture goes with it) }. The title comes first: while the driver in
  * view is still in the fight (or is the champion), whoever would win it here, or that it goes on to the next race. Then
