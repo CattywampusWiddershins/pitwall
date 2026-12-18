@@ -44,7 +44,7 @@ function noirFrame(W) {
 }
 /** The camera of one of these shots: close to the car the shot is about, moving with it. { x, y, z, l, fov, near } or null. */
 function noirCam(W, f) {
-  if (typeof TY !== 'undefined' && TY.rec) return tyCam(W, TY.rec.t); /* (the intro's tyres, see opening-3d.js) */ const gt = gtNow(); if (gt && !gtPre()) return gtCam(W, gt); /* (the intro's circuit) */ const p = noirPart(); if (!p || !f?.g) return null; const u = noirU(p), len = Math.max(0.5, p.to - p.from), k = u / len;
+  if (typeof TY !== 'undefined' && TY.rec) return tyCam(W, TY.rec.t, f); /* (the intro's tyres, see opening-3d.js) */ const gt = gtNow(); if (gt && !gtPre()) return gtCam(W, gt); /* (the intro's circuit) */ const p = noirPart(); if (!p || !f?.g) return null; const u = noirU(p), len = Math.max(0.5, p.to - p.from), k = u / len;
   const P = f.g.position, dx = f.p?.dx ?? 1, dz = f.p?.dz ?? 0, at = (fw, rt, up) => new THREE.Vector3(P.x + dx * fw - dz * rt, P.y + up, P.z + dz * fw + dx * rt);
   const c = p.noir.cam; let e, l, fov = 38;
   if (c === 'side') { e = at(2.6 - k * 5.2, 3.3, 0.45); l = at(0.4, 0, 0.35); }

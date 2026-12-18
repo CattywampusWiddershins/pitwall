@@ -7,7 +7,7 @@ const MO = { len: 9, gap: 2.0, speed: 18, up: 16, side: 26, banner: 5.4, minShot
 function moFly(W, f) {
   const C = R3.clip, p = C?.parts?.[C.part]; if (!p?.fly || !W?.lap) return null; const u = Math.max(0, (C.at ?? 0) - p.at);
   if (p.fly.s0 == null) { if (!f?.p) return null; p.fly.s0 = f.p.s + (p.fly.air ? -260 : 90); } /* (ahead of the car the shot is about: it comes through under the camera) */
-  if (p.fly.air) { const s = p.fly.s0 + u * 26, a = r3At(W, W.lap, s - 60, p.fly.side * 70), b = r3At(W, W.lap, s + 140, 0); return { x: a.x, y: a.y + 58 - u * 2, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) }; } /* (the race intro's last shot: high over the grid, the way the broadcast's goes over the city) */
+  if (p.fly.air) return bcT1(W, p.fly.s0 + 260, u); /* (the race intro's last shot: from Turn 1, looking back at the grid) */
   const s = p.fly.s0 + u * MO.speed, a = r3At(W, W.lap, s - 30, p.fly.side * MO.side), b = r3At(W, W.lap, s + 45, 0);
   return { x: a.x, y: a.y + MO.up, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) };
 }

@@ -180,7 +180,7 @@ async function tbOpenStart() {
       while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
       const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the full-screen size, 1080 high at most: sharp in full screen, scaled down in the window) */
       try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
-      try { B.ty = await tyPrep(B, pw, ph, say); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
+      try { RP.T = 0; R3.src?.seek(0); B.ty = await tyPrep(B, pw, ph, say, rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
       try { B.lg = await op3Logo(1920, 1080, (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (one size: kept on this PC for each logo) */
       try { B.globe = await op3Globe(B, pw, ph, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; }
       if (B.lg) await Promise.all(B.lg.frames.slice(0, 8).map(preBitmap)); /* (its first pictures read: it opens the opening) */
@@ -213,6 +213,7 @@ function tbOpenFrame() {
     if (s.gfx) { const u = t - s.at + (s.from || 0), R = O.B.noirReel; // the pictures made beforehand: the season's racing, the intro's circuit (the lines drawn over it as it plays)
       if (s.gfx === 'bc-noir') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const sh = R?.shots[s.shot]; if (sh) preDraw(g, W, H, sh.frames, u * R.fps); }
       else { if (s.gfx === 'bc-intro' && O.gt && u >= BCI.track && u < BCI.tyres) { g.fillStyle = '#15171c'; g.fillRect(0, 0, W, H); preDraw(g, W, H, O.gt.frames, (u - BCI.track) * O.gt.fps); } bcDraw(g, W, H, O.B, s.gfx, u); } }
+    else if (s.air && t > s.to - BC.cover) bcBars(g, W, H, (t - (s.to - BC.cover)) / BC.cover, '#e10600', '#e10600'); /* (red bars close over the Turn 1 shot; they open on the grid) */
     { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
       if (s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); for (const [S, at] of [[O.B.globe, BCI.globe], [O.gt, BCI.track], [O.B.ty, BCI.tyres]]) if (S && u > at - 1.2 && u < at) for (const b of S.frames.slice(0, 8)) preBitmap(b); } } } /* (the next set's first pictures read ahead) */
   R3.dirty = true; requestAnimationFrame(tbOpenFrame);
@@ -221,14 +222,15 @@ function tbOpenFrame() {
 function tbOpenPause() { const O = TB.open; if (!O || O.loading) return; if (O.paused == null) { O.paused = tbOpenClock(O); O.ctx?.suspend(); RP.playing = false; } else { const t = O.paused; O.paused = null; if (O.ctx) { O.c0 = O.ctx.currentTime - t; O.ctx.resume(); } else O.p0 = performance.now() - t * 1000; O.seg = null; requestAnimationFrame(tbOpenFrame); } replayShow?.(); }
 /** The opening's over (go: the race starts). */
 function tbOpenEnd(go) {
-  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
+  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } if (go && !O.loading) tbOpenTail(); else R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
   if (RP && !O.loading) { RP.T = 0; R3.src?.seek(0); if (go) { RP.playing = true; replayLoop(); } else RP.playing = false; replayShow?.(); }
 }
-/** The camera over the grid, the intro's last shot (as the highlights' fly-over). */
+/** After the grid: the red bars open on the race as it starts. */
+function tbOpenTail() { const w = R3.el?.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (!cv) { w?.remove(); return; } w.querySelector('.tb-skip')?.remove(); const t0 = performance.now(), step = () => { const c = (performance.now() - t0) / 1000 / BC.mosaic; if (c >= 1 || !cv.isConnected || TB.open) { if (!TB.open) w.remove(); return; } const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); bcBarsBack(g, cv.width, cv.height, c, '#e10600', '#e10600'); requestAnimationFrame(step); }; step(); }
+/** The intro's last shot: from Turn 1, looking back at the grid (as the highlights'). */
 function tbOpenFly(W, f) {
   const O = TB.open, s = O?.seg; if (!s?.air || !W?.lap) return null; const u = Math.max(0, O.t - s.at);
-  if (s.s0 == null) { if (!f?.p) return null; s.s0 = f.p.s - 260; } const p = s.s0 + u * 26, a = r3At(W, W.lap, p - 60, 70), b = r3At(W, W.lap, p + 140, 0);
-  return { x: a.x, y: a.y + 58 - u * 2, z: a.z, l: new THREE.Vector3(b.x, b.y, b.z) };
+  if (s.s0 == null) { if (!f?.p) return null; s.s0 = f.p.s; } return bcT1(W, s.s0, u); /* (from Turn 1, looking back at the grid) */
 }
 
 /* ---- in the highlights videos: the same graphics, drawn into the picture ---- */

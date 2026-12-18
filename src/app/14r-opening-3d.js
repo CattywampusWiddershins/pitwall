@@ -29,7 +29,7 @@ async function op3Keep(key, make) {
 /** The picture made beforehand that a moment of the opening needs (for a video, which waits for it), or null. */
 function bcPreAt(B, part, u) {
   const at = (S, t) => S && t >= 0 && Math.floor(t * S.fps) < S.frames.length ? S.frames[Math.floor(t * S.fps)] : null;
-  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') return at(B.globe, u - BCI.globe) || at(B.ty, u - BCI.tyres); return null;
+  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && d >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, d) : null; return at(B.globe, u - BCI.globe) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
 }
 
 /* ---- the logo: traced and made solid; the camera flies into its gap, and the gap shows the first driver behind it ---- */
@@ -237,7 +237,8 @@ async function op3Globe(B, w, h, say) {
 
 /* ---- the tyres: on the main straight, one rolls past, the three roll in side by side, their graphics come in ---- */
 const TY = { rec: null, cam: null };
-const TY_STOP = 3.6; /* (when the three have stopped) */
+const TY_STOP = 3.6, TY_DIVE = 1.4, TY_HOLE = 0.07; /* (when the three have stopped; the last s: into the middle tyre's wheel nut, whose hole (m) shows the Turn 1 shot behind) */
+const tyLen = () => BCI.air - BCI.tyres;
 /** A car's left rear wheel, as the replay draws it: the tyres are made from it. */
 function tyWheel() { const c = R3.drawn?.find(x => x.b?.wheels?.length && x.b.wall); return c ? { c, wh: c.b.wheels.find(w => !w.front && w.turn.position.x < 0) || c.b.wheels[0] } : null; }
 const tyOk = (B) => gtOk(B) && !!(R3.world?.ty || tyWheel());
@@ -248,7 +249,8 @@ function tySet(W) {
   if (W.ty) return W.ty; const src = tyWheel(); if (!src || !W.lap) return null; const { c, wh } = src, r = wh.r || 0.354, rim = new THREE.MeshStandardMaterial({ color: 0x0e0f11, metalness: 0.55, roughness: 0.42, envMap: R3.env, envMapIntensity: 0.6 });
   const tyres = [16, 17, 18].map(k => { const g = wh.roll.clone(true), m = r3Wall(c.b.wall.map); m.userData.u.uCol.value.set(R3_TYRE[k]).convertSRGBToLinear(); g.traverse(o => { if (!o.isMesh) return; o.material = o.material === c.b.wall ? m : rim; o.castShadow = true; o.layers.enable(R3_SHADOW_LAYER); }); const G = new THREE.Group(); G.add(g); G.visible = false; W.S.add(G); return { G, g, m }; });
   const L = W.length || W.len, at = (d) => { const s = W.dist ? r3Dist(W, d) : d, p = r3At(W, W.lap, s, 0), q = r3At(W, W.lap, W.dist ? r3Dist(W, d + 2) : d + 2, 0), dx = q.x - p.x, dz = q.z - p.z, n = Math.hypot(dx, dz) || 1; return { x: p.x, y: p.y, z: p.z, dx: dx / n, dz: dz / n }; };
-  const d0 = L - 55, P0 = at(d0); return (W.ty = { tyres, r, d0, at, lat: new THREE.Vector3(-P0.dz, 0, P0.dx), on: false });
+  const bb = new THREE.Box3().setFromObject(tyres[1].g), hub = { x: bb.min.x < 0 ? -bb.min.x : (bb.max.x - bb.min.x) / 2, y: (bb.min.y + bb.max.y) / 2, z: (bb.min.z + bb.max.z) / 2 }; /* (the outer face, towards the camera: the tyre's own -x side) */
+  const d0 = L - 55, P0 = at(d0); return (W.ty = { tyres, r, d0, at, hub, lat: new THREE.Vector3(-P0.dz, 0, P0.dx), on: false });
 }
 /** At t seconds: each tyre's [distance, turn, blur] (null: not in it), and the camera's place. */
 function tyPose(Y, t) {
@@ -258,32 +260,51 @@ function tyPose(Y, t) {
     return { tyres: [0, 1, 2].map(k => { const D = 2.65 + k * 0.3, d = fin(k) - D * (1 - tau) ** 2, v = 2 * D * (1 - tau) / (TY_STOP - 1.7); return [d, d / r, Math.min(3.5, v * 0.35)]; }), cam: { d: d0, side: 3.6 - 0.3 * e, up: 0.62 + 0.04 * e, fwd: 0.3 * e, look: 0.42 + 0.18 * e, fov: 38 + 2 * e } }; }
   const k = Math.min(1, (t - TY_STOP) / 9.4); return { tyres: [0, 1, 2].map(j => [fin(j), fin(j) / r, 0]), cam: { d: d0 - 0.15 * k, side: 3.3 - 0.25 * k, up: 0.66, fwd: 0.3 - 0.5 * k, look: 0.6, fov: 40 } }; /* (standing, the camera drifting) */
 }
-function tyCam(W, t) {
-  const Y = tySet(W); if (!Y) return null; const c = tyPose(Y, t).cam, p = Y.at(c.d), x = p.x + Y.lat.x * c.side + p.dx * c.fwd, z = p.z + Y.lat.z * c.side + p.dz * c.fwd;
+/** The middle tyre's wheel nut, on its outer face (world), and a ring of points round it (the hole). */
+function tyHub(Y) { const p = Y.at(Y.d0), h = Y.hub, y = p.y + Y.r - 0.012 + h.y; const c = new THREE.Vector3(p.x + Y.lat.x * h.x + p.dx * h.z, y, p.z + Y.lat.z * h.x + p.dz * h.z);
+  return { c, ring: Array.from({ length: 28 }, (_, j) => { const a = j / 28 * Math.PI * 2; return new THREE.Vector3(c.x + p.dx * Math.sin(a) * TY_HOLE + Y.lat.x * 0.004, c.y + Math.cos(a) * TY_HOLE, c.z + p.dz * Math.sin(a) * TY_HOLE + Y.lat.z * 0.004); }) }; }
+function tyCam(W, t, f) {
+  if (TY.rec?.t1 != null) return f?.p ? bcT1(W, f.p.s, TY.rec.t1) : null; /* (the Turn 1 shot behind the hole) */
+  const Y = tySet(W); if (!Y) return null; const td = tyLen() - TY_DIVE;
+  if (t > td) { const A = tyCam(W, td), H = tyHub(Y).c, k = Math.min(1, (t - td) / TY_DIVE), e = 1 - 0.02 ** (k ** 1.4), m = Math.min(1, k * 2.2), m2 = m * m * (3 - 2 * m), E = new THREE.Vector3(H.x + Y.lat.x * 0.15, H.y, H.z + Y.lat.z * 0.15); /* (in, faster and faster (each moment as much closer as the one before), the camera turning to the nut first) */
+    return { x: A.x + (E.x - A.x) * e, y: A.y + (E.y - A.y) * e, z: A.z + (E.z - A.z) * e, l: A.l.clone().lerp(new THREE.Vector3(H.x - Y.lat.x, H.y, H.z - Y.lat.z), m2), fov: A.fov, near: 3 }; } const c = tyPose(Y, t).cam, p = Y.at(c.d), x = p.x + Y.lat.x * c.side + p.dx * c.fwd, z = p.z + Y.lat.z * c.side + p.dz * c.fwd;
   if (c.at != null) { const a = Y.at(c.at); return { x, y: p.y + c.up, z, l: new THREE.Vector3(a.x - Y.lat.x * 0.1, a.y + 0.36, a.z - Y.lat.z * 0.1), fov: c.fov, near: 3 }; }
   return { x, y: p.y + c.up, z, l: new THREE.Vector3(p.x, p.y + c.look, p.z), fov: c.fov, near: 3 };
 }
 /** Before each picture: the tyres placed and the cars out of sight while they're filmed; put away after. */
 function tyFrame(W) {
-  if (!TY.rec) { if (W.ty?.on) { for (const T of W.ty.tyres) T.G.visible = false; W.ty.on = false; } return; }
+  if (!TY.rec || TY.rec.t1 != null) { if (W.ty?.on) { for (const T of W.ty.tyres) T.G.visible = false; W.ty.on = false; } return; } /* (the Turn 1 shot: the cars on the grid, no tyres) */
   const Y = tySet(W); if (!Y) return; Y.on = true; for (const c of R3.drawn) { c.g.visible = false; if (c.trail) c.trail.visible = false; } if (typeof SC3 !== 'undefined' && SC3.on?.g) SC3.on.g.visible = false; op3NoPeople();
   tyPose(Y, TY.rec.t).tyres.forEach((x, k) => { const T = Y.tyres[k]; if (!x) { T.G.visible = false; return; } const p = Y.at(x[0]); T.G.position.set(p.x, p.y + Y.r - 0.012, p.z); T.G.rotation.set(0, Math.atan2(p.dx, p.dz), 0); T.g.rotation.x = x[1]; T.m.userData.u.uBlur.value = x[2]; T.G.visible = true; });
 }
 /** No people: the drivers (drawn apart from their cars) and the pit crews, for shots with the cars hidden. They come back by themselves next frame. */
 function op3NoPeople() { if (typeof DRV !== 'undefined') for (const x of DRV.meshes.values()) x.mesh.visible = false; if (typeof CREW !== 'undefined') for (const rig of CREW.rigs) rig.g.visible = false; }
 /** The Broadcast mode opening's tyres made beforehand, w × h, or null (no 3D of this track, or no car to take them from). */
-async function tyPrep(B, w, h, say) {
+async function tyPrep(B, w, h, say, pole) {
   if (!tyOk(B) || !R3.ready) return null; const fps = OP3.fps, n = Math.ceil((BCI.air - BCI.tyres) * fps), ratio = R3.R.getPixelRatio(); R3.busy = true;
   try {
     R3.R.setPixelRatio(1); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); if (!tySet(R3.world)) return null;
-    const frames = await op3Film(n, w, h, (g, f) => { TY.rec = { t: f / fps }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h); }, (f) => say?.(`Getting the tyres ready… ${Math.round(f * 100)}%`));
-    return frames && { fps, w, h, frames };
+    const hole = [], td = tyLen() - TY_DIVE, Y = R3.world.ty, v = new THREE.Vector3();
+    const frames = await op3Film(n, w, h, (g, f) => { const t = f / fps; TY.rec = { t }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h);
+      if (t > td) hole[f] = tyHub(Y).ring.map(q => { v.copy(q).project(R3.camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; }); }, (f) => say?.(`Getting the tyres ready… ${Math.round(f * 75)}%`));
+    if (!frames) return null; let t1 = null; /* (then the Turn 1 shot the hole shows: the cars on the grid, as the next shot starts) */
+    if (pole != null) { const was = R3.focus; R3.focus = pole; R3.headSet = false; try { t1 = await op3Film(Math.ceil(TY_DIVE * fps) + 1, w, h, (g, f) => { TY.rec = { t1: -TY_DIVE + f / fps }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h); }, (f) => say?.(`Getting the tyres ready… ${75 + Math.round(f * 25)}%`)); } finally { R3.focus = was; } }
+    return { fps, w, h, frames, hole, t1 };
   } finally { TY.rec = null; if (R3.world) tyFrame(R3.world); R3.busy = false; R3.R.setPixelRatio(ratio); r3Size(); R3.dirty = true; }
 }
 /** A video's frame of the tyres: the 3D drawn (true), or not (false: the flat graphics instead). */
 function tyRec(B, u, first, fps) {
-  const t = u - BCI.tyres; if (t < 0 || t >= BCI.air - BCI.tyres || !tyOk(B) || !R3.ready) return false;
+  if (B.ty) return false; /* (made beforehand) */ const t = u - BCI.tyres; if (t < 0 || t >= BCI.air - BCI.tyres || !tyOk(B) || !R3.ready) return false;
   TY.rec = { t }; r3Draw(first ? 0 : 1 / fps); return true;
+}
+/** The tyres made beforehand, v s in: in their last moments the hole in the wheel nut shows the Turn 1 shot behind, and they fade into it. */
+function tyDraw(g, W, H, B, v) {
+  const T = B.ty, f = v * T.fps, td = tyLen() - TY_DIVE, hole = T.hole?.[Math.min(T.frames.length - 1, Math.floor(f))];
+  if (v < td || !hole || !T.t1?.length) { g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, T.frames, f); return; }
+  const k = Math.min(1, (v - td) / TY_DIVE), a = 1 - bcCl((k - 0.8) / 0.2); /* (the hole first; the rest fades away at the very end) */ g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, T.t1, (v - td) * T.fps); if (a <= 0) return;
+  const c = TY.cv ||= document.createElement('canvas'); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const x = c.getContext('2d'); x.globalCompositeOperation = 'source-over'; x.fillStyle = '#0b0c11'; x.fillRect(0, 0, W, H); preDraw(x, W, H, T.frames, f);
+  const s = Math.max(W / T.w, H / T.h), ox = (W - T.w * s) / 2, oy = (H - T.h * s) / 2; x.globalCompositeOperation = 'destination-out'; x.beginPath(); hole.forEach(([px, py], j) => { const X = ox + px * T.w * s, Y = oy + py * T.h * s; if (j) x.lineTo(X, Y); else x.moveTo(X, Y); }); x.closePath(); x.fill(); x.globalCompositeOperation = 'source-over'; /* (the hole, fitted as the picture is) */
+  g.save(); g.globalAlpha = a; g.drawImage(c, 0, 0); g.restore();
 }
 /** Where the tops of the three standing tyres are in a w × h picture at t (for the boxes over them), or null. */
 function tyView(t, w, h) {
@@ -293,7 +314,7 @@ function tyView(t, w, h) {
 }
 /** The tyres' graphics over the 3D, t seconds in: the compounds on the scale from softest to hardest, then a box over each tyre. */
 function tyOver(g, W, H, B, t) {
-  const u = (t - TY_STOP + 0.1) / 2.4, fade = 1 - bcCl((t - (BCI.air - BCI.tyres - 0.6)) / 0.5); if (u <= 0 || fade <= 0) return;
+  const u = (t - TY_STOP + 0.1) / 2.4, fade = 1 - bcCl((t - (tyLen() - TY_DIVE - 0.5)) / 0.45); if (u <= 0 || fade <= 0) return;
   const q = bcQ(W, H), font = bcFont(), cl = bcCl, out = bcOut, COL = ['#e8002d', '#f5c518', '#eef0f3'], NAME = ['SOFT', 'MEDIUM', 'HARD'], TAG = [['FASTEST', '#2fb35a', '#fff'], ['BALANCED', '#f5c518', '#111'], ['LONG LASTING', '#d6d9de', '#111']], cs = B.tyres || [], pace = B.tyPace || [];
   const P = tyView(t, W, H) || [[W * 0.3, H * 0.5], [W * 0.5, H * 0.5], [W * 0.7, H * 0.5]];
   g.save(); g.globalAlpha = fade; const v = g.createLinearGradient(0, 0, 0, H); v.addColorStop(0, 'rgba(8,10,16,.35)'); v.addColorStop(0.35, 'rgba(8,10,16,0)'); g.fillStyle = v; g.fillRect(0, 0, W, H); /* (a little darker at the top, where the graphics are) */

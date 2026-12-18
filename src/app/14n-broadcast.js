@@ -39,6 +39,17 @@ async function bcPrep(s, rid, k = 'R', say) {
     pts, km: T.km, laps: T.laps ? Math.round(T.laps * (raceLength(s, rid) || 100) / 100) : '', corners: T.corners, record: T.record, lastWin, tyres, tyPace: bcPace(s, r), sprint: k === 'SPR' };
 }
 /** Race pace on the medium and the hard against the soft, from practice (seconds; null where there's none to go by). */
+/** The race intro's last shot: from Turn 1, high, looking back down the straight at the grid (pole at lap distance s0), u s in. */
+function bcT1(W, s0, u) {
+  let T = W.t1; if (!T || T.s0 !== Math.round(s0)) { const P = (s) => r3At(W, W.lap, s, 0), a = P(s0); let prev = a, run = 0, h0 = null, hit = null;
+    for (let k = 1; k < 600 && run < 1200; k++) { const p = P(s0 + k * 3), dx = p.x - prev.x, dz = p.z - prev.z, st = Math.hypot(dx, dz); if (st < 1e-3) continue; run += st; prev = p; const h = Math.atan2(dx, dz);
+      if (h0 == null) { if (run > 25) h0 = Math.atan2(p.x - a.x, p.z - a.z); continue; } const d = Math.atan2(Math.sin(h - h0), Math.cos(h - h0)); if (Math.abs(d) > 0.4) { hit = { p, run }; break; } }
+    h0 ??= 0; const D = { x: Math.sin(h0), z: Math.cos(h0) }, far = Math.min(hit ? hit.run + 20 : 300, 300); /* (past the turn-in, in the run-off: the straight's own line; a long straight's, part way down it) */
+    T = W.t1 = { s0: Math.round(s0), a, D, far }; }
+  const { a, D, far } = T, side = -4 + u * 0.6, c = { x: a.x + D.x * far + D.z * side, z: a.z + D.z * far - D.x * side }, y = a.y + 6 + far * 0.05 - u * 0.15;
+  const l = new THREE.Vector3(a.x - D.x * 45, a.y + 0.5, a.z - D.z * 45), dist = Math.hypot(c.x - l.x, c.z - l.z), fov = Math.max(5, Math.min(38, 2 * Math.atan(24 / dist) * 180 / Math.PI)) * (1 - u * 0.006);
+  return { x: c.x, y, z: c.z, l, fov };
+}
 function bcPace(s, r) { try { const G = strategyRuns(s, r).grid || {}, base = [16, 17, 18].map(k => G[k]?.base || null), b0 = Math.min(...base.filter(Boolean)); return isFinite(b0) ? base.map(v => v ? (v - b0) / 1000 : null) : []; } catch { return []; } }
 /**
  * The title sequence's order: teams in reverse of last season's constructors' order (a new team first), and last
@@ -108,7 +119,7 @@ function bcIntroDraw(g, W, H, B, t, len) {
   if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
   if (t >= cut[2] && t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; } /* (it fills its own background, or leaves the 3D under it) */
   if (t >= cut[1] && t < cut[2] && B.globe) { g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H); preDraw(g, W, H, B.globe.frames, (t - cut[1]) * B.globe.fps); return; } /* (the globe in 3D, made beforehand, see opening-3d.js) */
-  if (t >= cut[2] + trk && typeof tyLive === 'function' && tyLive(B)) { if (B.ty) { g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, B.ty.frames, (t - cut[2] - trk) * B.ty.fps); } tyOver(g, W, H, B, t - cut[2] - trk); return; } /* (the tyres in 3D: made beforehand, or a video's 3D under it) */
+  if (t >= cut[2] + trk && typeof tyLive === 'function' && tyLive(B)) { if (B.ty) tyDraw(g, W, H, B, t - cut[2] - trk); tyOver(g, W, H, B, t - cut[2] - trk); return; } /* (the tyres in 3D: made beforehand, or a video's 3D under it) */
   g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t);
   if (t < cut[1]) { // the title card
     const u = (t - cut[0]) / (cut[1] - cut[0]), a = bcOut(u / 0.15) * (1 - bcCl((u - 0.9) / 0.1)); g.globalAlpha = a; g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.32, 1, 0, 0); g.fillRect(W * 0.8 + H * 0.32 * 0.5, 0, q * 0.9, H); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -173,7 +184,7 @@ function bcGridDraw(g, W, H, B, t) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1} · ${B.country}`.split('').join(' '), W / 2, H * 0.38);
     if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${2.2 * q}px ${font}`; g.fillText('SPRINT', W / 2, H * 0.31); }
     g.fillStyle = '#fff'; g.font = `900 italic ${5.6 * q}px ${font}`; g.fillText('STARTING GRID', W / 2, H * 0.48); g.save(); g.translate(W / 2, H * 0.58); g.rotate(-0.05); g.fillStyle = '#e10600'; g.font = `${3 * q * fs}px ${ff}`; g.fillText(B.city, 0, 0); g.restore();
-    bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q); if (tp > BC.pair - BC.cover) { const P0 = B.drivers[(pairs - 1) * 2], P1 = B.drivers[(pairs - 1) * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, P0?.tc || '#e10600', P1?.tc || P0?.tc || '#e10600'); } return;
+    bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q); if (t < h) bcBarsBack(g, W, H, t / h, '#e10600', '#e10600'); /* (in from the Turn 1 shot: the bars that closed over it open on the card) */ if (tp > BC.pair - BC.cover) { const P0 = B.drivers[(pairs - 1) * 2], P1 = B.drivers[(pairs - 1) * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, P0?.tc || '#e10600', P1?.tc || P0?.tc || '#e10600'); } return;
   }
   const p = Math.max(0, pairs - 1 - Math.min(j, pairs - 1)), L = B.drivers[p * 2], R = B.drivers[p * 2 + 1];
   const half = (x, k, side) => {
@@ -198,8 +209,10 @@ function bcGridDraw(g, W, H, B, t) {
   g.save(); g.translate(W / 2, H / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#d6c34a'; g.font = `800 ${1.6 * q}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(B.sprint ? 'SPRINT GRID' : 'STARTING GRID', 0, 0); g.restore();
   bcLogo(g, W, H, B, W - 7 * q, 4 * q, 2.6 * q);
   // the change of pair: bars in each driver's colour cover their half, the cut made under them, and go back to the middle
-  if (tp < h) bcBarsBack(g, W, H, tp / h, L?.tc || '#e10600', R?.tc || L?.tc || '#e10600'); else if (j < pairs - 1 && tp > BC.pair - BC.cover) { const n = Math.max(0, p - 1), A = B.drivers[n * 2], Z = B.drivers[n * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, A?.tc || '#e10600', Z?.tc || A?.tc || '#e10600'); }
+  if (tp < h) bcBarsBack(g, W, H, tp / h, L?.tc || '#e10600', R?.tc || L?.tc || '#e10600'); else if (j === pairs - 1 && tp > BC.pair - BC.cover) bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, '#e10600', '#e10600'); /* (the last pair: the bars close, and open on the race) */ else if (j < pairs - 1 && tp > BC.pair - BC.cover) { const n = Math.max(0, p - 1), A = B.drivers[n * 2], Z = B.drivers[n * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, A?.tc || '#e10600', Z?.tc || A?.tc || '#e10600'); }
 }
+/** Into and out of the grid in a video: red bars close over the end of the Turn 1 shot, and open on the race after the grid. */
+function bcSeam(g, W, H, C, gp, at) { const u = at - gp.at, len = gp.to - gp.from; if (gp.fly?.air) { if (u > len - BC.cover) bcBars(g, W, H, (u - (len - BC.cover)) / BC.cover, '#e10600', '#e10600'); } else if (u < BC.mosaic && C.parts[C.parts.indexOf(gp) - 1]?.gfx === 'bc-grid') bcBarsBack(g, W, H, u / BC.mosaic, '#e10600', '#e10600'); }
 /** The grid's change of pair, its first half (c 0 → 1): bars in the next pair's colours (the middle one first, then outwards in pairs) shoot out from the middle to the sides, then close back in from the sides until nothing of the old pair shows. Their ends dotted, as the wipe's. */
 function bcBars(g, W, H, c, colL, colR) {
   c = bcCl(c); if (c <= 0) return; const q = W / 100, rows = 13, mid = (rows - 1) / 2, rh = H / rows, dot = q * 0.9;
@@ -284,6 +297,7 @@ async function xhMake(s, rid, k = 'R') {
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
     clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
+    { const fi = parts.findIndex(p => p.fly?.air); if (fi >= 0 && typeof tyPrep === 'function' && await clipReady(C) && !XH.stop) { clipTo(parts[fi].at); try { B.ty = await tyPrep(B, ...clipSize(), (x) => say(x, 0.06), parts[fi].i); } catch (e) { console.warn('tyres', e); B.ty = null; } } } if (XH.stop) return; /* (the tyres made beforehand, the Turn 1 shot behind their wheel nut on the grid as the next shot has it) */
     const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur, end: endAt }) : null;
     const [vw, vh] = clipSize(), bits = 8e6 / Math.max(0.5, vw * vh / (1920 * 1080)); /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
     const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
