@@ -67,7 +67,7 @@ function scnBuild(V, S, r, L, tex, ground, geo, bin) {
   };
   let water = null; for (const t of r.env.land) {
     const wet = /water|vista/.test(t.mat.split('/').pop()); if (wet && !water) bin.push(water = new THREE.MeshStandardMaterial({ color: 0x0a2026, roughness: 0.22, envMap: R3.env, envMapIntensity: 0.3 })); const k = wet ? water : ground(t.mat); if (!k) continue;
-    const x = new THREE.Mesh(geo(t), k); x.receiveShadow = true; x.matrixAutoUpdate = false; S.add(x);
+    const x = new THREE.Mesh(geo(t), k); x.receiveShadow = true; x.matrixAutoUpdate = false; S.add(x); V.land.push(x); /* (kept: the broadcast cameras ask whether the ground's in their way) */
   }
   for (const I of r.env.inst) {
     const T = L.f(I.T), C = new Float32Array(I.n * 4), m = new THREE.Matrix4(), p = new THREE.Vector3(); for (let i = 0; i < I.n; i++) { m.fromArray(T, i * 16); p.set(I.s[0], I.s[1], I.s[2]).applyMatrix4(m); C[i * 4] = p.x; C[i * 4 + 1] = p.y; C[i * 4 + 2] = p.z; C[i * 4 + 3] = I.s[3] * m.getMaxScaleOnAxis(); }

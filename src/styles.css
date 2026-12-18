@@ -2174,7 +2174,7 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .th-mk span { position: absolute; top: 3px; left: 5px; font-size: 10.5px; white-space: nowrap; color: #fff; background: rgba(0,0,0,.65); padding: 1px 5px 1px 2px; border-radius: 3px; display: flex; gap: 4px; align-items: center; }
 .th-mk:nth-last-child(1) span { left: auto; right: 5px; top: auto; bottom: 3px; }
 .th-play { background: #1b1d24; border: 1px solid #2c2f38; color: #fff; cursor: pointer; width: 24px; height: 22px; padding: 0; font-size: 11px; border-radius: 4px; display: grid; place-items: center; } .th-play:hover:not(:disabled) { border-color: #4a4f5c; } .th-play.on { color: #00d26a; border-color: #00d26a; } .th-play:disabled { opacity: .3; cursor: default; }
-.th-grid { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 3px; align-items: center; margin-top: 8px; } .th-grid .th-wave, .th-grid .th-lane { margin-top: 0; } .th-btns { display: flex; gap: 3px; }
+.th-grid { display: grid; grid-template-columns: auto auto 1fr; column-gap: 8px; row-gap: 3px; align-items: center; margin-top: 8px; } .th-grid .th-wave, .th-grid .th-lane { margin-top: 0; } .th-btns { display: flex; gap: 3px; }
 .th-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8); z-index: 4; pointer-events: none; } .th-max { opacity: .65; }
 .th-volrow { margin: 4px 0 10px; font-size: 13px; } .th-vol { width: 220px; accent-color: #e10600; } .th-volv { min-width: 40px; font-size: 12px; }
 .sd-v.gen video { display: none; } .sd-v.gen + .mt-f .sd-redo { display: none; } .sd-v.gen .sd-gen { display: grid; }
@@ -2201,6 +2201,10 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .th-lane { position: relative; height: 24px; background: #0e0f13; border-radius: 4px; margin-top: 3px; user-select: none; }
 .th-lane .th-zone { top: 3px; bottom: 3px; opacity: .45; border-radius: 3px; }
 .th-lane .th-mk { width: 7px; margin-left: -3px; border-radius: 2px; z-index: 2; } .th-lane .th-mk.end { margin-left: -4px; }
+.th-sech { grid-column: 1 / -1; display: flex; gap: 10px; align-items: baseline; margin-top: 8px; font-size: 12.5px; } .th-sech .th-max { font-size: 11px; color: var(--muted); }
+.th-slot { font-size: 11.5px; color: var(--muted); display: flex; gap: 5px; align-items: center; min-width: 64px; white-space: nowrap; } .th-slot > span { width: 13px; }
+.th-lane.off { opacity: .4; } .th-lane.off .th-zone { opacity: .25; }
+.th-join { grid-column: 2 / -1; display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); padding-left: 18px; } .th-join::before { content: '↓'; color: #4a4f5c; } .th-join > span { white-space: nowrap; } .th-join select { width: auto; flex: none; max-width: 260px; background: #0e0f13; color: var(--text); border: 1px solid #2c2f38; border-radius: 4px; font-size: 11px; padding: 1px 4px; }
 .th-lab { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; display: flex; gap: 4px; align-items: center; z-index: 3; pointer-events: none; white-space: nowrap; }
 /* ---- True Broadcast Mode (dev mode) ---- */
 .tb-on .r3-top > .r3-grp:not(.tb-grp), .tb-on .r3-tvb, .tb-on [data-r3="speed"], .tb-on .r3-frames, .tb-on .tv-mode button { display: none !important; }
@@ -2229,5 +2233,6 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .tb-wipe .lb-mark { position: relative; width: 220px; height: 64px; } .tb-wipe.go { animation: tb-wipe .9s cubic-bezier(.6,0,.4,1); visibility: visible; }
 @keyframes tb-wipe { 0% { transform: translateX(-120%); } 40%, 60% { transform: translateX(0); } 100% { transform: translateX(120%); } }
 .tv-no.inv { background: #F5C518; color: #111; } .tv-no.pen { background: #E10600; color: #fff; }
-.gt-on .r3-tags { visibility: hidden; } /* (the intro's circuit: no cars, no names) */
+.gt-on .r3-tags, .noir-on .r3-tags { visibility: hidden; }
+.tb-prep { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: #050608; color: #b9bcc6; font-size: 14px; letter-spacing: .02em; } /* (the intro's circuit: no cars, no names) */
 .tb-on .tv-mode { justify-content: center; }

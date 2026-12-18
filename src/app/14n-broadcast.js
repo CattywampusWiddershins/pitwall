@@ -80,7 +80,7 @@ function bcTitlePlan(B, len) {
   const k = room / Math.max(1, t); for (const s of shots) { s.t0 *= k; s.t1 *= k; } return shots;
 }
 function bcTitleDraw(g, W, H, B, t, len) {
-  const P = B.titlePlan ||= bcTitlePlan(B, len), q = W / 100, font = bcFont(), [ff, fs] = bcFirst();
+  const P = B.titlePlan ||= bcTitlePlan(B, len), q = bcQ(W, H), font = bcFont(), [ff, fs] = bcFirst();
   const sh = P.find(x => t >= x.t0 && t < x.t1) || P[P.length - 1], u = (t - sh.t0) / (sh.t1 - sh.t0), zoom = 1.08 - 0.08 * u;
   g.fillStyle = '#07080b'; g.fillRect(0, 0, W, H); g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-W / 2, -H / 2);
   if (sh.car) { // a close-up: the car, big and cropped, sliding past in a red glow
@@ -100,7 +100,7 @@ function bcTitleDraw(g, W, H, B, t, len) {
 
 /* ---- the race intro ---- */
 function bcIntroDraw(g, W, H, B, t, len) {
-  const q = W / 100, font = bcFont(), cut = [BCI.card, BCI.globe, BCI.track], trk = BCI.tyres - BCI.track;
+  const q = bcQ(W, H), font = bcFont(), cut = [BCI.card, BCI.globe, BCI.track], trk = BCI.tyres - BCI.track;
   if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
   if (t >= cut[2] && t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; } /* (it fills its own background, or leaves the 3D under it) */
   g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t);
@@ -131,8 +131,10 @@ function bcIntroDraw(g, W, H, B, t, len) {
 }
 const up2 = (t) => String(t || '').toUpperCase();
 /** The circuit: tilted back, drawn in, then its three sectors, then its corners, with its numbers along the bottom. */
+/** The graphics' unit: a hundredth of the width of a 16:9 picture the same height or less (wider pictures don't make it bigger). */
+const bcQ = (W, H) => Math.min(W / 100, H / 56.25);
 function bcTrackDraw(g, W, H, B, t, len) {
-  const q = W / 100, font = bcFont(), G3 = typeof gtView === 'function' ? gtView(B, { t, len }, W, H) : null, P = G3 ? G3.S : B.pts;
+  const q = bcQ(W, H), font = bcFont(), G3 = typeof gtView === 'function' ? gtView(B, { t, len }, W, H) : null, P = G3 ? G3.S : B.pts;
   if (G3) { const [cx, cy] = G3.c, fade = g.createRadialGradient(cx, cy, W * 0.24, cx, cy, W * 0.52); fade.addColorStop(0, 'rgba(21,23,28,0)'); fade.addColorStop(0.5, 'rgba(21,23,28,.6)'); fade.addColorStop(1, 'rgba(21,23,28,1)'); g.fillStyle = fade; g.fillRect(0, 0, W, H); } /* (the circuit's own 3D underneath, grey: faded out past it) */
   else { g.fillStyle = '#12151b'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t, 'rgba(255,255,255,.05)'); }
   if (P) {
@@ -151,15 +153,15 @@ function bcTrackDraw(g, W, H, B, t, len) {
     const st = S[0]; g.fillStyle = '#fff'; g.beginPath(); g.arc(st[0], st[1], q * 0.45, 0, Math.PI * 2); g.fill();
   }
   // the numbers along the bottom
-  const a = bcOut((t - 0.6) / 0.5), cells = [['LAPS', String(B.laps || '—')], ['CIRCUIT LENGTH', B.km ? `${B.km} km` : '—'], ['LAP RECORD', B.record ? `${B.record[0]}` : '—'], ['LAST WINNER HERE', B.lastWin || '—']], x0 = W * 0.18, cw = W * 0.64 / cells.length, y0 = H * 0.84;
-  g.globalAlpha = a; g.fillStyle = 'rgba(12,13,17,.94)'; g.fillRect(x0, y0, W * 0.64, H * 0.09); g.fillStyle = '#e10600'; g.fillRect(x0, y0, W * 0.64, q * 0.3);
-  cells.forEach(([l, v], j) => { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#888'; g.font = `600 ${0.85 * q}px ${font}`; g.fillText(l.split('').join(' '), x0 + cw * j + q * 1.2, y0 + q * 1.1); g.fillStyle = '#fff'; g.font = `800 ${1.8 * q}px ${font}`; g.fillText(v, x0 + cw * j + q * 1.2, y0 + q * 2.4); });
-  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `900 italic ${2.6 * q}px ${font}`; g.fillText(up2(D.TRACKS[trackOf(B.r)]?.circuit || B.r.name), W / 2, H * 0.06); g.globalAlpha = 1;
+  const a = bcOut((t - 0.6) / 0.5), cells = [['LAPS', String(B.laps || '—')], ['CIRCUIT LENGTH', B.km ? `${B.km} km` : '—'], ['LAP RECORD', B.record ? `${B.record[0]}` : '—'], ['LAST WINNER HERE', B.lastWin || '—']], bw = Math.min(W * 0.64, q * 64), x0 = (W - bw) / 2, cw = bw / cells.length, bh = q * 5.4, y0 = H - bh - H * 0.06; /* (sized by the picture's smaller side: a wide video keeps it all on) */
+  g.globalAlpha = a; g.fillStyle = 'rgba(12,13,17,.94)'; g.fillRect(x0, y0, bw, bh); g.fillStyle = '#e10600'; g.fillRect(x0, y0, bw, q * 0.3);
+  cells.forEach(([l, v], j) => { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#888'; g.font = `600 ${0.85 * q}px ${font}`; g.fillText(l.split('').join(' '), x0 + cw * j + q * 1.2, y0 + q * 1.1); g.fillStyle = '#fff'; g.font = `800 ${1.8 * q}px ${font}`; const vw = g.measureText(v).width, room = cw - q * 2; if (vw > room) g.font = `800 ${1.8 * q * room / vw}px ${font}`; g.fillText(v, x0 + cw * j + q * 1.2, y0 + q * 2.4); });
+  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `900 italic ${2.6 * q}px ${font}`; { const nm = up2(D.TRACKS[trackOf(B.r)]?.circuit || B.r.name), nw = g.measureText(nm).width; if (nw > W * 0.92) g.font = `900 italic ${2.6 * q * W * 0.92 / nw}px ${font}`; g.fillText(nm, W / 2, H * 0.06); } g.globalAlpha = 1;
 }
 
 /* ---- the starting grid ---- */
 function bcGridDraw(g, W, H, B, t) {
-  const q = W / 100, font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair), tp = u * BC.pair, h = BC.mosaic;
+  const q = bcQ(W, H), font = bcFont(), [ff, fs] = bcFirst(), N = B.drivers.length, pairs = Math.ceil(N / 2), j = Math.floor(t / BC.pair) - 1, u = t / BC.pair - Math.floor(t / BC.pair), tp = u * BC.pair, h = BC.mosaic;
   if (j < 0) { // the cover card
     g.fillStyle = '#101218'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t); g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.2, 1, 0, 0); g.fillRect(W / 2 + H * 0.1 - q * 0.5, 0, q, H); g.setTransform(1, 0, 0, 1, 0, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#aaa'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(`ROUND ${B.ri + 1} · ${B.country}`.split('').join(' '), W / 2, H * 0.38);
@@ -243,20 +245,13 @@ function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-logo') b
 /* ---- the 30-minute extended highlights: an MP4 to keep, never posted ---- */
 const XH = { len: 1800, busy: false };
 /** The song under it all: the title sequence and the intro from the theme, the grid part looped under the grid and again under the results; nothing under the race. */
+/** The song under a broadcast's opening: the title sequence's part up to the logo, the intro's under the race intro, the grid's under the starting grid, and the grid's again under the results pages (at.end). Each part's pieces and joins as the user set them (see thRender). */
 function bcSong(T0, T1, L, at) {
-  const sr = 48000, n = Math.ceil(at.dur * sr), ch = 2, out = new AudioBuffer({ length: n, numberOfChannels: ch, sampleRate: sr });
-  const put = (src, a, b, t0, len, fadeIn = 0.05, fadeOut = 1.2, loop = false) => { if (!src || b <= a) return; const S = src.buf, rs = S.sampleRate / sr;
-    for (let c = 0; c < ch; c++) { const I = S.getChannelData(Math.min(c, S.numberOfChannels - 1)), O = out.getChannelData(c), seg = b - a;
-      for (let i = 0, N = Math.floor(len * sr); i < N; i++) { let u = i / sr; if (loop) u %= seg; else if (u >= seg) break; const j = Math.floor((a + u) * S.sampleRate), o = Math.floor(t0 * sr) + i; if (o >= n) break; const fi = Math.min(1, i / sr / fadeIn), fo = Math.min(1, (len - i / sr) / fadeOut); O[o] += (I[j] || 0) * Math.min(fi, fo) * 0.9; } } };
-  const m = T0?.sec?.title, hd = L.head || L.title; if (m) { const seg = m[1] - m[0], pre = Math.max(0, hd - seg); if (pre > 0) put(T0, m[0], m[1], 0, pre + 0.6, 0.05, 0.6, true); put(T0, Math.max(m[0], m[1] - hd), m[1], pre, Math.min(seg, hd), pre > 0 ? 0.6 : 0.05, 0.3); } /* (the hit at the end of the title part lands on the logo) */
-  const I = T1?.sec?.intro ? T1 : T0, si = I?.sec?.intro, sg = I?.sec?.grid;
-  if (si) { const xf = 1.5, sl = si[1] - si[0], E = hd + L.intro + 1;
-    if (sl <= xf * 3) put(I, si[0], si[1], hd, E - hd, 0.05, 2, true);
-    else { const st = []; for (let s0 = E - sl; s0 > hd + 0.01; s0 -= sl - xf) st.unshift(s0);
-      if (!st.length) put(I, si[1] - (E - hd), si[1], hd, E - hd, 0.05, 2);
-      else { put(I, si[0], si[0] + st[0] - hd + xf, hd, st[0] - hd + xf, 0.05, xf); st.forEach((s0, j) => put(I, si[0], si[1], s0, sl, xf, j === st.length - 1 ? 2 : xf)); } } } /* (the intro part as long as the intro: it starts from its start and ends on its own end as the grid comes in, again from its start in between, crossfaded) */
-  if (sg) { put(I, sg[0], sg[1], hd + L.intro - 1, L.grid + 2.5, 2, 1.5, true); /* (crossfaded from the intro over two seconds) */ if (at.end != null) put(I, sg[0], sg[1], at.end, at.dur - at.end, 1.2, 2.5, true); }
-  return out;
+  const hd = L.head || L.title, I = T1?.sec?.intro ? T1 : T0, parts = [];
+  if (T0?.sec?.title) parts.push(['title', T0, 0, hd]); /* (the hit at the end of the title part lands on the logo) */
+  if (I?.sec?.intro) parts.push(['intro', I, hd, hd + L.intro]);
+  if (I?.sec?.grid) { parts.push(['grid', I, hd + L.intro, Math.min(at.dur, hd + L.intro + L.grid)]); if (at.end != null) parts.push(['grid', I, at.end, at.dur]); }
+  return thRender(parts, at.dur).buf;
 }
 async function xhMake(s, rid, k = 'R') {
   if (XH.busy || MT.busy) return; const c = career(), r = s.calendar.find(y => y.id === rid), key = reelKey(s, r, k); if (!key) { toast('This race has no recording'); return; }
@@ -270,13 +265,14 @@ async function xhMake(s, rid, k = 'R') {
     say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
     const dl = Math.max(8, B.lens.title - BC.logo), SDp = B.decider ? await sdParts(s, dl, (t) => say(t, 0.04)).catch(e => { console.warn('showdown', e); return null; }) : null; if (XH.stop) return;
     const head = dl + (SDp ? SDp.dur : 0) + BC.logo; B.head = head; B.dl = dl;
-    // the title sequence: its drivers as graphics, the racing between them filmed from the race itself
-    try { B.noir = typeof noirShots === 'function' ? noirShots(rp, 8) : null; } catch (e) { console.warn('noir', e); B.noir = null; } B.titlePlan = bcTitlePlan(B, dl); const tparts = [];
-    for (const sh of B.titlePlan) tparts.push(sh.noir ? { key, si: s.index, rid, k, i: sh.noir.i, from: sh.noir.t, to: sh.noir.t + sh.t1 - sh.t0, at: sh.t0, label: '', noir: { cam: sh.noir.cam } } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
+    // the title sequence: its drivers as graphics, the season's racing between them (filmed once a season, see noir.js)
+    try { const [vw, vh] = clipSize(); B.noirReel = typeof noirReel === 'function' ? await noirReel(s, vw, vh, (t, f) => say(t, 0.04 + (f || 0) * 0.02)) : null; } catch (e) { console.warn('noir', e); B.noirReel = null; } if (XH.stop) return;
+    B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl); const tparts = [];
+    for (const sh of B.titlePlan) tparts.push(sh.noir ? { gfx: 'bc-noir', shot: sh.noir.j, from: 0, to: sh.t1 - sh.t0, at: sh.t0, label: '' } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
     const room = B.titlePlan.length ? B.titlePlan[B.titlePlan.length - 1].t1 : 0; if (room < dl - 0.01) tparts.push({ gfx: 'bc-title', from: room, to: dl, at: room, label: '' });
     const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro + B.lens.grid;
     say('Picking the moments…', 0.05); const plan = reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len - open - (end?.dur || 0)) }));
-    const parts = [...tparts, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air, label: '', fly: { side: 1, air: true } }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
+    const parts = [...tparts, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air, label: '', fly: { side: 1, air: true }, hold: true }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
     clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };

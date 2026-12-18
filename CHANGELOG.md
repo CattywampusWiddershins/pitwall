@@ -2,6 +2,15 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.31.0
+
+- Theme songs (dev mode): every join now cuts straight to the next part by default, and each join has its own choice of Cut, Crossfade, Fade out then in, Fade out or Fade in: the song starting, start into normal, normal into end, each part into the next, and the end after the grid. Each part can also have a Start and an End piece (tick them on): the start plays first, then the normal piece, then the end. Together they can be at most half the part's length, and the normal piece gets what's left. Ticking one on takes its time from that end of the normal piece, so what plays stays the same until you move it.
+- Title sequence racing shots (dev mode): the same eight shots in every race of a season, filmed once from the season's first recorded race and kept on this PC, so True Broadcast mode's opening and the extended highlights show exactly the same pictures. They're picked so the cars race close but never touch or jump. Every shot shows the red glow, the drivers' name tags are gone, one shot is a camera beside the track that the cars race past, and in 2026 seasons one shows the flaps opening on a straight. True Broadcast mode films them while the opening gets ready (once a season), and also prepares the intro's grey circuit beforehand so it plays without a hitch.
+- Grey circuit (dev mode): grey ground all the way out, so tracks with little around them (Singapore) no longer show black gaps.
+- Race intro numbers bar (dev mode): sized to the picture, so the laps, length, lap record and last winner always fit, on wide screens too. A long circuit name is shrunk to fit.
+- Extended highlights (dev mode): the cars stay on the grid all through the fly-over before the grid. The lap and context box along the bottom is gone from highlights: the broadcast graphics already say it.
+- Broadcast camera: the helicopter is used less, and only on laps 1–3, 11–13, 21–23 and so on (three laps on, seven off), and it doesn't have to be used then. With the scenery on, a camera with a building, a stand, trees or a bank in the way isn't picked, and one that loses sight of the car for half a second hands over to another.
+
 ## 8.30.0
 
 - Theme songs (dev mode): a volume slider, and a stripe that shows where you are in the song. Each part has three play buttons before its lane: ▶ plays the whole part; ↻ plays its last 5 seconds, then loops from its start until stopped; ⇥ plays its last 5 seconds and carries on into the next part (title sequence into race intro, race intro into grid). Each part has a longest length (shown as "up to"); it can be shorter, and then it loops to fill the time.

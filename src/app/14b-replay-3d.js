@@ -682,7 +682,7 @@ function r3LapAt(l, t) {
 /* ---- on the page ---- */
 /** After every redraw: the view goes into the page's 3D box, and shows what that page is about. */
 function r3Mount() {
-  const box = document.querySelector('.r3'); if (!box || !r3On()) { R3.el?.remove(); return; }
+  const box = R3.host?.isConnected ? R3.host : document.querySelector('.r3'); /* (host: a view of its own, out of sight, while pictures are made beforehand) */ if (!box || !r3On()) { R3.el?.remove(); return; }
   const el = r3View(); if (el.parentNode !== box) box.appendChild(el); if (!r3Start()) { r3Msg(R3.err); return; } r3Size();
   const c = career(); const clip = box.dataset.r3mode === 'clip', race = clip || box.dataset.r3mode === 'race' || box.dataset.r3mode === 'pred'; el.classList.toggle('is-clip', clip); if (clip && (!R3.clip?.parts?.length || RP !== R3.clip.rp)) { el.classList.add('held'); r3Msg(R3.clip?.bad || 'Reading the race…'); return; } if (race ? !RP : !R3.want) return; const r = race ? RP.r : R3.want.r, src = clip ? clipSource(c) : box.dataset.r3mode === 'pred' ? prSource(c) : race ? r3Race(c) : r3Laps(c, R3.want);
   const same = R3.src?.key === src.key; R3.src = src; if (!same) { r3Scaling(false, false); r3TvReset(); }
@@ -704,7 +704,7 @@ function r3Drop() { r3ClearCars(); R3.carsFor = null; R3.ready = false; const W 
 const el3Low = (S) => !S.laps && (r3TvOn().speed || r3TvOn().champ);
 function r3Tick(now) {
   if (!R3.el?.isConnected || !r3On()) { sndHush(); R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
-  R3.raf = requestAnimationFrame(r3Tick); if (R3.clip?.saving) { R3.at = now; return; } if (R3.src?.playing() && R3.drawn.length && !document.hidden) r3Keep(now - R3.at); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.ready) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { sndHush(); if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
+  R3.raf = requestAnimationFrame(r3Tick); if (R3.clip?.saving || R3.busy) { R3.at = now; return; } /* (busy: pictures being made beforehand) */ if (R3.src?.playing() && R3.drawn.length && !document.hidden) r3Keep(now - R3.at); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.ready) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { sndHush(); if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
   const C1 = S.at?.() ?? T; clipCaption(q('.clip-cap')); if (S.clip) R3.el.classList.toggle('held', !S.playing()); // (a video has a clock of its own)

@@ -159,8 +159,16 @@ async function tbOpenStart() {
     const T0 = await thLoad('race').catch(() => null), T1 = rp.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (TB.open !== O) return;
     const B = await bcPrep(rp.s, rp.r.id, rp.k || 'R'); if (!B || TB.open !== O || RP !== rp) { if (TB.open === O) TB.open = null; return; }
     B.lens = bcLens(B, T0); const dl = Math.max(8, B.lens.title - BC.logo), head = dl + BC.logo; B.head = head; B.dl = dl;
-    try { B.noir = noirShots(rp, 8); } catch { B.noir = null; } B.titlePlan = bcTitlePlan(B, dl);
-    const S = O.segs; for (const sh of B.titlePlan) S.push(sh.noir ? { at: sh.t0, to: sh.t1, from: sh.noir.t, i: sh.noir.i, noir: { cam: sh.noir.cam } } : { at: sh.t0, to: sh.t1, gfx: 'bc-title', from: sh.t0 });
+    // made beforehand, so it plays without a hitch: the season's racing shots (filmed once a season, see noir.js) and the intro's circuit
+    const box = R3.el?.parentElement, note = document.createElement('div'); note.className = 'tb-prep'; note.textContent = 'Getting the opening ready…'; box?.appendChild(note); const say = (x) => { note.textContent = x; };
+    try {
+      try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
+      if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const wait = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
+      while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
+      try { const r = Math.min(2, devicePixelRatio || 1), cw = (R3.el.clientWidth || 1600) * r, ch = (R3.el.clientHeight || 900) * r, k = Math.min(1, 1080 / ch); O.gt = await gtPrep(B, Math.round(cw * k / 2) * 2, Math.round(ch * k / 2) * 2, say); } catch (e) { console.warn('circuit', e); O.gt = null; }
+    } finally { note.remove(); } if (TB.open !== O || RP !== rp) return;
+    B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl);
+    const S = O.segs; for (const sh of B.titlePlan) S.push(sh.noir ? { at: sh.t0, to: sh.t1, gfx: 'bc-noir', shot: sh.noir.j, from: 0 } : { at: sh.t0, to: sh.t1, gfx: 'bc-title', from: sh.t0 });
     const room = S.length ? S[S.length - 1].to : 0; if (room < dl - 0.01) S.push({ at: room, to: dl, gfx: 'bc-title', from: room });
     const pole = rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, g0 = head + B.lens.intro;
     S.push({ at: dl, to: head, gfx: 'bc-logo', from: 0 }, { at: head, to: head + BCI.air, gfx: 'bc-intro', from: 0 }, { at: head + BCI.air, to: g0, air: true, i: pole, from: 0 }, { at: g0, to: g0 + B.lens.grid, gfx: 'bc-grid', from: 0 });
@@ -181,10 +189,14 @@ function tbOpenFrame() {
   const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return; }
   const k = O.segs.findIndex(s => t >= s.at && t < s.to), s = O.segs[k < 0 ? O.segs.length - 1 : k];
   if (O.seg !== s) { O.seg = s; // a new shot: the race where it's filmed from
-    if (s.noir) { RP.T = s.from + (t - s.at); R3.src?.seek(RP.T); R3.focus = s.i; R3.headSet = false; if (O.paused == null && !RP.playing) { RP.playing = true; replayLoop(); } }
-    else { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }
+    { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }
     R3.dirty = true; }
-  const w = R3.el.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (cv) { const r = Math.min(2, devicePixelRatio || 1), W = Math.round(R3.el.clientWidth * r), H = Math.round(R3.el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (s.gfx) bcDraw(g, W, H, O.B, s.gfx, t - s.at + (s.from || 0)); }
+  const w = R3.el.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (cv) { const r = Math.min(2, devicePixelRatio || 1), W = Math.round(R3.el.clientWidth * r), H = Math.round(R3.el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
+    if (s.gfx) { const u = t - s.at + (s.from || 0), R = O.B.noirReel; // the pictures made beforehand: the season's racing, the intro's circuit (the lines drawn over it as it plays)
+      if (s.gfx === 'bc-noir') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const sh = R?.shots[s.shot]; if (sh) preDraw(g, W, H, sh.frames, u * R.fps); }
+      else { if (s.gfx === 'bc-intro' && O.gt && u >= BCI.track && u < BCI.tyres) { g.fillStyle = '#15171c'; g.fillRect(0, 0, W, H); preDraw(g, W, H, O.gt.frames, (u - BCI.track) * O.gt.fps); } bcDraw(g, W, H, O.B, s.gfx, u); } }
+    { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
+      if (O.gt && s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); if (u > BCI.track - 1.2 && u < BCI.track) for (const b of O.gt.frames.slice(0, 8)) preBitmap(b); } } }
   R3.dirty = true; requestAnimationFrame(tbOpenFrame);
 }
 /** Play/pause during the opening. */
