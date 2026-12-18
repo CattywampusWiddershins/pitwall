@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.23.0
+
+Theme songs and Sprint highlights (dev mode):
+- Settings has a new Theme songs section where you can add the theme song and a Sprint version. Without a Sprint version, Sprints use the theme. The songs are kept on this PC only.
+- Each song shows its waveform with markers for the title sequence, the race intro, and where the grid loop starts and ends. Pitwall guesses them from the song's loudness. You can drag a marker to fix it, and ▶ plays ten seconds from it.
+- Create Montage uses the theme song by default, unless you pick another song.
+- F1 now posts Sprint highlights in Stories, as it does for races. They end on the Sprint result.
+
 ## 8.22.0
 
 Single Weekend:

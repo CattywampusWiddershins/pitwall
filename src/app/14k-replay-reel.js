@@ -106,18 +106,18 @@ function reelPlanOf(rp) {
   return { parts: out, dur: at, chapters: out.filter(p => p.ch).map(p => ({ at: p.at, label: p.ch })) };
 }
 /** What a highlights video is about (as clipOf is for a story's): { id, si, rid, k, key, reel } or null. */
-function reelOf(s, rid) { const r = s.calendar.find(y => y.id === rid), key = r && r3Can() && R3.game !== false ? reelKey(s, r) : null; return key ? { id: 'hl:' + key, si: s.index, rid, k: 'R', key, pairs: [], moves: null, reel: 'hl' } : null; }
+function reelOf(s, rid, k = 'R') { const r = s.calendar.find(y => y.id === rid), key = r && r3Can() && R3.game !== false ? reelKey(s, r, k) : null; return key ? { id: 'hl:' + key, si: s.index, rid, k, key, pairs: [], moves: null, reel: 'hl' } : null; }
 
 /* ---- in the feed ---- */
 const reelClk = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
 /** A highlights post's video: its picture (the podium) with a play button, its length and its chapters. */
 function reelPostHtml(c, s, p) {
-  const v = reelOf(s, p.reel.rid); if (!v) return ''; const r = s.calendar.find(y => y.id === v.rid), plan = HL.plans.get(v.key), t = D.TRACKS[trackOf(r)];
-  const pod = (s.weekends[r.id]?.sessions?.R?.results || []).filter(x => !OUT.includes(x.st)).slice(0, 3).map(x => x.d).filter(Boolean); const faces = (pod.length ? pod : [p.winner].filter(Boolean)).map(d => `<i style="--c:${teamColor(s, d) || '#888'}">${avatar(c, wearing(s, p.i), d, 84)}</i>`).join('');
+  const v = reelOf(s, p.reel.rid, p.reel.k); if (!v) return ''; const r = s.calendar.find(y => y.id === v.rid), plan = HL.plans.get(v.key), t = D.TRACKS[trackOf(r)], spr = v.k === 'SPR';
+  const pod = (s.weekends[r.id]?.sessions?.[v.k]?.results || []).filter(x => !OUT.includes(x.st)).slice(0, 3).map(x => x.d).filter(Boolean); const faces = (pod.length ? pod : [p.winner].filter(Boolean)).map(d => `<i style="--c:${teamColor(s, d) || '#888'}">${avatar(c, wearing(s, p.i), d, 84)}</i>`).join('');
   const len = plan ? reelClk(plan.dur) : '≈ ' + reelClk(Math.max(90, HL.min * raceLength(s, r.id) / 100));
-  const box = R3.clip?.id === v.id ? clipBox() : `<button class="clip-p hl-p" data-act="clip-open" data-reel="hl" data-rid="${esc(r.id)}" data-si="${s.index}"><span class="clip-f" style="grid-template-columns:repeat(${Math.max(1, faces.split('<i').length - 1)},1fr)">${faces}</span><span class="clip-go"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span><span class="hl-len">${len}</span><span class="clip-t"><small class="hl-k">RACE HIGHLIGHTS</small><b>${esc(s.year + ' ' + gpTitle(r))}</b><small>${esc(t?.circuit || r.venue || '')}</small></span></button>`;
-  const ch = plan ? plan.chapters.map(x => `<button data-act="hl-at" data-rid="${esc(r.id)}" data-si="${s.index}" data-at="${x.at}"><em>${reelClk(x.at)}</em>${esc(x.label)}</button>`).join('') : '';
-  return `${box}<div class="hl-chap" data-hl="${esc(v.key)}" data-si="${s.index}" data-rid="${esc(r.id)}">${ch}</div>`;
+  const box = R3.clip?.id === v.id ? clipBox() : `<button class="clip-p hl-p" data-act="clip-open" data-reel="hl" data-k="${v.k}" data-rid="${esc(r.id)}" data-si="${s.index}"><span class="clip-f" style="grid-template-columns:repeat(${Math.max(1, faces.split('<i').length - 1)},1fr)">${faces}</span><span class="clip-go"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span><span class="hl-len">${len}</span><span class="clip-t"><small class="hl-k">${spr ? 'SPRINT' : 'RACE'} HIGHLIGHTS</small><b>${esc(s.year + ' ' + gpTitle(r))}</b><small>${esc(t?.circuit || r.venue || '')}</small></span></button>`;
+  const ch = plan ? plan.chapters.map(x => `<button data-act="hl-at" data-k="${v.k}" data-rid="${esc(r.id)}" data-si="${s.index}" data-at="${x.at}"><em>${reelClk(x.at)}</em>${esc(x.label)}</button>`).join('') : '';
+  return `${box}<div class="hl-chap" data-hl="${esc(v.key)}" data-k="${v.k}" data-si="${s.index}" data-rid="${esc(r.id)}">${ch}</div>`;
 }
 /** After a redraw: the chapters of the highlights on the page, worked out one race at a time; montages' videos from where they're kept. */
 async function reelAfter() {
@@ -127,8 +127,8 @@ async function reelAfter() {
   try {
     for (;;) {
       const el = [...document.querySelectorAll('.hl-chap[data-hl]')].find(e => !HL.plans.has(e.dataset.hl)); if (!el) break; const key = el.dataset.hl, s = career().seasons[+el.dataset.si], r = s?.calendar.find(y => y.id === el.dataset.rid);
-      let plan = { parts: [], dur: 0, chapters: [] }; try { const rp = await reelRace(s, r); if (rp) plan = reelPlan(rp); } catch (e) { console.warn('highlights', e); } HL.plans.set(key, plan);
-      const p = { reel: { rid: r.id }, i: activeRounds(s).findIndex(x => x.id === r.id) };
+      let plan = { parts: [], dur: 0, chapters: [] }; try { const rp = await reelRace(s, r, el.dataset.k || 'R'); if (rp) plan = reelPlan(rp); } catch (e) { console.warn('highlights', e); } HL.plans.set(key, plan);
+      const p = { reel: { rid: r.id, k: el.dataset.k || 'R' }, i: activeRounds(s).findIndex(x => x.id === r.id) };
       document.querySelectorAll(`.hl-chap[data-hl="${CSS.escape(key)}"]`).forEach(e => { const t = document.createElement('template'); t.innerHTML = reelPostHtml(career(), s, p); const [box, chap] = t.content.children; const old = e.closest('.sp-post')?.querySelector('.hl-p'); if (old && box?.classList.contains('hl-p')) old.replaceWith(box); if (chap) e.replaceWith(chap); });
       await new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); });
     }
@@ -136,7 +136,7 @@ async function reelAfter() {
 }
 /** A chapter: its video opened there (or, open already, gone to). */
 function reelChapter(el) {
-  const at = +el.dataset.at, s = career().seasons[+el.dataset.si], v = s && reelOf(s, el.dataset.rid); if (!v) return;
+  const at = +el.dataset.at, s = career().seasons[+el.dataset.si], v = s && reelOf(s, el.dataset.rid, el.dataset.k || 'R'); if (!v) return;
   if (R3.clip?.id === v.id && R3.clip.parts?.length) { clipTo(at); R3.clip.playing = true; return; }
   const p = el.closest('.sp-post')?.querySelector('.hl-p'); if (!p) return; p.dataset.at = at; clipOpen(p);
 }
@@ -144,9 +144,9 @@ function reelChapter(el) {
 /* ---- the end: the race's result and the championships, as the broadcast shows them ---- */
 const HL_END = { page: 3.6, scroll: 0.9, fade: 0.5, rows: 10 }; // s a page shows, s to scroll to the next, s to fade in a table; rows a page
 /** The pages at the end of a race's highlights: { at (set by the video), dur, secs: [{ title, side, cols, rows, pic, n, t0, t1 }] }, the pictures loaded. */
-async function reelEndPrep(s, rid) {
+async function reelEndPrep(s, rid, k = 'R') {
   const c = career(), rounds = activeRounds(s), ri = rounds.findIndex(r => r.id === rid), r = rounds[ri]; if (!r) return null;
-  const res = s.weekends[rid]?.sessions?.R?.results || []; if (!res.length) return null;
+  const res = s.weekends[rid]?.sessions?.[k]?.results || []; if (!res.length) return null;
   const nat = (d) => natCode(d === PLAYER_ID ? c.profile?.nationality : s.drivers[d]?.nat || gfxNat(c, d)), first = (d) => { const n = dName(s, d), l = lastName(n); return n.slice(0, Math.max(0, n.length - l.length)).trim(); };
   const team = (d) => teamOf(s, d), up = (t) => (t || '').toUpperCase(), img = async (u) => u ? await loadImg(u) : null, flags = {};
   const flagImg = async (k) => k && A.flags[k] ? flags[k] ||= await img('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(A.flags[k])) : null;
@@ -154,7 +154,7 @@ async function reelEndPrep(s, rid) {
   const logos = {}, logo = async (t) => t ? logos[t.id] ??= await img(teamLogoUrl(c, t.id)) : null; // (the team's badge: a dot in its colour where it has none)
   const drv = async (d) => ({ flag: await flagImg(nat(d)), first: first(d), last: up(lastName(dName(s, d))), team: up(team(d)?.name), tc: teamColor(s, d), logo: await logo(team(d)) });
   // the race
-  const race = []; for (let i = 0; i < res.length; i++) { const x = res[i], out = OUT.includes(x.st), p = pointsFor('R', i + 1, x.st, x.pts); race.push({ ...(await drv(x.d)), p: out ? '' : String(i + 1), v: out ? x.st : i === 0 ? x.gap || '' : +x.laps > 0 ? `+${x.laps} LAP${+x.laps > 1 ? 'S' : ''}` : x.gap ? (String(x.gap).startsWith('+') ? x.gap : '+' + x.gap) : '', pt: p ? '+' + p : '', cls: i ? '' : 'lead' }); }
+  const race = []; for (let i = 0; i < res.length; i++) { const x = res[i], out = OUT.includes(x.st), p = pointsFor(k === 'SPR' ? 'SPR' : 'R', i + 1, x.st, x.pts); race.push({ ...(await drv(x.d)), p: out ? '' : String(i + 1), v: out ? x.st : i === 0 ? x.gap || '' : +x.laps > 0 ? `+${x.laps} LAP${+x.laps > 1 ? 'S' : ''}` : x.gap ? (String(x.gap).startsWith('+') ? x.gap : '+' + x.gap) : '', pt: p ? '+' + p : '', cls: i ? '' : 'lead' }); }
   const win = res[0].d, wT = team(win);
   // the championships after it
   const st = seasonStats(s, ri + 1), dm = titleMath(s, 'driver', ri + 1), tm = titleMath(s, 'team', ri + 1), D1 = driverStandings(s, st), T1 = constructorStandings(s, st);
@@ -166,9 +166,9 @@ async function reelEndPrep(s, rid) {
     { title: 'Drivers’ Championship', kind: 'drv', rows: drivers, pic: lead && { imgs: [await pic(lead)], num: s.drivers[lead]?.number ?? '', name: up(lastName(dName(s, lead))), team: up(teamOf(s, lead)?.name), tc: teamColor(s, lead), em: dm.decided ? ['World', 'Champion'] : ['Championship', 'Leader'] } },
     { title: 'Constructors’ Championship', kind: 'cons', rows: teams, pic: lT && { imgs: await Promise.all(lT.drivers.slice(0, 2).map(pic)), badge: await logo(lT), num: '', name: '', team: up(lT.name), tc: lT.color || '#5E6A82', em: tm.decided ? [`${year} Champions`.trim(), ''] : ['Leaders', ''] } },
   ];
-  if (career().single) secs.length = 1; /* (a single weekend: the race result only, no championship) */
+  if (k === 'SPR') secs[0].title = 'Sprint'; if (career().single || k === 'SPR') secs.length = 1; /* (a Sprint: its result only, the championships come after the race) */ /* (a single weekend: the race result only, no championship) */
   let t = 0; for (const x of secs) { x.n = Math.max(1, Math.ceil(x.rows.length / HL_END.rows)); x.t0 = t; t += x.n * HL_END.page + (x.n - 1) * HL_END.scroll; x.t1 = t; }
-  await reelImgsReady(s); return { at: 0, dur: t, secs, mark: await img(gfxLogoUrl()), head: `FORMULA 1 ${up(r.name)} ${year}`.trim() };
+  await reelImgsReady(s); return { at: 0, dur: t, secs, mark: await img(gfxLogoUrl()), head: `FORMULA 1 ${up(r.name)}${k === 'SPR' ? ' SPRINT' : ''} ${year}`.trim() };
 }
 /** Draws the end page at t s into the end (in a picture of the video, or over the view as it plays). */
 function reelEndDraw(g, W, H, E, t) {
@@ -664,6 +664,7 @@ function mtPosts(c, s) {
 function mtOpen(preset) {
   const c = career(), s = curSeason(); const m = ui.modal?.kind === 'montage' ? ui.modal : { kind: 'montage', si: s.index, races: null, drivers: [], type: 'title', len: 'song', end: 'champ', sens: 0.35, text: '' };
   if (preset === 'season') Object.assign(m, { races: null, drivers: [], type: 'season', end: 'champ' }); else if (!m.drivers.length && m.type === 'title') { const st = driverStandings(s); m.drivers = [...new Set([PLAYER, ...st.slice(0, 3).map(x => x.id)])].filter(d => s.drivers[d]).slice(0, 3); }
+  if (!MT.song && !MT.noTheme && thMeta('race')) thLoad('race').then(t => { if (t && !MT.song && ui.modal === m) { MT.song = { name: t.name, buf: t.buf, B: mtBeats(t.buf), theme: true }; if (!MT.busy) mtDraw(); } }).catch(() => { });
   ui.modal = m; if (replayList == null) replayApi().list().then(l => { replayList = l || []; if (ui.modal === m && !MT.busy) mtDraw(); }).catch(() => { replayList = []; }); mtDraw();
 }
 /** The races of a season that can go in one: done, with a recording. */
@@ -730,7 +731,7 @@ const MT_ACTIONS = {
   'mt-race'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.races = null; else { const L = new Set(m.races || []); L.has(v) ? L.delete(v) : L.add(v); m.races = L.size ? [...L] : null; } mtDraw(); },
   'mt-drv'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.drivers = []; else m.drivers = m.drivers.includes(v) ? m.drivers.filter(d => d !== v) : [...m.drivers, v]; if (m.type === 'season' && m.drivers.length) m.type = 'title'; mtDraw(); },
   'mt-type'(el) { ui.modal.type = el.dataset.v; mtDraw(); }, 'mt-len'(el) { ui.modal.len = el.dataset.v; mtDraw(); }, 'mt-end'(el) { ui.modal.end = el.dataset.v; mtDraw(); },
-  'mt-song-rm'() { MT.song = null; mtDraw(); }, 'mt-make'() { mtMake(); },
+  'mt-song-rm'() { if (MT.song?.theme) MT.noTheme = true; MT.song = null; mtDraw(); }, 'mt-make'() { mtMake(); },
   'mt-stop'() { MT.stop = true; if (R3.clip?.reel === 'mt') clipEnd(); },
   async 'mt-save'(el) { const b = await mtGet(el.dataset.id).catch(() => null); if (!b) { toast('This video is kept on the PC it was made on'); return; } const m = (career().montages || []).find(x => x.id === el.dataset.id), s = career().seasons[m?.si]; clipDownload(b, `pitwall-${s?.year || ''}-montage-${m?.kind || ''}-${el.dataset.id}.${b.type.includes('mp4') ? 'mp4' : 'webm'}`); },
   'mt-del'(el) { const id = el.dataset.id; confirmBox('Delete this montage?', 'Its post and its video go. This can’t be undone.', 'Delete', () => { const c = career(); c.montages = (c.montages || []).filter(x => x.id !== id); mtDel(id).catch(() => { }); store.save(); render(); }); },
