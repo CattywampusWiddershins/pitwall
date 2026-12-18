@@ -97,7 +97,7 @@ function thPart(T, p, t0, t1) {
 /** How a piece joins the one before it ('begin' for the first): from the set-up of the song the piece is in. */
 function thJoin(prev, x) {
   if (!prev || x.at > prev.at + prev.len + 0.05) return x.T.tr?.begin || 'cut'; if (x.seam) return 'cut'; /* (after a gap, as under the results pages: the song starting again) */
-  if (prev.p !== x.p) return x.T.tr?.[`${prev.p}>${x.p}`] || 'cut';
+  if (prev.p !== x.p) return (prev.T !== x.T && prev.p === 'title' && prev.T.tr?.['title>spr']) || x.T.tr?.[`${prev.p}>${x.p}`] || 'cut'; /* (a Sprint: the theme's title sequence into the Sprint song, as set on the theme) */
   return x.T.tr?.[`${x.p}.${prev.slot === 's' && x.slot === 'n' ? 'sn' : 'ne'}`] || 'cut';
 }
 /**
@@ -164,7 +164,7 @@ function thPanel() {
     const btn = (p, s, how, sym, tip, off) => `<button class="th-play" data-act="th-play" data-k="${k}" data-p="${p}" data-s="${s}" data-how="${how}" title="${tip}"${off ? ' disabled' : ''}>${sym}</button>`;
     const secs = K.secs.filter(p => C.sec[p]), rows = [];
     if (k === 'race') rows.push(sel('begin', TH_BEGIN, 'The song starts'));
-    else rows.push(sel('title>intro', TH_JOIN, 'From the theme’s title sequence into this song'));
+    /* (the theme's title sequence into this one: set on the theme, under its title sequence) */
     secs.forEach((p, pi) => {
       const [l, col] = TH_SECS[p], u = C.use[p], half = thMax(p) / 2, nx = secs[pi + 1];
       rows.push(`<div class="th-sech"><b style="color:${col}">${l}</b><span class="th-max">up to ${reelClk(thMax(p))} · its start and end together up to ${reelClk(half)}</span></div>`);
@@ -176,7 +176,7 @@ function thPanel() {
           <div class="th-lane${on ? '' : ' off'}" data-k="${k}" data-p="${p}" data-s="${s}"><div class="th-zone" style="left:${at(r[0])}%;width:${(at(r[1]) - at(r[0])).toFixed(2)}%;background:${col}"></div>${on ? [0, 1].map(e => `<div class="th-mk${e ? ' end' : ''}" data-k="${k}" data-p="${p}" data-s="${s}" data-e="${e}" style="left:${at(r[e])}%;background:${col}"></div>`).join('') : ''}<span class="th-lab"><span class="th-t">${reelClk(r[0])}–${reelClk(r[1])}</span>${on ? ` <span class="th-max">(${reelClk(thLen(r))})</span>` : ''}</span>${head}</div>`);
         if (s === 's' && u.s) rows.push(sel(`${p}.sn`, TH_JOIN, 'Start into normal'));
       }
-      if (nx) rows.push(sel(`${p}>${nx}`, TH_JOIN, `Into the ${TH_SECS[nx][0].toLowerCase().replace(' ↻', '')}`));
+      if (nx) rows.push(sel(`${p}>${nx}`, TH_JOIN, `Into the ${TH_SECS[nx][0].toLowerCase().replace(' ↻', '')}`)); if (k === 'race' && p === 'title' && thMeta('spr')) rows.push(sel('title>spr', TH_JOIN, 'Into the Sprint intro (the Sprint song)'));
     });
     rows.push(sel('end', TH_END, 'The song ends (after the grid)'));
     return `<div class="th-song"><div class="row" style="gap:10px"><b>${K.name}</b><span class="muted" style="font-size:12px">♫ ${esc(m.name)} · ${reelClk(m.dur)}</span><span style="margin-left:auto"></span><label class="btn sm file-btn">Replace<input type="file" accept="audio/*" data-ch="th-up" data-k="${k}" hidden></label><button class="btn sm ghost danger" data-act="th-rm" data-k="${k}">Remove</button></div>

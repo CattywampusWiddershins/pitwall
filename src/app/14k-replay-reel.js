@@ -9,6 +9,8 @@
   more), battles, contact, undercuts and restarts.
   Montages (further down) are made from several races to a song, cut on its beats, and kept with the career as a video.
 */
+/** How much of a full race's highlights a race gets: its length (25, 35, 50 or 100% of a Grand Prix), a Sprint a third of that. */
+const hlShare = (s, rid, k) => (raceLength(s, rid) || 100) / 100 * (k === 'SPR' ? 1 / 3 : 1);
 const HL = { imgs: new Map(), min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
 /** The recording of a race's session, if Pitwall has it: its key, or null. */
 const reelKey = (s, r, k = 'R', recon = false) => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; if (key && replayList?.some(y => y.key === key)) return key; return recon ? reelRecKey(s, r, k) : null; };
@@ -74,7 +76,7 @@ function reelMoments(rp) {
 /** A race's highlights: { parts, dur, chapters: [{ at, label }] }, the parts in race order as a video plays them (14d). */
 function reelPlan(rp) { return reelWith(rp, () => reelPlanOf(rp)); }
 function reelPlanOf(rp, o = {}) {
-  const s = rp.s, r = rp.r, M = reelMoments(rp), smp = rp.data.samples, ext = !!o.len, L = o.len || Math.max(90, HL.min * raceLength(s, r.id) / 100), nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
+  const s = rp.s, r = rp.r, M = reelMoments(rp), smp = rp.data.samples, ext = !!o.len, L = o.len || Math.max(90, HL.min * hlShare(s, r.id, rp.k)), nm = (i) => lastName(dName(s, rp.idOf(i)) || '?');
   const row = (i, t) => smp[replayIdx(Math.max(0, t))].f.find(x => x[0] === i);
   // lights out: the leader away, then whoever gained most on the first lap
   const t0 = M.start, len0 = Math.max(20, L * 0.1), pole = smp[replayIdx(t0)].f.find(x => x[1] === 1)?.[0] ?? rp.data.meta.player; const l1 = smp.find(S => S.f.some(x => x[1] === 1 && x[2] >= 2))?.t ?? t0 + 90;
@@ -127,7 +129,7 @@ const reelClk = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padSt
 function reelPostHtml(c, s, p) {
   const v = reelOf(s, p.reel.rid, p.reel.k); if (!v) return ''; const r = s.calendar.find(y => y.id === v.rid), plan = HL.plans.get(v.key), t = D.TRACKS[trackOf(r)], spr = v.k === 'SPR';
   const pod = (s.weekends[r.id]?.sessions?.[v.k]?.results || []).filter(x => !OUT.includes(x.st)).slice(0, 3).map(x => x.d).filter(Boolean); const faces = (pod.length ? pod : [p.winner].filter(Boolean)).map(d => `<i style="--c:${teamColor(s, d) || '#888'}">${avatar(c, wearing(s, p.i), d, 84)}</i>`).join('');
-  const len = plan ? reelClk(plan.dur) : '≈ ' + reelClk(Math.max(90, HL.min * raceLength(s, r.id) / 100));
+  const len = plan ? reelClk(plan.dur) : '≈ ' + reelClk(Math.max(90, HL.min * hlShare(s, r.id, v.k)));
   const box = R3.clip?.id === v.id ? clipBox() : `<button class="clip-p hl-p" data-act="clip-open" data-reel="hl" data-k="${v.k}" data-rid="${esc(r.id)}" data-si="${s.index}"><span class="clip-f" style="grid-template-columns:repeat(${Math.max(1, faces.split('<i').length - 1)},1fr)">${faces}</span><span class="clip-go"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></span><span class="hl-len">${len}</span><span class="clip-t"><small class="hl-k">${spr ? 'SPRINT' : 'RACE'} HIGHLIGHTS</small><b>${esc(s.year + ' ' + gpTitle(r))}</b><small>${esc(t?.circuit || r.venue || '')}</small></span></button>`;
   const ch = plan ? plan.chapters.map(x => `<button data-act="hl-at" data-k="${v.k}" data-rid="${esc(r.id)}" data-si="${s.index}" data-at="${x.at}"><em>${reelClk(x.at)}</em>${esc(x.label)}</button>`).join('') : '';
   return `${box}<div class="hl-chap" data-hl="${esc(v.key)}" data-k="${v.k}" data-si="${s.index}" data-rid="${esc(r.id)}">${ch}</div>`;
