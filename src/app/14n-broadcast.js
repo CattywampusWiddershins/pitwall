@@ -36,8 +36,10 @@ async function bcPrep(s, rid, k = 'R', say) {
   const lastWin = (() => { for (let j = s.index - 1; j >= 0; j--) { const ps = c.seasons[j], pr = ps && activeRounds(ps).find(x => trackOf(x) === tid), wd = pr && ps.weekends[pr.id]?.sessions?.R?.results?.[0]?.d; if (wd) return up(lastName(dName(ps, wd))); } const h = T.history?.[0]; return h ? h[1] : ''; })();
   const order0 = bcOrder(c, s, ri, k, drivers);
   return { order: order0.list, decider: order0.decider, s, r, k, ri, year: s.year, gp: up(gpTitle(r)), country: up(T.country || r.venue || r.name), city: T.city || r.venue || '', drivers, cars, carIds, logo: await img(gfxLogoUrl()), feat: typeof worldFeaturesLow === 'function' ? worldFeaturesLow() : null, at: ci ? [ci.lon, ci.lat] : null, from: pc ? [pc.lon, pc.lat] : null,
-    pts, km: T.km, laps: T.laps ? Math.round(T.laps * (raceLength(s, rid) || 100) / 100) : '', corners: T.corners, record: T.record, lastWin, tyres, sprint: k === 'SPR' };
+    pts, km: T.km, laps: T.laps ? Math.round(T.laps * (raceLength(s, rid) || 100) / 100) : '', corners: T.corners, record: T.record, lastWin, tyres, tyPace: bcPace(s, r), sprint: k === 'SPR' };
 }
+/** Race pace on the medium and the hard against the soft, from practice (seconds; null where there's none to go by). */
+function bcPace(s, r) { try { const G = strategyRuns(s, r).grid || {}, base = [16, 17, 18].map(k => G[k]?.base || null), b0 = Math.min(...base.filter(Boolean)); return isFinite(b0) ? base.map(v => v ? (v - b0) / 1000 : null) : []; } catch { return []; } }
 /**
  * The title sequence's order: teams in reverse of last season's constructors' order (a new team first), and last
  * season's champion last. In a final race that decides the title, its contenders come last of all: the defending
@@ -75,13 +77,15 @@ function bcPic(g, im, x, y, w, h, fx = 0.5) { if (!im) return; const k = Math.ma
 
 /* ---- the title sequence ---- */
 function bcTitlePlan(B, len) {
-  const L = B.order, room = len, carEvery = 3, has = !!(B.noir?.length || B.cars.cars), nc = has ? Math.floor((L.length - 1) / carEvery) : 0, per = Math.max(1.1, Math.min(BC.slot, (room - nc * BC.car) / L.length)), fit = Math.max(3, Math.floor((room - nc * BC.car) / per)), list = L.slice(-fit), shots = []; let t = 0; /* (everyone, each a little quicker if need be) */
+  const lg = Math.min(typeof OP3 !== 'undefined' ? OP3.logo : 3, len * 0.25), L = B.order, room = len - lg, carEvery = 3, has = !!(B.noir?.length || B.cars.cars), nc = has ? Math.floor((L.length - 1) / carEvery) : 0, per = Math.max(1.1, Math.min(BC.slot, (room - nc * BC.car) / L.length)), fit = Math.max(3, Math.floor((room - nc * BC.car) / per)), list = L.slice(-fit), shots = []; let t = 0; /* (everyone, each a little quicker if need be) */
   list.forEach((x, j) => { if (j && j % carEvery === 0 && has && j < list.length - 2) { const id = B.carIds[(j / carEvery) % B.carIds.length]; shots.push({ car: id, noir: B.noir?.length ? B.noir[(j / carEvery - 1) % B.noir.length] : null, t0: t, t1: t + BC.car, az: [8, 56, 20, 44][(j / carEvery) % 4] }); t += BC.car; } /* (noir: racing filmed in black, white and red, see noir.js; else a picture of a car) */ shots.push({ x, t0: t, t1: t + per }); t += per; });
-  const k = room / Math.max(1, t); for (const s of shots) { s.t0 *= k; s.t1 *= k; } return shots;
+  const k = room / Math.max(1, t); for (const s of shots) { s.t0 = s.t0 * k + lg; s.t1 = s.t1 * k + lg; } if (shots[0]) shots[0].after = true; /* (no fade in: seen through the logo's gap) */ shots.unshift({ lg: true, t0: 0, t1: lg }); return shots; /* (first, the logo zooming in) */
 }
 function bcTitleDraw(g, W, H, B, t, len) {
   const P = B.titlePlan ||= bcTitlePlan(B, len), q = bcQ(W, H), font = bcFont(), [ff, fs] = bcFirst();
   const sh = P.find(x => t >= x.t0 && t < x.t1) || P[P.length - 1], u = (t - sh.t0) / (sh.t1 - sh.t0), zoom = 1.08 - 0.08 * u;
+  if (sh.lg) { const nx = P[P.indexOf(sh) + 1]; if (nx) bcTitleDraw(g, W, H, B, nx.t0, len); /* (the first driver, behind the logo: its gap shows them) */
+    g.globalAlpha = B.lg?.gap ? 1 : 1 - bcCl((t - sh.t1 + 0.45) / 0.45); if (!(B.lg && preDraw(g, W, H, B.lg.frames, t * B.lg.fps))) bcLogoZoom(g, W, H, B, t); g.globalAlpha = 1; return; } /* (the logo in 3D, made beforehand, else the picture; without a gap to fly into, it fades to them) */
   g.fillStyle = '#07080b'; g.fillRect(0, 0, W, H); g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-W / 2, -H / 2);
   if (sh.car) { // a close-up: the car, big and cropped, sliding past in a red glow
     const rg = g.createRadialGradient(W * 0.55, H * 0.55, 0, W * 0.55, H * 0.55, W * 0.6); rg.addColorStop(0, 'rgba(225,6,0,.45)'); rg.addColorStop(1, 'rgba(5,5,7,1)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
@@ -95,7 +99,7 @@ function bcTitleDraw(g, W, H, B, t, len) {
     g.font = `900 italic ${6.4 * q}px ${font}`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = q; g.fillText(x.last, 33 * q - (1 - a) * 3 * q, 31 * q); g.shadowBlur = 0;
     g.font = `700 ${1.3 * q}px ${font}`; g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText(`${x.num}  ·  ${x.team}`, 33 * q, 34.5 * q); g.globalAlpha = 1;
   }
-  g.restore(); if (u < 0.12) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.12})`; g.fillRect(0, 0, W, H); }
+  g.restore(); if (!sh.after && u < 0.12) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.12})`; g.fillRect(0, 0, W, H); }
 }
 
 /* ---- the race intro ---- */
@@ -103,6 +107,8 @@ function bcIntroDraw(g, W, H, B, t, len) {
   const q = bcQ(W, H), font = bcFont(), cut = [BCI.card, BCI.globe, BCI.track], trk = BCI.tyres - BCI.track;
   if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
   if (t >= cut[2] && t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); return; } /* (it fills its own background, or leaves the 3D under it) */
+  if (t >= cut[1] && t < cut[2] && B.globe) { g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H); preDraw(g, W, H, B.globe.frames, (t - cut[1]) * B.globe.fps); return; } /* (the globe in 3D, made beforehand, see opening-3d.js) */
+  if (t >= cut[2] + trk && typeof tyLive === 'function' && tyLive(B)) { if (B.ty) { g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); preDraw(g, W, H, B.ty.frames, (t - cut[2] - trk) * B.ty.fps); } tyOver(g, W, H, B, t - cut[2] - trk); return; } /* (the tyres in 3D: made beforehand, or a video's 3D under it) */
   g.fillStyle = '#0b0c11'; g.fillRect(0, 0, W, H); bcTex(g, W, H, t);
   if (t < cut[1]) { // the title card
     const u = (t - cut[0]) / (cut[1] - cut[0]), a = bcOut(u / 0.15) * (1 - bcCl((u - 0.9) / 0.1)); g.globalAlpha = a; g.fillStyle = '#e10600'; g.setTransform(1, 0, -0.32, 1, 0, 0); g.fillRect(W * 0.8 + H * 0.32 * 0.5, 0, q * 0.9, H); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -267,6 +273,7 @@ async function xhMake(s, rid, k = 'R') {
     const head = dl + (SDp ? SDp.dur : 0) + BC.logo; B.head = head; B.dl = dl;
     // the title sequence: its drivers as graphics, the season's racing between them (filmed once a season, see noir.js)
     try { const [vw, vh] = clipSize(); B.noirReel = typeof noirReel === 'function' ? await noirReel(s, vw, vh, (t, f) => say(t, 0.04 + (f || 0) * 0.02)) : null; } catch (e) { console.warn('noir', e); B.noirReel = null; } if (XH.stop) return;
+    try { const [vw, vh] = clipSize(); B.lg = await op3Logo(vw, vh, (f) => say(`Making the logo… ${Math.round(f * 100)}%`, 0.05)); B.globe = await op3Globe(B, vw, vh, (f) => say(`Making the globe… ${Math.round(f * 100)}%`, 0.055)); } catch (e) { console.warn('opening 3D', e); } if (XH.stop) return; /* (the logo and the globe in 3D, made beforehand: see opening-3d.js) */
     B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl); const tparts = [];
     for (const sh of B.titlePlan) tparts.push(sh.noir ? { gfx: 'bc-noir', shot: sh.noir.j, from: 0, to: sh.t1 - sh.t0, at: sh.t0, label: '' } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
     const room = B.titlePlan.length ? B.titlePlan[B.titlePlan.length - 1].t1 : 0; if (room < dl - 0.01) tparts.push({ gfx: 'bc-title', from: room, to: dl, at: room, label: '' });

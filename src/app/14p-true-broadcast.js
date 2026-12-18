@@ -165,7 +165,12 @@ async function tbOpenStart() {
       try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
       if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const wait = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
       while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
-      try { const r = Math.min(2, devicePixelRatio || 1), cw = (R3.el.clientWidth || 1600) * r, ch = (R3.el.clientHeight || 900) * r, k = Math.min(1, 1080 / ch); O.gt = await gtPrep(B, Math.round(cw * k / 2) * 2, Math.round(ch * k / 2) * 2, say); } catch (e) { console.warn('circuit', e); O.gt = null; }
+      const r = Math.min(2, devicePixelRatio || 1), cw = (R3.el.clientWidth || 1600) * r, ch = (R3.el.clientHeight || 900) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the size they're shown at, 1080 high at most) */
+      try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
+      try { B.ty = await tyPrep(B, pw, ph, say); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
+      try { B.lg = await op3Logo(1920, 1080, (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (one size: kept on this PC for each logo) */
+      try { B.globe = await op3Globe(B, pw, ph, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; }
+      if (B.lg) await Promise.all(B.lg.frames.slice(0, 8).map(preBitmap)); /* (its first pictures read: it opens the opening) */
     } finally { note.remove(); } if (TB.open !== O || RP !== rp) return;
     B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl);
     const S = O.segs; for (const sh of B.titlePlan) S.push(sh.noir ? { at: sh.t0, to: sh.t1, gfx: 'bc-noir', shot: sh.noir.j, from: 0 } : { at: sh.t0, to: sh.t1, gfx: 'bc-title', from: sh.t0 });
@@ -196,7 +201,7 @@ function tbOpenFrame() {
       if (s.gfx === 'bc-noir') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const sh = R?.shots[s.shot]; if (sh) preDraw(g, W, H, sh.frames, u * R.fps); }
       else { if (s.gfx === 'bc-intro' && O.gt && u >= BCI.track && u < BCI.tyres) { g.fillStyle = '#15171c'; g.fillRect(0, 0, W, H); preDraw(g, W, H, O.gt.frames, (u - BCI.track) * O.gt.fps); } bcDraw(g, W, H, O.B, s.gfx, u); } }
     { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
-      if (O.gt && s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); if (u > BCI.track - 1.2 && u < BCI.track) for (const b of O.gt.frames.slice(0, 8)) preBitmap(b); } } }
+      if (s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); for (const [S, at] of [[O.B.globe, BCI.globe], [O.gt, BCI.track], [O.B.ty, BCI.tyres]]) if (S && u > at - 1.2 && u < at) for (const b of S.frames.slice(0, 8)) preBitmap(b); } } } /* (the next set's first pictures read ahead) */
   R3.dirty = true; requestAnimationFrame(tbOpenFrame);
 }
 /** Play/pause during the opening. */

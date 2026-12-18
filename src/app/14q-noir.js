@@ -26,7 +26,7 @@ const noirPart = () => { const C = R3.clip; if (C) { const p = C.parts?.[C.part]
 const noirU = (p) => R3.clip ? Math.max(0, (R3.clip.at ?? 0) - p.at) : Math.max(0, (TB.open?.t ?? 0) - p.at);
 /** Before each picture is drawn: the look on for one of these shots, and off again after. */
 function noirFrame(W) {
-  gtFrame(W); const on = !!noirPart(), cam = R3.camera; if (!on && !W.noir) { if (cam.layers.mask !== 1) { cam.layers.set(0); W.sun.shadow.camera.layers.set(0); } return; } /* (the camera's shared by every track: one filmed in this look on another track is put back) */
+  gtFrame(W); if (typeof tyFrame === 'function') tyFrame(W); const on = !!noirPart(), cam = R3.camera; if (!on && !W.noir) { if (cam.layers.mask !== 1) { cam.layers.set(0); W.sun.shadow.camera.layers.set(0); } return; } /* (the camera's shared by every track: one filmed in this look on another track is put back) */
   R3.el?.classList.toggle('noir-on', on); /* (the names over the cars hidden: these are anybody's) */
   if (!on) { // back as it was
     const N = W.noir; W.noir = null; W.rim.position.copy(N.rimAt); for (const [m, mat] of N.mats) m.material = mat; cam.layers.set(0); W.sun.shadow.camera.layers.set(0);
@@ -44,7 +44,7 @@ function noirFrame(W) {
 }
 /** The camera of one of these shots: close to the car the shot is about, moving with it. { x, y, z, l, fov, near } or null. */
 function noirCam(W, f) {
-  const gt = gtNow(); if (gt && !gtPre()) return gtCam(W, gt); /* (the intro's circuit) */ const p = noirPart(); if (!p || !f?.g) return null; const u = noirU(p), len = Math.max(0.5, p.to - p.from), k = u / len;
+  if (typeof TY !== 'undefined' && TY.rec) return tyCam(W, TY.rec.t); /* (the intro's tyres, see opening-3d.js) */ const gt = gtNow(); if (gt && !gtPre()) return gtCam(W, gt); /* (the intro's circuit) */ const p = noirPart(); if (!p || !f?.g) return null; const u = noirU(p), len = Math.max(0.5, p.to - p.from), k = u / len;
   const P = f.g.position, dx = f.p?.dx ?? 1, dz = f.p?.dz ?? 0, at = (fw, rt, up) => new THREE.Vector3(P.x + dx * fw - dz * rt, P.y + up, P.z + dz * fw + dx * rt);
   const c = p.noir.cam; let e, l, fov = 38;
   if (c === 'side') { e = at(2.6 - k * 5.2, 3.3, 0.45); l = at(0.4, 0, 0.35); }
