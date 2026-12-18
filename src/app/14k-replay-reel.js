@@ -117,6 +117,12 @@ function reelPlanOf(rp, o = {}) {
   const parts = [...head]; for (const m of pick.sort((a, b) => a.t - b.t)) { const P = m.seq ? m.seq.map((q, k) => ({ ...q, t: m.t, label: m.label, lap: m.lap, ch: k ? null : m.label, kind: m.kind, ids: m.ids, last: k === m.seq.length - 1 })) : [{ i: m.i, from: m.from, to: m.to, t: m.t, label: m.label, lap: m.lap, ch: m.label, kind: m.kind, ids: m.ids }]; /* (kind and ids: what True Broadcast's graphics in the video go by) */ parts.push(...P); }
   parts.push(...tail); const out = [];
   for (const p of parts) { const was = out[out.length - 1]; if (was && p.from < was.to) p.from = was.to; if (p.to - p.from >= 2.5) out.push(p); }
+  // as Broadcast mode directs it: each moment's stretch on its shots (a moment its pictures missed comes as a REPLAY)
+  const TP = typeof tbPlan === 'function' && !rp.data.meta.lapByLap && o.tb !== false ? tbPlan(rp) : null;
+  if (TP) { const split = out.splice(0).flatMap(p => { const S = TP.shots.filter(s => s.to > p.from && s.from < p.to), t = p.t ?? (p.from + p.to) / 2; if (!S.length || p.kind == null) return [p];
+      if (!S.some(s => s.from <= t && s.to > t && (s.i === p.i || p.ids?.includes(s.i)))) return [{ ...p, rpl: true }];
+      return S.map((s, k) => ({ ...p, i: s.i, from: Math.max(p.from, s.from), to: Math.min(p.to, s.to), ch: k ? null : p.ch })); });
+    for (const p of split) { const was = out[out.length - 1]; if (was && p.to - p.from < 1.2 && was.to === p.from && !was.rpl && !p.rpl) { was.to = p.to; continue; } out.push(p); } } /* (a sliver of a shot goes to the one before) */
   let at = 0; for (const p of out) { p.at = at; p.lap ??= Math.max(1, ...smp[replayIdx(p.t ?? p.from)].f.map(x => x[1] === 1 ? x[2] : 0)); at += p.to - p.from; }
   return { parts: out, dur: at, chapters: out.filter(p => p.ch).map(p => ({ at: p.at, label: p.ch })) };
 }

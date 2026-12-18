@@ -272,10 +272,10 @@ function bcSong(T0, T1, L, at) {
   if (I?.sec?.grid) { parts.push(['grid', I, hd + L.intro, Math.min(at.dur, hd + L.intro + L.grid)]); if (at.end != null) parts.push(['grid', I, at.end, at.dur]); }
   return thRender(parts, at.dur).buf;
 }
-async function xhMake(s, rid, k = 'R') {
+async function xhMake(s, rid, k = 'R', full = false) {
   if (XH.busy || MT.busy) return; const c = career(), r = s.calendar.find(y => y.id === rid), key = reelKey(s, r, k); if (!key) { toast('This race has no recording'); return; }
   XH.busy = true; XH.stop = false;
-  modal(`<div class="modal-h"><h2>Making the extended highlights</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
+  modal(`<div class="modal-h"><h2>Making the ${full ? 'full race' : 'extended highlights'}</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
   const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
   let C = null;
   try {
@@ -291,7 +291,7 @@ async function xhMake(s, rid, k = 'R') {
     for (const sh of B.titlePlan) tparts.push(sh.noir ? { gfx: 'bc-noir', shot: sh.noir.j, from: 0, to: sh.t1 - sh.t0, at: sh.t0, label: '' } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
     const room = B.titlePlan.length ? B.titlePlan[B.titlePlan.length - 1].t1 : 0; if (room < dl - 0.01) tparts.push({ gfx: 'bc-title', from: room, to: dl, at: room, label: '' });
     const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro + B.lens.grid;
-    say('Picking the moments…', 0.05); const plan = reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len * hlShare(s, rid, k) - open - (end?.dur || 0)) }) /* (a short race's, and a Sprint's, in proportion) */);
+    say('Picking the moments…', 0.05); const plan = full ? (() => { let at = 0; return { parts: reelWith(rp, () => tbRaceParts(rp)).map(p => { const x = { ...p, at, label: '' }; at += p.to - p.from; return x; }) }; })() /* (the whole race, as Broadcast mode directs it) */ : reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len * hlShare(s, rid, k) - open - (end?.dur || 0)) }) /* (a short race's, and a Sprint's, in proportion) */);
     const parts = [...tparts, ...(SDp ? SDp.parts : []), { gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }, { gfx: 'bc-intro', from: 0, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air, label: '', fly: { side: 1, air: true }, hold: true }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title fight's graph, its permutations and its hashtag before the logo) */
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
@@ -299,13 +299,13 @@ async function xhMake(s, rid, k = 'R') {
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
     { const fi = parts.findIndex(p => p.fly?.air); if (fi >= 0 && typeof tyPrep === 'function' && await clipReady(C) && !XH.stop) { clipTo(parts[fi].at); try { B.ty = await tyPrep(B, ...clipSize(), (x) => say(x, 0.06), parts[fi].i); } catch (e) { console.warn('tyres', e); B.ty = null; } } } if (XH.stop) return; /* (the tyres made beforehand, the Turn 1 shot behind their wheel nut on the grid as the next shot has it) */
     const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur, end: endAt }) : null;
-    const [vw, vh] = clipSize(), bits = 8e6 / Math.max(0.5, vw * vh / (1920 * 1080)); /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
+    const [vw, vh] = clipSize(), bits = (full ? 3e6 : 8e6) / Math.max(0.5, vw * vh / (1920 * 1080)); /* (the full race: 3 Mbit/s, so 90 minutes stays near 2 GB) */ /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
     const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
-    if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-extended-highlights.mp4`); closeModal(); toast('Your extended highlights are saved');
+    if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-${full ? 'full-race' : 'extended-highlights'}.mp4`); closeModal(); toast('Your extended highlights are saved');
   } catch (e) { console.error(e); toast('The extended highlights couldn’t be made: ' + e.message); }
   finally { XH.busy = false; if (C && R3.clip === C) clipEnd(); if (document.querySelector('.mt-making')) closeModal(); }
 }
 const BC_ACTIONS = {
-  'xh-make'(el) { const s = career().seasons[+el.dataset.si]; if (s) xhMake(s, el.dataset.rid, el.dataset.k || 'R'); },
+  'xh-make'(el) { const s = career().seasons[+el.dataset.si]; if (s) xhMake(s, el.dataset.rid, el.dataset.k || 'R', el.dataset.full === '1'); },
   'xh-stop'() { XH.stop = true; if (R3.clip?.id?.startsWith('xh:')) clipEnd(); },
 };

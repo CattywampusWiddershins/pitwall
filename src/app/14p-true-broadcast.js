@@ -250,6 +250,12 @@ function tbOpenFly(W, f) {
   if (s.s0 == null) { if (!f?.p) return null; s.s0 = f.p.s; } return bcT1(W, s.s0, u); /* (from Turn 1, looking back at the grid) */
 }
 
+/** The whole race as Broadcast mode shows it, for a video: [{ i, from, to, rpl }] in order; a replay takes the race's place (it goes on meanwhile). Run with rp as RP (reelWith). */
+function tbRaceParts(rp) {
+  const P = tbPlan(rp), out = [], live = (a, b) => { for (const s of P.shots) { const f = Math.max(a, s.from), t = Math.min(b, s.to); if (t - f > 0.05) out.push({ i: s.i, from: f, to: t }); } }; let T = 0;
+  for (const r of P.replays.slice().sort((a, b) => a.at - b.at)) { if (r.at < T) continue; live(T, r.at); out.push({ i: r.i, from: r.from, to: r.to, rpl: true }); T = r.at + (r.to - r.from); }
+  live(T, rp.dur); return out;
+}
 /* ---- in the highlights videos: the same graphics, drawn into the picture ---- */
 /*
   Highlights are shown the way True Broadcast shows a race: Race Control, the fastest lap and retirements at the top centre
@@ -272,6 +278,7 @@ function tbClipLow(gp) {
 function tbClipDraw(g, W, H, C, gp) {
   if (!RP || RP.pred || RP.data.meta.lapByLap) return; const P = tbPlan(RP), T = RP.T, k = H / 1080; g.save();
   try {
+    if (gp.rpl) { const z = k * 1.6; g.font = `900 ${Math.round(15 * z)}px ${getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'}`; const tx = 'R E P L A Y', w = g.measureText(tx).width + 24 * z, h = 30 * z; g.fillStyle = '#E10600'; g.fillRect(W - 22 * z - w, 18 * z, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(tx, W - 22 * z - w / 2, 18 * z + h / 2); return; } /* (a replay: its badge, nothing else) */
     const top = tbAt(P.top, T); if (top) { const u = T - top.t, a = Math.min(1, u / 0.3, (top.len - u) / 0.3); if (a > 0) tbCanvasTop(g, W, k, top, a); }
     const lw = tbClipLow(gp), u = (C.at ?? 0) - gp.at; if (lw) { const v = u - lw.from, a = Math.min(1, v / 0.3, (lw.len - v) / 0.3); if (a > 0) tbCanvasLow(g, W, H, k, lw, a, T); }
   } finally { g.restore(); }
