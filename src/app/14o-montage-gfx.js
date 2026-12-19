@@ -232,7 +232,7 @@ const tfCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 function tfLineCols(D) { const seen = new Map(), out = {}; for (const id of D.ids) { const c = D.col[id] || '#888', n = seen.get(c) || 0; seen.set(c, n + 1); out[id] = n ? tfCss(tfMix(c, Math.min(0.7, 0.5 * n))) : c; } return out; }
 /** Points after x races (between races: on the way). */
 const tfAt = (D, id, x) => { const L = D.pts[id], N = D.plan.N, i = Math.floor(x), f = x - i; if (i >= N) return L[N - 1]; const a = i <= 0 ? 0 : L[i - 1]; return a + (L[i] - a) * f; };
-const tfIsOut = (D, id, x) => D.out[id] != null && x > D.out[id] + 1;
+const tfIsOut = (D, id, x) => D.out[id] != null && x >= D.out[id] + 1 - 1e-6; // (out once the race that put them out is in: grey from there on)
 /** A camera at cp looking at ct (focal length FL px): P(x, y, z) is [px, py, depth] or null (behind it); P.seg(a, b) and P.poly(points) cut at the near plane. */
 function tfCam(W, H, cp, ct, FL) {
   const nv = (v) => { const l = Math.hypot(...v) || 1; return v.map(a => a / l); }, cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -241,11 +241,42 @@ function tfCam(W, H, cp, ct, FL) {
   const P = (x3, y3, z3) => { const v = V(x3, y3, z3); return v[2] < NR ? null : Pv(v); };
   P.seg = (a, b) => { let va = V(...a), vb = V(...b), fa = 0, fb = 1; if (va[2] < NR && vb[2] < NR) return null; if (va[2] < NR) { const f = (NR - va[2]) / (vb[2] - va[2]); va = va.map((v, i) => v + (vb[i] - v) * f); fa = f; } else if (vb[2] < NR) { const f = (NR - va[2]) / (vb[2] - va[2]); vb = va.map((v, i) => v + (vb[i] - v) * f); fb = f; } return [Pv(va), Pv(vb), fa, fb]; };
   P.poly = (pts) => { const v = pts.map(p => V(...p)), out = []; for (let i = 0; i < v.length; i++) { const a = v[i], b = v[(i + 1) % v.length], ia = a[2] >= NR, ib = b[2] >= NR; if (ia) out.push(a); if (ia !== ib) { const f = (NR - a[2]) / (b[2] - a[2]); out.push(a.map((x, k) => x + (b[k] - x) * f)); } } return out.length >= 3 ? out.map(Pv) : null; };
-  const hf = nv([fw[0], 0, fw[2]]), hp = Pv(V(cp[0] + hf[0] * 1e5, cp[1], cp[2] + hf[2] * 1e5)); P.hz = hp[1]; P.cp = cp; P.ct = ct; P.FL = FL; P.W = W; P.H = H; return P;
+  const hf = nv([fw[0], 0, fw[2]]), hp = Pv(V(cp[0] + hf[0] * 1e5, cp[1], cp[2] + hf[2] * 1e5)); P.hz = hp[1]; P.cp = cp; P.ct = ct; P.FL = FL; P.W = W; P.H = H; P.v = V; P.NR = NR; return P;
 }
 function tfPolyD(g, P, pts, fill, a = 1) { const v = P.poly(pts); if (!v) return; g.globalAlpha = a; g.beginPath(); v.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); g.globalAlpha = 1; }
-/** A picture on a flat rectangle in the scene (its corners TL, TR, BL, BR), in strips so it narrows with the distance. */
+/**
+ * A picture on a flat rectangle in the scene (its corners TL, TR, BL, BR), in true perspective: drawn whole by a small WebGL
+ * canvas of its own (the strips it was drawn in before showed their seams, and stepped edges where the far side narrows).
+ * The strips are kept for where there's no WebGL.
+ */
+const TFGL = { gl: undefined, cv: null, tex: null, w: 0, h: 0 };
+function tfGl() {
+  if (TFGL.gl !== undefined) return TFGL.gl; TFGL.gl = null;
+  const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, depth: false, stencil: false }); if (!gl) return null;
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); return x; }, pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec4 p;in vec2 t;out vec2 v;void main(){v=t;gl_Position=p;}'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;in vec2 v;uniform sampler2D m;out vec4 o;void main(){o=texture(m,v);}'));
+  gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null; gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); const lp = gl.getAttribLocation(pr, 'p'), lt = gl.getAttribLocation(pr, 't');
+  gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 4, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(lt); gl.vertexAttribPointer(lt, 2, gl.FLOAT, false, 24, 16);
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.disable(gl.BLEND); gl.enable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0);
+  cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); TFGL.gl = undefined; }); Object.assign(TFGL, { cv, tex, w: 0, h: 0 }); return (TFGL.gl = gl);
+}
 function tfQuad(g, P, TL, TR, BL, BR, cv, a = 1, n = 14) {
+  if (!(cv?.width > 0 && cv.height > 0)) return; const gl = P.v ? tfGl() : null;
+  if (gl) {
+    const v = P.poly([TL, TR, BR, BL]); if (!v) return; const W = P.W, H = P.H, m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1; // (the corners, cut where they're behind the camera, say what of the picture can show)
+    const x0 = Math.max(0, Math.floor(Math.min(...v.map(p => p[0]))) - 2), y0 = Math.max(0, Math.floor(Math.min(...v.map(p => p[1]))) - 2), x1 = Math.min(W, Math.ceil(Math.max(...v.map(p => p[0]))) + 2), y1 = Math.min(H, Math.ceil(Math.max(...v.map(p => p[1]))) + 2); if (x1 - x0 < 1 || y1 - y0 < 1) return;
+    const cw = Math.ceil(W * k), ch = Math.ceil(H * k); if (TFGL.cv.width !== cw || TFGL.cv.height !== ch) { TFGL.cv.width = cw; TFGL.cv.height = ch; }
+    const sx = P.FL / (W / 2), sy = P.FL / (H / 2), at = (p, s0, t0) => { const q = P.v(...p); return [q[0] * sx, q[1] * sy, q[2] - P.NR, q[2], s0, t0]; }; // (the corners as the GPU takes them: it divides by the depth itself, so the picture's spaced as it is in the scene)
+    gl.viewport(0, 0, cw, ch); const bx = Math.floor(x0 * k), by = Math.floor(y0 * k), bw = Math.min(cw - bx, Math.ceil((x1 - x0) * k) + 1), bh = Math.min(ch - by, Math.ceil((y1 - y0) * k) + 1); gl.scissor(bx, ch - by - bh, bw, bh); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...at(TL, 0, 0), ...at(TR, 1, 0), ...at(BR, 1, 1), ...at(BL, 0, 1)]), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    g.save(); g.globalAlpha = a; g.drawImage(TFGL.cv, bx, by, bw, bh, bx / k, by / k, bw / k, bh / k); g.restore(); return;
+  }
   const L = (p, q2, f) => p.map((v, i) => v + (q2[i] - v) * f), w = cv.width, h = cv.height;
   for (let i = 0; i < n; i++) { const u0 = i / n, u1 = (i + 1) / n, a0 = P(...L(TL, TR, u0)), a1 = P(...L(TL, TR, u1)), b0 = P(...L(BL, BR, u0)); if (!a0 || !a1 || !b0) continue; const sx = Math.floor(u0 * w), sw0 = (u1 - u0) * w, sw = Math.min(w - sx, Math.ceil(sw0) + 1);
     g.save(); g.globalAlpha = a; g.setTransform((a1[0] - a0[0]) / sw0, (a1[1] - a0[1]) / sw0, (b0[0] - a0[0]) / h, (b0[1] - a0[1]) / h, a0[0], a0[1]); g.drawImage(cv, sx, 0, sw, h, 0, 0, sw, h); g.restore(); }
@@ -426,13 +457,13 @@ function tfRoadDraw(g, W, H, D, sh, u) {
 /** The gantry, first: the camera low behind the contenders' cars on the line under it, the hashtag's words across it; it rises up to the start lights, and a car goes by close, into the title scene. */
 function sdGateDraw(g, W, H, V, u) {
   const D = V.D, L = SD.gate, cl = (v) => Math.max(0, Math.min(1, v)), GZ = 40, words = tfWords(V.tag), k1 = cl(u / 1.9), k2 = cl((u - 1.9) / (L - 2.2)), e2 = k2 * k2 * (3 - 2 * k2), lp = (a, b, f) => a.map((x, i) => x + (b[i] - x) * f);
-  const n0 = Math.min(5, (V.cols || []).length), dz = n0 <= 2 ? 6.2 : n0 <= 3 ? 7.4 : 8.8; /* (behind the cars: near enough for two to fill the picture, back far enough for five) */
+  const ids = D.ids.slice(0, 5).sort((a, b) => (D.pts[b]?.[D.plan.N - 1] || 0) - (D.pts[a]?.[D.plan.N - 1] || 0)), n0 = ids.length, dz = n0 <= 2 ? 6.2 : n0 <= 3 ? 7.4 : 8.8; /* (behind the cars: near enough for two to fill the picture, back far enough for five) */
   const c0 = [0, 1.3, GZ - 4.6 - dz - 1.6 + k1 * 1.6], d0 = GZ - c0[2], pit = Math.atan(11.3 / d0) - Math.atan(0.45 / 0.85); /* (looking up just enough for the gantry's top to be in the picture) */
   const cp = lp(c0, [0, 4.9, GZ - 6.5], e2), ct = lp([0, c0[1] + Math.tan(pit) * (d0 + 20), GZ + 20], [0, 4.75, GZ], e2), P = tfCam(W, H, cp, ct, H * 0.85);
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfStraight(g, W, H, P, GZ);
   tfGantry(g, P, D, GZ, words, true); tfGantry(g, P, D, GZ, words, false);
   // the contenders' cars on the line, side by side: the leader in the middle
-  const ids = (V.cols || []).slice(0, 5).map(c => c.id), n = ids.length, lanes = n === 2 ? [-2, 2] : [0, -2.9, 2.9, -5.8, 5.8];
+  const n = ids.length, lanes = n === 2 ? [-2, 2] : [0, -2.9, 2.9, -5.8, 5.8];
   ids.map((id, r) => ({ id, x: lanes[r], z: GZ - 4.6 })).sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).reverse().forEach(c => tfCarDraw(g, P, D, c, D.lc?.[c.id] || D.col?.[c.id] || '#e10600'));
   // in from black; at the end a car goes by right in front of the camera, dark: the cut is under it
   if (u < 0.4) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.4})`; g.fillRect(0, 0, W, H); }
@@ -468,7 +499,9 @@ function tfGateEndDraw(g, W, H, D, sh, u) {
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfStraight(g, W, H, P, GZ); tfGantry(g, P, D, GZ, D.words || '', true, out); tfGantry(g, P, D, GZ, D.words || '', false, out);
   const T = u - 1, zl = GZ - 22.8 + 55 * T + 12.5 * T * T; /* (the leader by the camera a second in, under the gantry by about 1.4 s, then far away) */
   const cars = ord.map((id, r) => ({ id, x: lanes[r], z: zl - (r && lead > 0 ? 1.4 + Math.min(6, (lead - v[id]) * 0.06) : r ? 1.4 : 0) }));
-  for (const c of cars.slice().sort((a, b) => Math.hypot(b.x - cp[0], b.z - cp[2]) - Math.hypot(a.x - cp[0], a.z - cp[2]))) { if (c.z < cp[2] - 2) continue; const col = D.lc[c.id] || D.col[c.id]; tfCarDraw(g, P, D, c, col); tfTrails(g, P, c, col, 60, D.col2?.[c.id]); }
+  const drop = D.ids.filter(id => D.out[id] === N - 1 && !ids.includes(id)).slice(0, Math.max(0, 5 - n)), far = [0, -2.8, 2.8, -5.6, 5.6];
+  drop.forEach((id, k) => { const p = D.pts[id][N - 1] || 0; cars.push({ id, x: far[n + k] ?? (k % 2 ? 1 : -1) * 8.4, z: zl - 1.4 - Math.min(6, (lead - p) * 0.06) - 9 * Math.max(0, T + 0.6) ** 2, grey: true }); });
+  for (const c of cars.slice().sort((a, b) => Math.hypot(b.x - cp[0], b.z - cp[2]) - Math.hypot(a.x - cp[0], a.z - cp[2]))) { if (c.z < cp[2] - 2) continue; const col = c.grey ? '#5d5f66' : D.lc[c.id] || D.col[c.id]; tfCarDraw(g, P, D, c, col); tfTrails(g, P, c, col, 60, c.grey ? null : D.col2?.[c.id]); }
   if (u < 0.3) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.3})`; g.fillRect(0, 0, W, H); }
   const f = Math.max(0, Math.min(1, (u - sh.len + 1.1) / 0.95)); if (f > 0) { const e = f * f * (3 - 2 * f), r = tfGateLogo(D, W, H, u); g.fillStyle = `rgba(13,14,19,${e})`; g.fillRect(0, 0, W, H); /* (all of it but the logo fades to the race intro's background: the intro starts on the logo where it is here) */
     if (r) { const w = D.mark.width * r[2] / D.mark.height; g.globalAlpha = Math.min(1, f * 4); g.drawImage(D.mark, r[0] - w / 2, r[1] - r[2] / 2, w, r[2]); g.globalAlpha = 1; } }

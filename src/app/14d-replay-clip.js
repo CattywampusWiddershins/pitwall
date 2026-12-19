@@ -163,6 +163,7 @@ async function clipRecord(C, o = {}) {
         const fr = new VideoFrame(cv, { timestamp: Math.round(n++ * 1e6 / fps), duration: Math.round(1e6 / fps) }); pend.push(x); enc.encode(fr, { keyFrame: f === x.fs || (f - x.fs) % (fps * 2) === 0 }); fr.close();
         while (enc.encodeQueueSize > 3) await yieldNow(); if (!(++done % 3)) { if (o.progress) o.progress(done / N * 0.92); else r3Msg(`Making the video… ${Math.round(done / N * 92)}%`); await yieldNow(); }
       }
+      const gp = C.parts[x.k], nx = C.parts[x.k + 1]; if (snd && !gp.gfx && !(nx && !nx.gfx && nx.key === gp.key)) { snd.at = x.fe / fps; for (const v of snd.v) { sndTell(snd, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); v.g.gain.setTargetAtTime(0, snd.at, 0.03); } } /* (the shot's over: its engines don't carry on under what follows) */
     }
     if (o.grab) { await Promise.all(o.wait || []); return o.grab; }
     await enc.flush(); if (err) throw err; if (!desc) throw new Error('nothing was encoded');
