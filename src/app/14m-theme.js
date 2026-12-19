@@ -1,4 +1,4 @@
-/* Pitwall — the theme songs (dev mode). Part of the renderer, split into files that load in order (see index.html).
+/* Pitwall — the theme songs. Part of the renderer, split into files that load in order (see index.html).
    Two songs the user adds in Settings, kept on this PC only (the files in IndexedDB, the rest in localStorage): the
    theme, and the Sprint's version of it (a Sprint without one uses the theme). A song file doesn't say where its
    parts are, so Pitwall guesses from its loudness and shows markers the user can drag: each part (the title sequence,
@@ -106,8 +106,12 @@ function thJoin(prev, x) {
   join, each piece running on past it in the song), fade out then in, or either alone. Returns { buf, pieces }.
 */
 function thRender(parts, dur, endAt = null) {
-  const sr = 48000, n = Math.max(1, Math.ceil(dur * sr)), out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr }), pieces = [];
-  for (const [p, T, t0, t1] of parts) if (T?.buf) pieces.push(...thPart(T, p, t0, t1));
+  const pieces = []; for (const [p, T, t0, t1] of parts) if (T?.buf) pieces.push(...thPart(T, p, t0, t1));
+  return thMix(pieces, dur);
+}
+/** Pieces of songs ({ T (its buf, and tr: the joins as picked), p, slot, a, at, len, seam }) mixed into one buffer dur s long, joined as thJoin says. Returns { buf, pieces }. */
+function thMix(pieces, dur) {
+  const sr = 48000, n = Math.max(1, Math.ceil(dur * sr)), out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr });
   const X = 1.5, F = 0.9, CUT = 0.008;
   pieces.forEach((x, i) => {
     const prev = pieces[i - 1], nx = pieces[i + 1], next = nx && nx.at <= x.at + x.len + 0.05 ? nx : null, ji = thJoin(prev, x), jo = next ? thJoin(x, next) : (x.T.tr?.end || 'cut'), S = x.T.buf, sdur = S.duration;

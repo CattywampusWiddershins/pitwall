@@ -2,6 +2,18 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.33.0
+
+- Everything that was dev mode only is now on for everyone: True Broadcast mode and its opening (title sequence, race intro, starting grid), the theme songs and video size in Settings, highlights, extended highlights and the full race MP4, reconstructed races, Create Montage and the Season Montage, the title showdown post, and the Race highlights filter in Stories.
+- Title showdown, remade after F1's 2021 title sequence: a start-light gantry with the showdown's words (its hashtag without the #, in capitals, such as FOR THE CROWN) and two rows of red lights, the contenders' cars lined up under it. Then each contender's wins on big screens along a wet night road (the winner, the race and that race's clip), a points graph of its own (lines with each race's points, a POINTS box at their ends, big race numbers on the floor) and plain gloss black cars, one for each contender (five at most), the leader a little ahead. Behind each car a tight stack of light trails in its team's colours runs back from the middle of its rear. It ends on the final graph with the names and an empty road. Broadcast mode's build-up to a decider, the extended highlights and the pre-race showdown post all use it.
+- Season Montage, title section: the contenders' races in order, each one's finish with the Drivers' standings coming up over it. The standings start at the pre-race points and count up (fast, then slow), the rows swapping places as drivers pass each other. A driver who drops out of the fight is greyed out, then left out the next time. Races where none of them scored are skipped. No more graph in the montage.
+- Season Montage music: each section (the opening, the season, the winners and podiums, the title fight, the champion) now gets its own piece of the song. Drag a piece's ends over the song as in Settings, pick how many times it plays (or Off), and choose how each section joins the next (a cut unless you pick a fade). The montage is as long as the pieces, and you can hear the whole of its music before making it. Pieces are remembered for each song.
+- Montage cuts: the shots change on the song's hardest hits first, wherever they fall, so a run of big hits gets quick cuts. The 2.5 second minimum between cuts is gone (0.6 s now, so two cuts never land on the same hit); the beat slider sets how many cuts there are. The opening's circuits change on the beats and its words slam in on the two hardest hits near its end.
+- Saved videos that follow Broadcast mode's camera (highlights, extended highlights, the full race) now show the minibox too: the other driver's onboard under their row in the tower, as Broadcast mode shows it live.
+- Race intro: the dive into the wheel nut goes through the nut itself, and all three tyres have the hole from the start.
+- True Broadcast mode: the results pages play the grid's music, as the real broadcast does.
+- Stories: a Race highlights filter shows the Grand Prix and Sprint highlights videos.
+
 ## 8.32.0
 
 - True Broadcast mode (dev mode): the full-screen button stays, and everything made beforehand is made at your screen's full size, so it's sharp in full screen. While it's being made the screen dims and says so.

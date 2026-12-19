@@ -1,5 +1,5 @@
 /* ---- Season Montage graphics: the opening over the season's circuits, and the driver banners ---- */
-// (dev mode, as the Highlights Maker: the montage's own parts and an overlay drawn over its race pictures)
+// (the montage's own parts and an overlay drawn over its race pictures)
 
 const MO = { len: 9, gap: 2.0, speed: 18, up: 16, side: 26, banner: 5.4, minShot: 3.0, flags: 12 };
 
@@ -13,22 +13,25 @@ function moFly(W, f) {
 }
 
 /** The opening and the banners for a season montage: changes parts (the opening's fly-overs in place of the first shots) and returns what the overlay draws, or null. */
-async function moPrep(s, pool, parts) {
+async function moPrep(s, pool, parts, op = null) {
   const c = career(), img = (svg) => svg ? loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)) : null, rounds = activeRounds(s), O = { s, year: s.year, banners: [], open: null };
   const rnd = seeded('mo' + s.index + ':' + pool.length);
   // the opening: up to three circuits, then the words; it ends on the first cut near 9 s
-  const firstGfx = parts.findIndex(p => p.gfx || p.tfs), cutAt = parts.map(p => p.at).find(a => a >= MO.len - 0.6 && a <= MO.len + 2.5) ?? MO.len;
-  const ok = parts.length > 1 && (firstGfx < 0 || parts[firstGfx].at >= cutAt + 1);
+  const firstGfx = parts.findIndex(p => p.gfx || p.tfs), cutAt = op?.end ?? parts.map(p => p.at).find(a => a >= MO.len - 0.6 && a <= MO.len + 2.5) ?? MO.len; /* (op: the opening section, its end and the beats: { end, beats } or { none }) */
+  const ok = !op?.none && parts.length > 1 && (firstGfx < 0 || parts[firstGfx].at >= cutAt + 1);
   if (ok) {
     const by = new Map(); for (const m of pool) if (!by.has(m.rid) || m.kind === 'pass' && by.get(m.rid).kind !== 'pass') by.set(m.rid, m);
     const L = [...by.values()].map(m => [rnd(), m]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
     if (L.length) {
       for (let k = parts.length - 1; k >= 0; k--) { const p = parts[k], e = p.at + p.to - p.from; if (e <= cutAt + 1e-3) parts.splice(k, 1); else if (p.at < cutAt) { p.from += cutAt - p.at; p.at = cutAt; } }
       const n = L.length, seg = Math.min(MO.gap + 0.3, (cutAt - 2.6) / Math.max(1, n - 1 + 0.6)), fly = [];
-      L.forEach((m, k) => { const at = k * seg, to = k === n - 1 ? cutAt : (k + 1) * seg, from = Math.max(0, Math.min(m.dur - (to - at) - 1, m.t - 2.5)); fly.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, i: m.i, t: m.t, from, to: from + to - at, at, label: '', fly: { side: k % 2 ? -1 : 1 } }); });
+      // on a section's beats: the words on its two hardest hits near the end, each circuit changing on the hardest beat near its even share of the rest
+      let hits = null, B = null; if (op?.beats) { const bt = op.beats.filter(b => b.t > 0.6 && b.t < cutAt - 0.05), H2 = bt.filter(b => b.t >= cutAt - 3.8 && b.t <= cutAt - 1.1).sort((a, b) => b.v - a.v); const h0 = H2[0], h1 = h0 && H2.find(b => Math.abs(b.t - h0.t) >= 0.45 && Math.abs(b.t - h0.t) <= 1.6); if (h0 && h1) hits = [Math.min(h0.t, h1.t), Math.max(h0.t, h1.t)];
+        const span = (hits ? hits[0] : cutAt - 3.0) - 0.3; B = [0]; for (let k = 1; k < n; k++) { const want = span * k / n, c0 = bt.filter(b => b.t > B[k - 1] + 1.5 && b.t < span - (n - k) * 1.5 && Math.abs(b.t - want) < span / n / 2).sort((a, b) => b.v - a.v)[0]; B.push(c0 ? c0.t : want); } }
+      L.forEach((m, k) => { const at = B ? B[k] : k * seg, to = k === n - 1 ? cutAt : B ? B[k + 1] : (k + 1) * seg, from = Math.max(0, Math.min(m.dur - (to - at) - 1, m.t - 2.5)); fly.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, i: m.i, t: m.t, from, to: from + to - at, at, label: '', fly: { side: k % 2 ? -1 : 1 } }); });
       parts.unshift(...fly); const tr = (rid) => rounds.find(r => r.id === rid);
       const lines = [[`${gridIds(s).length} DRIVERS.`, '1 TITLE.'], [`${rounds.length} RACES.`, '1 CHAMPION.'], ['ONE SEASON.', 'NO SECOND CHANCES.'], [`THE ${s.year} SEASON.`, 'EVERY LAP COUNTED.']];
-      O.open = { end: cutAt, cuts: fly.map(p => p.at).concat(cutAt), caps: L.map(m => (D.TRACKS[trackOf(tr(m.rid))]?.city || tr(m.rid)?.venue || tr(m.rid)?.name || '').toUpperCase()), words: lines[Math.floor(rnd() * lines.length)] };
+      O.open = { end: cutAt, hits, cuts: fly.map(p => p.at).concat(cutAt), caps: L.map(m => (D.TRACKS[trackOf(tr(m.rid))]?.city || tr(m.rid)?.venue || tr(m.rid)?.name || '').toUpperCase()), words: lines[Math.floor(rnd() * lines.length)] };
     }
   }
   // the banners: on a shot of a race's winner or a podium finisher, long enough for one
@@ -52,7 +55,7 @@ function moDraw(g, W, H, O, at) {
   if (!O) return; const q = W / 100, cl = (v) => Math.max(0, Math.min(1, v)), font = bcFont();
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
   const P = O.open; if (P && at < P.end) {
-    const e = P.end, dk = cl((at - (e - 3.3)) / 0.5);
+    const e = P.end, w0 = (P.hits?.[0] ?? e - 3.0) - 0.3, dk = cl((at - w0) / 0.5); /* (w0: the dark comes in, just before the words) */
     // between circuits: a dip through black
     for (const c0 of P.cuts.slice(1, -1)) { const v = 1 - cl(Math.abs(at - c0) / 0.28); if (v > 0) { g.fillStyle = `rgba(0,0,0,${v})`; g.fillRect(0, 0, W, H); } }
     if (at < 0.3) { g.fillStyle = `rgba(0,0,0,${1 - at / 0.3})`; g.fillRect(0, 0, W, H); }
@@ -62,10 +65,10 @@ function moDraw(g, W, H, O, at) {
     if (dk > 0) {
       g.fillStyle = `rgba(7,8,11,${0.82 * dk})`; g.fillRect(0, 0, W, H);
       // the texture: drifting red and white bars, a fine dot grid
-      g.save(); g.globalAlpha = dk; g.translate(-(at - (e - 3.3)) * 1.1 * q, 0); g.transform(1, 0, -Math.tan(25 * Math.PI / 180), 1, 0, 0); for (let x = -W * 0.2; x < W * 2; x += 13 * q) { g.fillStyle = 'rgba(225,6,0,.16)'; g.fillRect(x + 6 * q, -H, 1.2 * q, H * 3); g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 13 * q, -H, 0.6 * q, H * 3); } g.restore();
+      g.save(); g.globalAlpha = dk; g.translate(-(at - w0) * 1.1 * q, 0); g.transform(1, 0, -Math.tan(25 * Math.PI / 180), 1, 0, 0); for (let x = -W * 0.2; x < W * 2; x += 13 * q) { g.fillStyle = 'rgba(225,6,0,.16)'; g.fillRect(x + 6 * q, -H, 1.2 * q, H * 3); g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 13 * q, -H, 0.6 * q, H * 3); } g.restore();
       g.globalAlpha = dk; g.fillStyle = 'rgba(255,255,255,.13)'; const st = 0.7 * q, r0 = Math.max(0.6, q * 0.05); for (let y = st / 2; y < H; y += st) for (let x = st / 2; x < W; x += st) g.fillRect(x - r0 / 2, y - r0 / 2, r0, r0); g.globalAlpha = 1;
       // the words, slammed in on the beat: white, then red
-      const W2 = P.words, ts = [e - 3.0, e - 2.3]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `italic 900 ${9 * q}px ${font}`; const fit = Math.min(1, ...W2.map(w => W * 0.9 / g.measureText(w).width)); g.font = `italic 900 ${9 * q * fit}px ${font}`;
+      const W2 = P.words, ts = P.hits || [e - 3.0, e - 2.3]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `italic 900 ${9 * q}px ${font}`; const fit = Math.min(1, ...W2.map(w => W * 0.9 / g.measureText(w).width)); g.font = `italic 900 ${9 * q * fit}px ${font}`;
       W2.forEach((w, j) => { const u = cl((at - ts[j]) / 0.35); if (u <= 0) return; const sc = 1.35 - 0.35 * (1 - (1 - u) ** 3); g.save(); g.globalAlpha = u; g.translate(W / 2, H / 2 + (j - 0.5) * 8.6 * q * fit); g.scale(sc, sc); g.fillStyle = j ? '#e10600' : '#fff'; g.fillText(w, 0, 0); g.restore(); });
       const fu = (at - (e - 0.5)) / 0.5; if (fu > 0) { g.fillStyle = `rgba(255,255,255,${fu < 0.25 ? fu / 0.25 : 1 - (fu - 0.25) / 0.75})`; g.fillRect(0, 0, W, H); }
     }

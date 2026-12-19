@@ -14,8 +14,8 @@ const hlShare = (s, rid, k) => (raceLength(s, rid) || 100) / 100 * (k === 'SPR' 
 const HL = { imgs: new Map(), min: 480, fin: 16, plans: new Map(), cache: [], prepping: false };
 /** The recording of a race's session, if Pitwall has it: its key, or null. */
 const reelKey = (s, r, k = 'R', recon = false) => { const key = r && s.weekends[r.id]?.sessions?.[k]?.game?.key; if (key && replayList?.some(y => y.key === key)) return key; return recon ? reelRecKey(s, r, k) : null; };
-/** A race with no recording, reconstructed (dev mode): its key, where its result can be steered to. */
-const reelRecKey = (s, r, k = 'R') => { if (!DEV_MODE || !r || typeof recRace !== 'function') return null; const sd = s.weekends[r.id]?.sessions?.[k]; return sd?.done && (sd.results || []).filter(x => x.st === 'FIN').length >= 2 ? `rec:${s.index}:${r.id}:${k}` : null; };
+/** A race with no recording, reconstructed: its key, where its result can be steered to. */
+const reelRecKey = (s, r, k = 'R') => { if (!r || typeof recRace !== 'function') return null; const sd = s.weekends[r.id]?.sessions?.[k]; return sd?.done && (sd.results || []).filter(x => x.st === 'FIN').length >= 2 ? `rec:${s.index}:${r.id}:${k}` : null; };
 /** A race's recording as a replay (the last three asked for are kept). */
 function reelRace(s, r, k = 'R') {
   const key = reelKey(s, r, k, true); if (!key) return Promise.resolve(null); let e = HL.cache.find(x => x.key === key);
@@ -142,7 +142,7 @@ function reelPostHtml(c, s, p) {
 }
 /** After a redraw: the chapters of the highlights on the page, worked out one race at a time; montages' videos from where they're kept. */
 async function reelAfter() {
-  if (DEV_MODE) sdAfter();
+  sdAfter();
   document.querySelectorAll('video[data-mt]:not([src])').forEach(v => mtGet(v.dataset.mt).then(b => { if (b && !v.src) v.src = URL.createObjectURL(b); else if (!b) v.closest('.mt-v')?.classList.add('gone'); }).catch(() => v.closest('.mt-v')?.classList.add('gone')));
   if (HL.prepping) return; HL.prepping = true;
   try {
@@ -267,10 +267,11 @@ function lapCardDraw(g, W, H, lap, t) {
 function reelImg(url) { if (!url) return null; let e = HL.imgs.get(url); if (!e) { e = { im: null }; HL.imgs.set(url, e); e.p = loadImg(url).then(im => (e.im = im)); } return e.im; }
 /** Everything the tower in a video shows, loaded first (the logo, and each team's badge). */
 async function reelImgsReady(s) { const c = career(); await Promise.all([gfxLogoUrl(), ...s.teams.map(t => teamLogoUrl(c, t.id))].filter(Boolean).map(u => { reelImg(u); return HL.imgs.get(u).p; })); }
-/** The timing tower as the app shows it over the view (14c), on Interval, drawn into a picture of the video. */
+/** The timing tower as the app shows it over the view (14c), on Interval, drawn into a picture of the video; in a video Broadcast mode directs, with its minibox (that car's onboard under its row) when it has one. */
 function reelTowerDraw(g, W, H) {
   const field = (RP?.L?.field || []).filter(x => x.pos > 0); if (!field.length) return; const out = (x) => x.st !== 2 && x.st !== 3, order = field.slice().sort((a, b) => out(a) - out(b) || a.pos - b.pos), G = raceGaps(field), S = R3.src, n = RP.data.meta.totalLaps || 0, lead = order[0], c = career(), s = RP.s;
-  const k = H / 1080, x0 = Math.round(24 * k), w = Math.round(270 * k), rh = Math.round(Math.min(40, 820 / order.length) * k), fs = Math.round(Math.min(17, rh / k * 0.5) * k), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'; let y = Math.round(24 * k);
+  const focus = R3.f?.i ?? R3.focus, mi0 = R3.clip?.saving && R3.clip.tb && typeof r3MiniAt === 'function' ? r3MiniAt(focus) : null, mi = mi0 && order.some(x => x.i === mi0.i && !out(x)) ? mi0 : null; /* (the minibox: as Broadcast mode shows it, a 16:9 onboard half as wide again as the tower) */
+  const k = H / 1080, x0 = Math.round(24 * k), w = Math.round(270 * k), mw = Math.round(405 * k), camH = mi ? Math.round(228 * k) : 0, rh = Math.round(Math.min(40, (820 - camH / k) / order.length) * k), fs = Math.round(Math.min(17, rh / k * 0.5) * k), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'; let y = Math.round(24 * k);
   const box = (x, yy, ww, hh, col) => { g.fillStyle = col; g.fillRect(x, yy, ww, hh); }, txt = (t, x, yy, col, wt = 700, al = 'left', sz = fs) => { g.font = `${wt} ${sz}px ${font}`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(t, x, yy); return g.measureText(t).width; };
   const fit = (im, cx, cy, bw, bh) => { if (!im) return false; const q = Math.min(bw / im.width, bh / im.height), iw = im.width * q, ih = im.height * q; g.drawImage(im, cx - iw / 2, cy - ih / 2, iw, ih); return true; };
   // the head: the logo, the championship, the lap and what the tower shows
@@ -279,15 +280,15 @@ function reelTowerDraw(g, W, H) {
   const lh = Math.round(30 * k); box(x0, y, w, lh, '#0c0d11'); if (lead?.st === 3) txt('FINISH', x0 + w / 2, y + lh / 2, '#fff', 700, 'center', Math.round(18 * k)); else { const L = String(Math.max(1, Math.min(n || 99, lead?.lap || 1))), A = 'LAP ', B = ` / ${n || '?'}`; g.font = `700 ${Math.round(14 * k)}px ${font}`; const wa = g.measureText(A).width, wc = g.measureText(B).width; g.font = `700 ${Math.round(18 * k)}px ${font}`; const wb = g.measureText(L).width; let xx = x0 + w / 2 - (wa + wb + wc) / 2; xx += txt(A, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); xx += txt(L, xx, y + lh / 2, '#fff', 700, 'left', Math.round(18 * k)); txt(B, xx, y + lh / 2, '#fff', 700, 'left', Math.round(14 * k)); } y += lh;
   const fl = r3Flag(RP.data.samples[replayIdx(RP.T)]); if (fl) { const col = { sc: '#F5C400', vsc: '#F5C400', red: '#E10600', yellow: '#F5C400' }[fl[0]]; box(x0, y, w, Math.round(28 * k), col); txt(fl[1].toUpperCase(), x0 + w / 2, y + Math.round(14 * k), fl[0] === 'red' ? '#fff' : '#111', 800, 'center'); y += Math.round(28 * k); }
   const mh = Math.round(24 * k); box(x0, y, w, mh, '#0c0d11'); box(x0, y, w, Math.max(1, Math.round(k)), '#262932'); const md = R3.clip?.tb ? tbTowerMode(RP, RP.T) : 'int'; txt((R3_TOWER.find(m => m[0] === md) || R3_TOWER[0])[1].toUpperCase(), x0 + w / 2, y + mh / 2, '#fff', 700, 'center', Math.round(11.5 * k)); y += mh; /* (with True Broadcast's graphics: its modes change by themselves) */
-  const focus = R3.f?.i ?? R3.focus;
   order.forEach((x, j) => {
     const id = RP.idOf(x.i), car = S?.cars?.find(q => q.i === x.i), on = x.i === focus, o = out(x), tc = car?.col || teamColor(s, id), ink = o ? '#7d828e' : '#fff';
     box(x0, y, w, rh, on ? '#3a3e4a' : 'rgba(17,18,23,.9)'); if (on) box(x0, y, Math.max(2, Math.round(3 * k)), rh, tc);
     if (!j && !o) box(x0, y, Math.round(26 * k), rh, '#E10600'); txt(o ? '' : String(j + 1), x0 + Math.round(13 * k), y + rh / 2, ink, 700, 'center');
     const T = teamOf(s, id); g.globalAlpha = o ? 0.5 : 1; if (!fit(reelImg(T && teamLogoUrl(c, T.id)), x0 + Math.round(38 * k), y + rh / 2, 20 * k, rh * 0.6)) box(x0 + Math.round(36 * k), y + rh * 0.2, Math.max(2, Math.round(4 * k)), rh * 0.6, tc); g.globalAlpha = 1;
-    txt(car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, ink, 700);
+    txt(mi?.i === x.i && id ? r3Up(id) : car?.abbr || '?', x0 + Math.round(52 * k), y + rh / 2, ink, 700);
     let v = ''; const gg0 = G[x.i], sec = (ms) => `+${(ms / 1000).toFixed(1)}`; if (o) v = 'Out'; else if (x.pit) v = 'IN PIT'; else if (md === 'gap') v = !j ? 'Leader' : gg0?.down ? `+${gg0.down} LAP${gg0.down > 1 ? 'S' : ''}` : sec(gg0?.g || 0); else if (md === 'last') v = x.last ? fmtLap(x.last) : '–'; else if (md === 'best') { const b = r3Best(x); v = b ? fmtLap(b) : '–'; } else if (md === 'age') v = x.age == null ? '–' : `${x.age} ${x.age === 1 ? 'lap' : 'laps'}`; else if (md === 'stops') v = String(x.stops || 0); else if (!j) v = 'Interval'; else { const gg = G[x.i], p = G[order[j - 1].i], d = (gg?.down || 0) - (p?.down || 0); v = d > 0 && !(x.gapF > 0) ? `+${d} LAP${d > 1 ? 'S' : ''}` : `+${((x.gapF || Math.max(0, (gg?.g || 0) - (p?.g || 0))) / 1000).toFixed(1)}`; }
     txt(v, x0 + w - Math.round(27 * k), y + rh / 2, ink, 700, 'right'); const cp = COMPOUNDS[x.c]; if (cp && !o) txt(cp[0], x0 + w - Math.round(12 * k), y + rh / 2, cp[2], 900, 'center'); const pm = R3.clip?.tb && !o && tbPenMark(x.i, RP.T); if (pm) { const b = Math.round(rh * 0.78); box(x0 + w + Math.round(4 * k), y + (rh - b) / 2, b, b, pm === 'inv' ? '#F5C518' : '#E10600'); txt('!', x0 + w + Math.round(4 * k) + b / 2, y + rh / 2, pm === 'inv' ? '#111' : '#fff', 900, 'center'); } y += rh;
+    if (mi?.i === x.i) { /* (the minibox: the onboard rendered into a corner of the 3D view's canvas, its picture already taken, then put here) */ const R = R3.R, p = R.getPixelRatio(), ch = R.domElement.height; box(x0, y, mw, camH, '#000'); if (r3MiniRender(R3.world, S, S.time(), mi, 0, 0, mw, camH)) g.drawImage(R.domElement, 0, ch - camH * p, mw * p, camH * p, x0, y, mw, camH); const lw = Math.max(1, Math.round(2 * k)); g.strokeStyle = '#fff'; g.lineWidth = lw; g.strokeRect(x0 + lw / 2, y + lw / 2, mw - lw, camH - lw); y += camH; }
   });
   g.textAlign = 'left';
 }
@@ -317,13 +318,78 @@ function mtBeats(buf) {
   const wave = Array.from({ length: 600 }, (_, k) => { let m = 0; const x = Math.floor(k * F / 600), y = Math.floor((k + 1) * F / 600); for (let f = x; f < y; f++) m = Math.max(m, hi[f]); return m; }), wm = Math.max(...wave) || 1;
   return { dur: buf.duration, bpm: Math.round(bpm), peaks, wave: wave.map(v => v / wm) };
 }
-/** Where the shots change: [0, …, len]. sens 0 (only the strongest beats) to 1 (every beat): never closer than 2.5 s, never further apart than 8 s (4.5 s at the top), on the strongest beat there. Without a song, every 3.5 s. */
+/** Where the shots change: [0, …, len]. sens 0 (strong beats only) to 1 (every beat) sets how many (a shot every MT_PACE s on average): the hardest hits first, wherever they are (no closer than MT_GAP: never two cuts on one hit), never further apart than 8 s (4.5 s at the top), on the strongest beat there. Without a song, every 3.5 s. */
+const MT_GAP = 0.6, MT_PACE = (sens) => 3.2 - 2 * sens;
 function mtCuts(B, sens, len) {
   if (!B) { const n = Math.max(1, Math.round(len / 3.5)); return Array.from({ length: n + 1 }, (_, k) => k * len / n); }
-  const gap = 2.5, far = 8 - 3.5 * sens, P = B.peaks.filter(p => p.t > 1 && p.t < len - 1.5), byV = P.slice().sort((a, b) => b.v - a.v), thr = byV[Math.min(byV.length - 1, Math.floor(byV.length * (0.04 + 0.5 * sens)))]?.v ?? 0, cut = [];
-  for (const p of byV) if (p.v >= thr && cut.every(t => Math.abs(t - p.t) >= gap)) cut.push(p.t);
+  const gap = MT_GAP, far = 8 - 3.5 * sens, P = B.peaks.filter(p => p.t > 1 && p.t < len - 1.5), byV = P.slice().sort((a, b) => b.v - a.v), want = Math.round(len / MT_PACE(sens)) - 1, cut = [];
+  for (const p of byV) { if (cut.length >= want) break; if (cut.every(t => Math.abs(t - p.t) >= gap)) cut.push(p.t); }
   for (let more = true; more;) { more = false; const C = [0, ...cut.sort((a, b) => a - b), len]; for (let k = 1; k < C.length; k++) if (C[k] - C[k - 1] > far) { const q = byV.find(p => p.t > C[k - 1] + gap && p.t < C[k] - gap); const t = q ? q.t : (C[k - 1] + C[k]) / 2; cut.push(t); more = true; break; } }
   return [0, ...cut.sort((a, b) => a - b), len];
+}
+
+/* ---- a Season Montage's sections, each with its own piece of the song ---- */
+/*
+  As the theme songs in Settings: each section (the opening, the season, the winners and podiums, the title fight, the
+  champion) has a piece of the song, anywhere in it, played as many times as picked (or not at all); the montage is
+  their lengths, one after another, and its shots change on the beats inside each. Each join is a cut unless another is
+  picked. Kept per song on this PC.
+*/
+const MT_SECS = { open: ['Opening', '#e10600', 'Three of the season’s circuits, then the words'], season: ['The season', '#2f7cf6', 'Moments from every race'], podium: ['Winners and podiums', '#f5c518', 'Each winner and podium finisher, with their count'], title: ['The title fight', '#00d26a', 'The contenders’ races in order, the standings after each'], champ: ['The champion', '#c9a227', 'The champion’s screen'] };
+const MT_SECK = Object.keys(MT_SECS);
+const mtSecKey = (S) => `${S.name}|${S.B.dur.toFixed(1)}`;
+/** A song's sections: { sec: { p: [start, end] in the song }, loops: { p: 0-4 }, tr: { joins } }; first time, guessed: the opening on its first hits, the champion on its last. */
+function mtSecCfg(S) {
+  const k = mtSecKey(S); if (MT.cfg?.k === k) return MT.cfg.m; let all = {}; try { all = JSON.parse(localStorage.getItem('pw.mt.secs') || '{}'); } catch { }
+  let m = all[k]; if (!m) {
+    const D = S.B.dur, w = S.B.wave, n = w.length, f2 = (v) => +v.toFixed(2), first = Math.max(0, w.findIndex(v => v > 0.15)) * D / n, li = n - 1 - w.slice().reverse().findIndex(v => v > 0.15), end = Math.min(D, (li + 1) * D / n);
+    const want = { open: 9, season: 30, podium: 20, title: 60 }, room = Math.max(8, end - 7 - first), f = Math.min(1, room / 119), sec = {}; let t = first;
+    for (const p of ['open', 'season', 'podium', 'title']) { const L = Math.max(2, want[p] * f); sec[p] = [f2(Math.min(t, Math.max(0, D - L))), f2(Math.min(D, t + L))]; t = sec[p][1]; }
+    sec.champ = [f2(Math.max(0, end - 7)), f2(end)]; m = { sec, loops: { open: 1, season: 1, podium: 1, title: 1, champ: 1 }, tr: {} };
+  }
+  MT.cfg = { k, m }; return m;
+}
+function mtSecSave(S, m) { let all = {}; try { all = JSON.parse(localStorage.getItem('pw.mt.secs') || '{}'); } catch { } all[mtSecKey(S)] = m; localStorage.setItem('pw.mt.secs', JSON.stringify(all)); MT.cfg = { k: mtSecKey(S), m }; }
+/** The montage the sections make: { secs: { p: [from, to] in the montage }, pieces (for thMix), beats: [{ t, v }] in the montage, dur }. */
+function mtSongPlan(S, m) {
+  const secs = {}, pieces = [], beats = [], T = { buf: S.buf, tr: m.tr || {} }; let t = 0;
+  for (const p of MT_SECK) { const n = p === 'season' ? Math.max(1, m.loops?.[p] ?? 1) : m.loops?.[p] ?? 1, r = m.sec?.[p]; if (!n || !r || r[1] - r[0] < 0.5) continue; const len = r[1] - r[0], t0 = t;
+    for (let j = 0; j < n; j++) { pieces.push({ T, p, slot: 'n', a: r[0], at: t, len, seam: j > 0 }); for (const b of S.B.peaks) if (b.t >= r[0] && b.t < r[1]) beats.push({ t: t + b.t - r[0], v: b.v }); t += len; }
+    secs[p] = [t0, t]; }
+  return { secs, pieces, beats, dur: t, T };
+}
+/** Where the shots change inside a section from t0 to t1: [t0, …, t1], on its beats as mtCuts (gap: the shortest shot it may have). */
+function mtSecCuts(P, t0, t1, sens, gap = MT_GAP) {
+  const far = 8 - 3.5 * sens, L = P.filter(p => p.t > t0 + gap && p.t < t1 - gap), byV = L.slice().sort((a, b) => b.v - a.v), want = Math.round((t1 - t0) / MT_PACE(sens)) - 1, cut = [];
+  for (const p of byV) { if (cut.length >= want) break; if (cut.every(t => Math.abs(t - p.t) >= gap)) cut.push(p.t); }
+  for (let more = true; more;) { more = false; const C = [t0, ...cut.sort((a, b) => a - b), t1]; for (let k = 1; k < C.length; k++) if (C[k] - C[k - 1] > far && C[k] - C[k - 1] > 2 * gap) { const q = byV.find(p => p.t > C[k - 1] + gap && p.t < C[k] - gap); cut.push(q ? q.t : (C[k - 1] + C[k]) / 2); more = true; break; } }
+  return [t0, ...cut.sort((a, b) => a - b), t1];
+}
+/** A section's sections joined where they have nothing of their own: X changed. wc: the champion's screen is made; open: long enough for its opening. */
+function mtSecMerge(X, o) {
+  const order = MT_SECK.filter(p => X[p]), merge = (p) => { const i = order.indexOf(p); if (i < 0) return; const q = order[i - 1] ?? order[i + 1]; if (q) X[q] = [Math.min(X[q][0], X[p][0]), Math.max(X[q][1], X[p][1])]; delete X[p]; order.splice(i, 1); };
+  if (!o.wc) merge('champ'); if (X.open && X.open[1] - X.open[0] < 3.5) merge('open'); return X;
+}
+/** A moment as a shot from at, d s long: where in it the moment falls (a pass most of the way in, the finish nearly at the end). */
+const MT_AT = { pass: 0.62, battle: 0.5, contact: 0.45, out: 0.4, restart: 0.25, finish: 0.7 };
+function mtShot(m, at, d) { const from = Math.max(0, Math.min(m.dur - d, m.t - d * (MT_AT[m.kind] ?? 0.5))); return { key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + d, t: m.t, i: m.i, at, label: '' }; }
+/** A Season Montage's shots by its sections (o.sec: { p: [from, to] }, the champion's screen not among them): the opening and the season its best moments, the winners and podiums each one's finish, the title fight its races (o.ts) or its fights and the champion over the line. [part] */
+function mtShotsSec(pool, o) {
+  const s = o.s, X = o.sec, lastRi = Math.max(...pool.map(m => m.ri)), champs = mtContenders(s, lastRi), C = new Set(champs), rounds = activeRounds(s).length, place = (m) => Math.max(0, 21 - (m.pos || 20));
+  const lastFin = pool.filter(m => m.kind === 'finish' && m.ri === lastRi), end = (o.end === 'champ' && lastFin.find(m => m.dIds[0] === champs[0])) || lastFin.find(m => m.pos === 1) || null;
+  const rest = pool.filter(m => m !== end), out = [], used = new Set(), cutsOf = (p, gap) => mtSecCuts(o.beats, X[p][0], X[p][1], o.sens, gap);
+  const thin = (cu, n) => { cu = cu.slice(); while (cu.length - 1 > Math.max(1, n)) { let k = 1, best = 1e9; for (let j = 1; j < cu.length - 1; j++) { const d = cu[j + 1] - cu[j - 1]; if (d < best) { best = d; k = j; } } cu.splice(k, 1); } return cu; };
+  const lay = (cu, L) => { if (!L.length) L = mtOrder(mtChoose(pool.filter(m => !used.has(m)), cu.length - 1, m => m.score || 1, 0.7)); if (!L.length) L = pool.slice(0, 1); cu = thin(cu, L.length); L.slice(0, cu.length - 1).forEach((m, k) => { used.add(m); out.push(mtShot(m, cu[k], cu[k + 1] - cu[k])); }); };
+  let close = false; try { const st = driverStandings(s, seasonStats(s, Math.max(0, rounds - 2))); close = lastRi >= rounds - 1 && st[1] && st[0].pts - st[1].pts <= 50; } catch { }
+  // the opening (its shots become the fly-overs) and the season: the season's best moments
+  const cS = [...(X.open ? cutsOf('open').slice(0, -1) : []), ...cutsOf('season')]; lay(cS, mtOrder(mtChoose(rest, cS.length - 1, m => m.kind === 'finish' ? 0 : m.score, 0.7)));
+  // the winners and podiums: each winner once (their latest win), then each other podium finisher once (their best place, the latest time); long enough for a banner each
+  if (X.podium) { const best = {}; for (const m of rest) if (m.kind === 'finish' && m.pos <= 3) { const d = m.dIds[0], b = best[d]; if (!b || m.pos < b.pos || m.pos === b.pos && m.ri > b.ri) best[d] = m; }
+    const cP = cutsOf('podium', MO.minShot + 0.4); lay(cP, mtOrder(Object.values(best).sort((a, b) => a.pos - b.pos || b.ri - a.ri).slice(0, cP.length - 1))); }
+  // the title fight: the contenders' races with the standings after each, else their fights and the champion (or the leader) over the line
+  if (X.title) { const cT = cutsOf('title'), T = o.ts ? tsPlan(o.ts, cT, 0) : [];
+    if (T.length) out.push(...T); else { const Cm = mtOrder(mtChoose(rest.filter(m => !used.has(m)), Math.max(0, cT.length - 1 - (end ? 1 : 0)), m => { const k = m.dIds.filter(d => C.has(d)).length; const v = !k || m.kind === 'finish' ? 0 : k > 1 ? 100 + place(m) : 50 + place(m); return v * (close && m.ri >= rounds - 2 ? 2.5 : 1); }, 0.8)); if (end) Cm.push(end); lay(cT, Cm); } }
+  return out.sort((a, b) => a.at - b.at);
 }
 
 /* ---- what goes in it ---- */
@@ -619,10 +685,10 @@ function mtDraw() {
   const season = m.type === 'season', title = season ? (done ? `The ${s.year} season` : 'The season so far') : '';
   modal(`<div class="modal-h"><h2>Create Montage</h2><button class="icon-btn" data-act="modal-close">${ICON.x}</button></div>
     <div class="modal-b mt-b">
-      <button class="mt-preset ${season ? 'on' : ''}" data-act="mt-season"><span>🏆</span><div><b>Season Montage${season ? ' · picked' : ''}</b><small>Every driver, every race so far: about half moments from the season, then the race winners and podiums, then the title fight and the ${done ? 'champion' : 'leader'}. Posted by F1 as “${done ? `The ${s.year} season` : 'The Season So Far'}”.</small></div></button>
+      <button class="mt-preset ${season ? 'on' : ''}" data-act="mt-season"><span>🏆</span><div><b>Season Montage${season ? ' · picked' : ''}</b><small>Every driver, every race so far, in sections: an opening over the circuits, moments from the season, the race winners and podiums, the title fight, and the ${done ? 'champion' : 'leader'}. Posted by F1 as “${done ? `The ${s.year} season` : 'The Season So Far'}”.</small></div></button>
       <div class="mt-fld"><label>Song</label>
         <div class="mt-song"><span class="mt-ic">♪</span><div><b>${S ? esc(S.name) : 'No song yet'}</b><small>${S ? `${reelClk(S.B.dur)} · about ${S.B.bpm} beats a minute · stays on this computer` : 'An MP3, WAV, OGG or M4A file from this PC. Without one the shots change every few seconds, with no sound.'}</small></div><label class="btn sm ghost">${S ? 'Change' : 'Add a song'}<input type="file" accept="audio/*" data-ch="mt-song" hidden></label>${S ? '<button class="btn sm ghost" data-act="mt-song-rm">Remove</button>' : ''}</div>
-        ${S ? `<div class="mt-wave">${wave}</div><div class="mt-sens"><span>Strong beats only</span><input type="range" min="0" max="100" value="${Math.round(m.sens * 100)}" data-ch="mt-sens"><span>Every beat</span></div><small class="muted">The red lines are where the shots change: ${cuts.length - 2} cuts, never closer than 2.5 s apart.</small>` : ''}
+        ${S && season ? mtSecHtml(S, m) : S ? `<div class="mt-wave">${wave}</div><div class="mt-sens"><span>Strong beats only</span><input type="range" min="0" max="100" value="${Math.round(m.sens * 100)}" data-ch="mt-sens"><span>Every beat</span></div><small class="muted">The red lines are where the shots change: ${cuts.length - 2} cuts, on the song’s hardest hits first.</small>` : ''}
       </div>
       <div class="mt-two">
         <div class="mt-fld"><label>Season</label><div class="mt-chips">${c.seasons.filter(x => mtRaces(x).some(r => reelKey(x, r, 'R', true))).map(x => chip(x.index === m.si, 'mt-si', x.index, String(x.year))).join('') || chip(true, 'mt-si', s.index, String(s.year))}</div>
@@ -631,12 +697,12 @@ function mtDraw() {
       </div>
       <div class="mt-fld"><label>Type</label><div class="mt-types">${MT_KINDS.map(([k, l, d]) => `<button class="${m.type === k ? 'on' : ''}" data-act="mt-type" data-v="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div></div>
       <div class="mt-two">
-        <div class="mt-fld"><label>Length</label><div class="seg">${[['song', S ? 'The whole song' : '2 min'], ['60', '1 min'], ['120', '2 min'], ['180', '3 min']].filter((x, k) => k === 0 || !S || +x[0] < S.B.dur).filter((x, k) => S || x[0] !== '120').map(([v, l]) => `<button class="${String(m.len) === v ? 'on' : ''}" data-act="mt-len" data-v="${v}">${l}</button>`).join('')}</div></div>
+        ${S && season ? '' : `<div class="mt-fld"><label>Length</label><div class="seg">${[['song', S ? 'The whole song' : '2 min'], ['60', '1 min'], ['120', '2 min'], ['180', '3 min']].filter((x, k) => k === 0 || !S || +x[0] < S.B.dur).filter((x, k) => S || x[0] !== '120').map(([v, l]) => `<button class="${String(m.len) === v ? 'on' : ''}" data-act="mt-len" data-v="${v}">${l}</button>`).join('')}</div></div>`}
         <div class="mt-fld"><label>Ending</label><div class="seg">${[['champ', done ? 'The champion' : 'The leader'], ['last', 'The last race’s winner']].map(([v, l]) => `<button class="${m.end === v ? 'on' : ''}" data-act="mt-end" data-v="${v}">${l}</button>`).join('')}</div></div>
       </div>
       ${season ? '' : `<div class="mt-fld"><label>Your post</label><input class="no-caps" data-ch="mt-text" maxlength="280" placeholder="Say something with it (or leave it empty)" value="${esc(m.text || '')}"></div>`}
     </div>
-    <div class="modal-f mt-foot"><small class="muted">${replayList == null ? 'Looking for the races’ recordings…' : `Uses ${pick.length} race${pick.length === 1 ? '' : 's'} ${recN ? `(${recN} reconstructed: not recorded, simulated to end on the real result)` : 'with a recording'}${all.length > withRec.length ? ` (${all.length - withRec.length} without one ${all.length - withRec.length === 1 ? 'is' : 'are'} left out)` : ''}. It plays through once to be made: about ${reelClk(len)}${pick.length > 1 ? ', plus reading each track' : ''}.`}${!r3Can() ? ' Montages are made on the PC with F1 25.' : ''}</small><button class="btn" data-act="mt-make" ${pick.length && r3Can() && (m.type === 'season' || m.type !== 'title' || m.drivers.length >= 2) ? '' : 'disabled'}>${m.type === 'title' && m.drivers.length < 2 ? 'Pick two drivers or more' : 'Make montage'}</button></div>`, 'mt-modal');
+    <div class="modal-f mt-foot"><small class="muted">${replayList == null ? 'Looking for the races’ recordings…' : `Uses ${pick.length} race${pick.length === 1 ? '' : 's'} ${recN ? `(${recN} reconstructed: not recorded, simulated to end on the real result)` : 'with a recording'}${all.length > withRec.length ? ` (${all.length - withRec.length} without one ${all.length - withRec.length === 1 ? 'is' : 'are'} left out)` : ''}. It plays through once to be made: about ${reelClk(S && season ? mtSongPlan(S, mtSecCfg(S)).dur : len)}${pick.length > 1 ? ', plus reading each track' : ''}.`}${!r3Can() ? ' Montages are made on the PC with F1 25.' : ''}</small><button class="btn" data-act="mt-make" ${pick.length && r3Can() && (m.type === 'season' || m.type !== 'title' || m.drivers.length >= 2) ? '' : 'disabled'}>${m.type === 'title' && m.drivers.length < 2 ? 'Pick two drivers or more' : 'Make montage'}</button></div>`, 'mt-modal');
 }
 async function mtSong(file) {
   if (!file) return; try { const ac = new AudioContext(), buf = await ac.decodeAudioData(await file.arrayBuffer()); ac.close(); MT.song = { name: file.name, buf, B: mtBeats(buf) }; } catch (e) { toast('That song couldn’t be read: ' + e.message); } mtDraw();
@@ -644,7 +710,8 @@ async function mtSong(file) {
 /** Makes it: the moments found, the shots cut to the song, played through into a file, kept, and posted. */
 async function mtMake() {
   const m = ui.modal; if (m?.kind !== 'montage' || MT.busy) return; const c = career(), s = c.seasons[m.si], races = mtRaces(s).filter(r => reelKey(s, r, 'R', true) && (!m.races || m.races.includes(r.id))); if (!races.length) return;
-  const S = MT.song, len = S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length, season = m.type === 'season';
+  const S = MT.song, season = m.type === 'season', plan = S && season ? mtSongPlan(S, mtSecCfg(S)) : null, len = plan ? plan.dur : S ? (m.len === 'song' ? S.B.dur : Math.min(S.B.dur, +m.len)) : m.len === 'song' ? 120 : +m.len, cuts = plan ? null : mtCuts(S?.B, m.sens, len), done = roundsDone(s) >= activeRounds(s).length;
+  if (plan && !plan.secs.season) { toast('The season section needs a piece of the song'); return; } mtHearStop();
   MT.busy = true; MT.stop = false; const id = Date.now().toString(36);
   modal(`<div class="modal-h"><h2>Making your montage</h2><button class="btn sm ghost" data-act="mt-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Finding the moments…</small></div>`, 'mt-modal');
   const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
@@ -652,15 +719,18 @@ async function mtMake() {
   try {
     const pool = await mtPool(s, races, (t, f) => say(t, f * 0.15)); if (MT.stop) return; const wc = season && m.end === 'champ' ? await wcPrep(s, (t) => say(t, 0.15)).catch(e => { console.warn('champion', e); return null; }) : null; if (MT.stop) return;
     const lastRi = Math.max(...races.map(r => activeRounds(s).indexOf(r))), dA = wc ? fightHistory(s, 'driver').decidedAt?.i ?? lastRi : null, decAt = dA != null && races.includes(activeRounds(s)[dA]) ? dA : null; /* (the race that decided it, when it has a recording) */
-    const ts = season ? await tsPrep(s, decAt ?? lastRi, pool, { dec: decAt, champ: wc?.id }).catch(e => { console.warn('title fight', e); return null; }) : null; /* (the title section: the contenders' races, the standings after each) */ if (MT.stop) return; const T0 = cuts[cuts.length - 1], cutsS = wc ? [...cuts.filter(t => t < T0 - WC.len - 1.5), T0 - WC.len] : cuts; const parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts: cutsS, end: m.end, ts }); if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
-    if (wc) parts.push({ gfx: 'wc', from: 0, to: WC.len, at: T0 - WC.len, label: '' }); /* (the champion's screen: the last seconds, kept clear for it) */
-    const mo = season ? await moPrep(s, pool, parts).catch(e => { console.warn('montage graphics', e); return null; }) : null; if (MT.stop) return; /* (the opening over the circuits, the driver banners) */
+    const ts = season ? await tsPrep(s, decAt ?? lastRi, pool, { dec: decAt, champ: wc?.id }).catch(e => { console.warn('title fight', e); return null; }) : null; /* (the title section: the contenders' races, the standings after each) */ if (MT.stop) return; let parts, X = null;
+    if (plan) { X = mtSecMerge({ ...plan.secs }, { wc }); parts = mtShotsSec(pool, { s, sec: X, beats: plan.beats, sens: m.sens, end: m.end, ts }); if (wc && X.champ) parts.push({ gfx: 'wc', from: 0, to: X.champ[1] - X.champ[0], at: X.champ[0], label: '' }); } /* (by the sections: the champion's screen for the length of its piece) */
+    else { const T0 = cuts[cuts.length - 1], cutsS = wc ? [...cuts.filter(t => t < T0 - WC.len - 1.5), T0 - WC.len] : cuts; parts = mtShots(pool, { s, kind: m.type, drivers: m.drivers, cuts: cutsS, end: m.end, ts }); if (wc && parts.length) parts.push({ gfx: 'wc', from: 0, to: WC.len, at: T0 - WC.len, label: '' }); } /* (the champion's screen: the last seconds, kept clear for it) */
+    if (!parts.length) { toast('There’s nothing in those races for that montage'); return; }
+    const mo = season ? await moPrep(s, pool, parts, plan ? (X.open ? { end: X.open[1], beats: plan.beats } : { none: true }) : null).catch(e => { console.warn('montage graphics', e); return null; }) : null; if (MT.stop) return; /* (the opening over the circuits, the driver banners) */
     const z = parts[parts.length - 1]; clipEnd(); C = R3.clip = { ts, wc, mo, id: 'mt:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur: z.at + z.to - z.from, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
     R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
-    const blob = await clipRecord(C, { song: S?.buf, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
+    const song = plan ? Object.assign(thMix(plan.pieces, C.dur).buf, { keepEnd: true }) : S?.buf; /* (by the sections: the pieces one after another, joined as picked) */
+    const blob = await clipRecord(C, { song, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) }); /* (drawn race by race: each track is read once) */
     if (!blob || MT.stop) return; await mtPut(id, blob);
     const top = socPosts(c, s)[0], seqTop = (top ? top.seq : 0) + 0.001, ri = Math.max(...races.map(r => activeRounds(s).indexOf(r)));
-    (c.montages ||= []).push({ id, si: s.index, ri, seq: seqTop, by: season ? 'f1' : 'me', kind: m.type, dur: C.dur, song: S?.name || '', cuts: cuts.length - 2, races: m.races, drivers: m.drivers, made: Date.now(),
+    (c.montages ||= []).push({ id, si: s.index, ri, seq: seqTop, by: season ? 'f1' : 'me', kind: m.type, dur: C.dur, song: S?.name || '', cuts: plan ? parts.length - 1 : cuts.length - 2, races: m.races, drivers: m.drivers, made: Date.now(),
       text: season ? `${done ? `THE ${s.year} SEASON` : 'THE SEASON SO FAR'} 🍿 ${done ? `${roundsDone(s)} rounds, one champion` : `${roundsDone(s)} rounds in`}: every pass, every scrap, every win, and the fight for the title 🏆 #F1` : (m.text || '').trim() });
     store.save(); ui.modal = null; closeModal(); ui.socProfile = null; render(); toast(season ? 'F1 has posted your season montage' : 'Your montage is posted');
   } catch (e) { console.error(e); toast('The montage couldn’t be made: ' + e.message); }
@@ -673,7 +743,8 @@ const MT_ACTIONS = {
   'mt-race'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.races = null; else { const L = new Set(m.races || []); L.has(v) ? L.delete(v) : L.add(v); m.races = L.size ? [...L] : null; } mtDraw(); },
   'mt-drv'(el) { const m = ui.modal, v = el.dataset.v; if (v === '*') m.drivers = []; else m.drivers = m.drivers.includes(v) ? m.drivers.filter(d => d !== v) : [...m.drivers, v]; if (m.type === 'season' && m.drivers.length) m.type = 'title'; mtDraw(); },
   'mt-type'(el) { ui.modal.type = el.dataset.v; mtDraw(); }, 'mt-len'(el) { ui.modal.len = el.dataset.v; mtDraw(); }, 'mt-end'(el) { ui.modal.end = el.dataset.v; mtDraw(); },
-  'mt-song-rm'() { if (MT.song?.theme) MT.noTheme = true; MT.song = null; mtDraw(); }, 'mt-make'() { mtMake(); },
+  'mt-song-rm'() { mtHearStop(); if (MT.song?.theme) MT.noTheme = true; MT.song = null; mtDraw(); }, 'mt-make'() { mtMake(); },
+  'mt-sp-play'(el) { mtHear(el.dataset.p, el); }, 'mt-sp-hear'(el) { mtHear(null, el); },
   'mt-stop'() { MT.stop = true; if (R3.clip?.reel === 'mt') clipEnd(); },
   async 'mt-save'(el) { const b = await mtGet(el.dataset.id).catch(() => null); if (!b) { toast('This video is kept on the PC it was made on'); return; } const m = (career().montages || []).find(x => x.id === el.dataset.id), s = career().seasons[m?.si]; clipDownload(b, `pitwall-${s?.year || ''}-montage-${m?.kind || ''}-${el.dataset.id}.${b.type.includes('mp4') ? 'mp4' : 'webm'}`); },
   'mt-del'(el) { const id = el.dataset.id; confirmBox('Delete this montage?', 'Its post and its video go. This can’t be undone.', 'Delete', () => { const c = career(); c.montages = (c.montages || []).filter(x => x.id !== id); mtDel(id).catch(() => { }); store.save(); render(); }); },
@@ -683,5 +754,47 @@ const MT_CHANGES = {
   'vid-res'(el) { localStorage.setItem('pw.vidRes', el.value); },
   'mt-song'(el) { mtSong(el.files?.[0]); },
   'mt-sens'(el) { ui.modal.sens = +el.value / 100; mtDraw(); },
+  'mt-sp-loops'(el) { const S = MT.song; if (!S) return; mtHearStop(); const m = mtSecCfg(S); m.loops = { ...m.loops, [el.dataset.p]: +el.value }; mtSecSave(S, m); mtDraw(); },
+  'mt-sp-tr'(el) { const S = MT.song; if (!S) return; mtHearStop(); const m = mtSecCfg(S); m.tr = { ...(m.tr || {}), [el.dataset.j]: el.value }; mtSecSave(S, m); },
   'mt-text'(el) { ui.modal.text = el.value.slice(0, 280); },
 };
+/** The Season Montage's sections in Create Montage: the song's loudness, then each section's piece of it (a lane, its ends dragged), how many times it plays, and the joins; under them, the montage they make, its cuts marked. */
+function mtSecHtml(S, mo) {
+  const m = mtSecCfg(S), P = mtSongPlan(S, m), D = S.B.dur, pc = (t) => (t / D * 100).toFixed(2), head = '<i class="th-head mt-head" hidden></i>', used = MT_SECK.filter(p => P.secs[p]), jn = (j) => m.tr?.[j] || 'cut';
+  const sel = (j, opts, label) => `<div class="th-join"><span>${label}</span><select data-ch="mt-sp-tr" data-j="${j}">${Object.entries(opts).map(([v, l]) => `<option value="${v}"${jn(j) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  const rows = [sel('begin', TH_BEGIN, 'The song starts')];
+  MT_SECK.forEach(p => {
+    const [l, col, d] = MT_SECS[p], r = m.sec[p], n = p === 'season' ? Math.max(1, m.loops?.[p] ?? 1) : m.loops?.[p] ?? 1, on = n > 0, i = used.indexOf(p);
+    if (on && i > 0) rows.push(sel(`${used[i - 1]}>${p}`, TH_JOIN, `Into ${l.toLowerCase()}`));
+    rows.push(`<button class="th-play" data-act="mt-sp-play" data-p="${p}" title="Play this piece"${on ? '' : ' disabled'}>▶</button><span class="mt-sec-n"><b style="color:${col}">${l}</b><small>${d}</small></span>
+      <div class="th-lane${on ? '' : ' off'}"><div class="th-zone" style="left:${pc(r[0])}%;width:${(pc(r[1]) - pc(r[0]))}%;background:${col}"></div>${on ? [0, 1].map(e => `<div class="th-mk mt-mk${e ? ' end' : ''}" data-p="${p}" data-e="${e}" style="left:${pc(r[e])}%;background:${col}"></div>`).join('') : ''}<span class="th-lab"><span class="th-t">${reelClk(r[0])}–${reelClk(r[1])}</span> <span class="th-max">(${(r[1] - r[0]).toFixed(1)} s)</span></span>${head}</div>
+      <select class="mt-loops" data-ch="mt-sp-loops" data-p="${p}">${(p === 'season' ? [1, 2, 3, 4] : [0, 1, 2, 3, 4]).map(v => `<option value="${v}"${v === n ? ' selected' : ''}>${v ? `× ${v}` : 'Off'}</option>`).join('')}</select><span class="mt-sec-len">${on ? reelClk(Math.round((r[1] - r[0]) * n)) : ''}</span>`);
+  });
+  rows.push(sel('end', TH_END, 'The song ends'));
+  // the montage the sections make: each its colour, the cuts in it
+  const X = { ...P.secs }, cu = []; for (const p of used) cu.push(...mtSecCuts(P.beats, X[p][0], X[p][1], mo.sens, p === 'podium' ? MO.minShot + 0.4 : MT_GAP).slice(1, -1));
+  const tl = `<div class="mt-tl">${used.map(p => `<i style="left:${(X[p][0] / P.dur * 100).toFixed(2)}%;width:${((X[p][1] - X[p][0]) / P.dur * 100).toFixed(2)}%;background:${MT_SECS[p][1]}"></i>`).join('')}${cu.map(t => `<b style="left:${(t / P.dur * 100).toFixed(2)}%"></b>`).join('')}<i class="th-head mt-thead" hidden></i></div>`;
+  return `<div class="mt-secs"><div class="mt-secs-h"><span class="muted">Each section plays its own piece of the song, as many times as picked: drag a piece's ends. The shots change on the beats in it.</span><button class="btn sm ghost" data-act="mt-sp-hear">▶ Hear the montage’s music</button></div>
+    <div class="th-grid mt-grid"><span></span><span></span><div class="th-wave">${S.B.wave.map((v, i) => i % 2 ? '' : `<i style="left:${(i / 6).toFixed(2)}%;height:${Math.max(2, v * 100).toFixed(0)}%"></i>`).join('')}${head}</div><span></span><span></span>${rows.join('')}</div>
+    <label class="mt-tl-l">The montage: ${reelClk(P.dur)}, ${cu.length} cuts</label>${tl}
+    <div class="mt-sens"><span>Strong beats only</span><input type="range" min="0" max="100" value="${Math.round(mo.sens * 100)}" data-ch="mt-sens"><span>Every beat</span></div></div>`;
+}
+function mtHearStop() { const h = MT.hear; MT.hear = null; if (!h) return; try { h.src.stop(); h.ac.close(); } catch { } document.querySelectorAll('.mt-head, .mt-thead').forEach(e => e.hidden = true); document.querySelectorAll('[data-act="mt-sp-play"].on, [data-act="mt-sp-hear"].on').forEach(e => e.classList.remove('on')); }
+/** Plays a section's piece once (p), or the montage's whole music (null); again: stops. The stripe shows where in the song it is (and in the montage). */
+function mtHear(p, el) {
+  const S = MT.song, was = MT.hear?.p === (p || '*'); mtHearStop(); if (!S || was) return;
+  const m = mtSecCfg(S), P = mtSongPlan(S, m), r = p ? m.sec[p] : null, buf = p ? S.buf : thMix(P.pieces, P.dur).buf, ac = new AudioContext(), g = ac.createGain(), src = ac.createBufferSource(); g.gain.value = sndSongGain(buf) * thVol(); src.buffer = buf; src.connect(g).connect(ac.destination);
+  const t0 = ac.currentTime + 0.05, len = p ? r[1] - r[0] : P.dur; if (p) src.start(t0, r[0], len); else src.start(t0); const h = MT.hear = { p: p || '*', ac, src }; el?.classList.add('on'); src.onended = () => { if (MT.hear === h) mtHearStop(); };
+  const tick = () => { if (MT.hear !== h) return; if (ui.modal?.kind !== 'montage' || MT.busy) { mtHearStop(); return; } const u = Math.max(0, ac.currentTime - t0), q = p ? { s: r[0] + u } : thPos(P.pieces, u);
+    for (const e of document.querySelectorAll('.mt-head')) { e.hidden = !q; if (q) e.style.left = (q.s / S.B.dur * 100).toFixed(3) + '%'; } for (const e of document.querySelectorAll('.mt-thead')) { e.hidden = !!p; e.style.left = (u / P.dur * 100).toFixed(3) + '%'; } requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+/* dragging a section's piece: along the song, a second long at least, onto a beat when one is near */
+document.addEventListener('pointerdown', (e) => {
+  const mk = e.target.closest?.('.mt-mk'), S = MT.song; if (!mk || !S) return; e.preventDefault(); mtHearStop();
+  const m = mtSecCfg(S), p = mk.dataset.p, j = +mk.dataset.e, r = m.sec[p].slice(), D = S.B.dur, lane = mk.parentElement, R = lane.getBoundingClientRect(), z = lane.querySelector('.th-zone'), tt = lane.querySelector('.th-t'), mx = lane.querySelector('.th-max'); let t = r[j];
+  const lo = j ? r[0] + 1 : 0, hi = j ? D : r[1] - 1, snap = (v) => { const b = S.B.peaks.reduce((x, y) => Math.abs(y.t - v) < Math.abs(x.t - v) ? y : x, { t: -1e9 }); return Math.abs(b.t - v) < 6 / R.width * D ? b.t : v; };
+  const move = (ev) => { t = Math.max(lo, Math.min(hi, snap((ev.clientX - R.left) / R.width * D))); const q = j ? [r[0], t] : [t, r[1]], pc = (v) => v / D * 100; mk.style.left = pc(t).toFixed(2) + '%'; z.style.left = pc(q[0]).toFixed(2) + '%'; z.style.width = (pc(q[1]) - pc(q[0])).toFixed(2) + '%'; tt.textContent = `${reelClk(q[0])}–${reelClk(q[1])}`; if (mx) mx.textContent = `(${(q[1] - q[0]).toFixed(1)} s)`; };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); r[j] = +t.toFixed(2); m.sec = { ...m.sec, [p]: r }; mtSecSave(S, m); mtDraw(); };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+});

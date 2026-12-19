@@ -96,7 +96,7 @@ function sndSongGain(buf) {
 async function sndRecFinish(X, dur, song) {
   SND.rec = null; const C = X ? X.ctx : new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000);
   if (X) for (const v of X.v) if (v.set && v.tl.length) new AudioWorkletNode(C, 'pitwall-engine', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { set: v.set, tl: new Float32Array(v.tl) } }).connect(v.f);
-  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); const k = sndSongGain(song) * thVol(); g.gain.setValueAtTime(k, 0); g.gain.setValueAtTime(k, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); s.start(0); }
+  if (song) { const s = C.createBufferSource(), g = C.createGain(); s.buffer = song; s.connect(g).connect(C.destination); const k = sndSongGain(song) * thVol(); g.gain.setValueAtTime(k, 0); if (!song.keepEnd) { g.gain.setValueAtTime(k, Math.max(0, dur - 2.5)); g.gain.linearRampToValueAtTime(0, dur); } /* (keepEnd: its ending is set already, a cut or a fade as picked) */ s.start(0); }
   const B = await C.startRendering(); if (X && !song) { let pk = 0; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i += 3) pk = Math.max(pk, Math.abs(d[i])); } const k = pk > 0 ? Math.min(12, 0.7 / pk) : 1; for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } } // (the engines alone: as loud as a video's sound is, not as quiet as they're played beside the app)
   return B;
 }

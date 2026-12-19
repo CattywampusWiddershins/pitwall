@@ -1,4 +1,4 @@
-/* Pitwall — the title sequence's racing shots (dev mode). Part of the renderer, split into files that load in order (see index.html). */
+/* Pitwall — the title sequence's racing shots. Part of the renderer, split into files that load in order (see index.html). */
 'use strict';
 /*
   Between the drivers of the extended highlights' title sequence: short shots of racing, filmed in the 3D replay but
@@ -67,7 +67,7 @@ function noirCam(W, f) {
   Broadcast mode opening and the videos show the very same pictures, race after race. A new season, new shots.
 */
 const NOIR_REEL = { v: 2, len: 2.4, fps: 30, n: 8, mem: {} };
-/** The season's race the shots are filmed from: the first with a recording (else, in dev mode, the first worked out from its result). { r, key } or null. */
+/** The season's race the shots are filmed from: the first with a recording (else the first worked out from its result). { r, key } or null. */
 function noirSource(s) {
   const L = (typeof activeRounds === 'function' ? activeRounds(s) : s.calendar).map(x => s.calendar.find(y => y.id === x.id) || x).filter(r => r && !r.off);
   for (const recon of [false, true]) for (const r of L) { const key = reelKey(s, r, 'R', recon); if (key) return { r, key }; }

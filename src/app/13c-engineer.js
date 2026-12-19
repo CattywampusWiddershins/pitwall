@@ -1,4 +1,4 @@
-/* Pitwall — Race engineer (dev mode, BETA). Part of the renderer, split into files that load in order (see index.html). */
+/* Pitwall — Race engineer (BETA). Part of the renderer, split into files that load in order (see index.html). */
 'use strict';
 /*
   The race engineer: a voice on the radio in Live Race that calls the stops and the safety cars, follows the cars you ask
@@ -908,7 +908,7 @@ async function engineerBoot() {
   window.api.engineer.onKey(() => engPttDown('key'));
 }
 
-// ---- Settings: the panel (dev mode only, marked BETA)
+// ---- Settings: the panel (marked BETA)
 let engMics = null;
 async function engLoadMics(ask = false) {
   try { if (ask) { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); } engMics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { engMics = []; }

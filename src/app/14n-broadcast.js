@@ -1,4 +1,4 @@
-/* Pitwall — the broadcast opening (dev mode). Part of the renderer, split into files that load in order (see index.html).
+/* Pitwall — the broadcast opening. Part of the renderer, split into files that load in order (see index.html).
    Three sections drawn on a canvas, timed to the theme song's parts (14m): the title sequence (every driver in turn,
    close-ups of the cars between, ending on the user's logo), the race intro (starting on that same logo screen: the
    Grand Prix's title card, the globe turning to the circuit, the track with its sectors and corners, the tyres) and the

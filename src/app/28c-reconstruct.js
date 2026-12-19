@@ -1,5 +1,5 @@
 /*
-  Reconstructed races (dev mode): a race with no recording, played out by the race prediction's simulation, steered so it
+  Reconstructed races: a race with no recording, played out by the race prediction's simulation, steered so it
   ends on what really happened: the real grid (qualifying), the real finishing order, the real retirements, and the real
   gaps where the result has them. What it invents (the passes on the way, the laps the retirements came on) is only
   ever labelled as reconstructed, never as a recording.

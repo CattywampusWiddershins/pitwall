@@ -1,4 +1,4 @@
-/* Pitwall — True Broadcast Mode (dev mode). Part of the renderer, split into files that load in order (see index.html). */
+/* Pitwall — True Broadcast Mode. Part of the renderer, split into files that load in order (see index.html). */
 'use strict';
 /*
   A race replay played the way television shows it. The viewer can only play, pause, go back and turn it off; the rest
@@ -20,7 +20,7 @@ const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, 
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
-const tbOk = () => TB.on && DEV_MODE && RP && !RP.pred && !R3.clip && R3.src && !R3.src.laps && !RP.data.meta.lapByLap;
+const tbOk = () => TB.on && RP && !RP.pred && !R3.clip && R3.src && !R3.src.laps && !RP.data.meta.lapByLap;
 
 /**
  * The penalty story of a race, with hindsight: [{ i, other, t (the game's ruling), inv (under investigation, or null for a

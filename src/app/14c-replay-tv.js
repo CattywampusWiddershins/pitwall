@@ -20,7 +20,7 @@ const r3Up = (id) => lastName(dName(RP.s, id)).toUpperCase();
 /* ---- the tower ---- */
 /** Everything over the picture, brought up to date (ten times a second at most; now: straight away). */
 function r3Tv(now = false) {
-  const el = R3.el, S = R3.src; if (!el || !S) return; const t = performance.now(); if (!now && t - TV.at < 100) return; TV.at = t; if (DEV_MODE && TB.on) try { tbTick(); } catch (e) { console.warn('broadcast', e); } const on = r3TvOn(); on.times ??= true; r3ScaleCss(); const race = !S.laps && !!RP, q = (x) => el.querySelector(x);
+  const el = R3.el, S = R3.src; if (!el || !S) return; const t = performance.now(); if (!now && t - TV.at < 100) return; TV.at = t; if (TB.on) try { tbTick(); } catch (e) { console.warn('broadcast', e); } const on = r3TvOn(); on.times ??= true; r3ScaleCss(); const race = !S.laps && !!RP, q = (x) => el.querySelector(x);
   el.querySelectorAll('[data-r3="tv"]').forEach(b => { b.classList.toggle('on', !!on[b.dataset.v]); b.hidden = race ? b.dataset.v === 'times' : b.dataset.v !== 'speed' && b.dataset.v !== 'times'; });
   const tw = q('.tv'); tw.style.display = race && on.tower && R3.world ? '' : 'none'; el.classList.toggle('has-tv', tw.style.display === '');
   if (!tw.dataset.up) { tw.dataset.up = 1; tw.addEventListener('click', (e) => { const b = e.target.closest('[data-tv]'); if (b) { TV.mode = (TV.mode + +b.dataset.tv + R3_TOWER.length) % R3_TOWER.length; r3Tv(true); return; } const r = e.target.closest('.tv-row'); if (r) r3Focus(+r.dataset.i); }); tw.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = e.target.closest('.tv-row'); if (r) r3Hide(+r.dataset.i); }); }
@@ -334,16 +334,22 @@ function r3MiniPlan(me) {
 /** The minibox on now, or null (faster than five times the speed they'd only flash by). */
 function r3MiniNow() { const o = r3TvOn(); if (R3.scaling && o.mini && o.tower && RP && !R3.src?.laps) { const L = R3.src.order().filter(i => i !== R3.focus); const i = L[Math.min(L.length - 1, 9)]; return i == null ? null : R3.scMini?.i === i ? R3.scMini : (R3.scMini = { i, t: RP.T }); } // (one to see while they're being scaled)
   if (!o.mini || !o.tower || R3.src?.laps || !RP || RP.speed > 5 || R3.cam.view === 'track' && false) return null; const fm = typeof TB !== 'undefined' && TB.on && RP.tbPlan?.finMini; if (fm && RP.T >= fm.t - 5 && RP.T < fm.t + 3 && (R3.f?.i ?? R3.focus) !== fm.i) return fm; /* (Broadcast mode: the winner over the line while someone else's pass has the picture) */ return r3MiniPlan(R3.f?.i ?? R3.focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
-/** The minibox's picture: that car's onboard, drawn in the hole its row leaves. A car that has stopped keeps its last view. */
+/** The minibox a video being made shows while following car focus (Broadcast mode's, as it plans them: its winner over the line while someone else's pass has the picture, else the moments the race was about), or null. */
+function r3MiniAt(focus) { if (!RP || R3.src?.laps) return null; const fm = RP.tbPlan?.finMini; if (fm && RP.T >= fm.t - 5 && RP.T < fm.t + 3 && focus !== fm.i) return fm; return r3MiniPlan(focus).find(e => RP.T >= e.t - R3_MINI.before && RP.T < e.t + R3_MINI.after) || null; }
+/** The minibox's picture: that car's onboard, drawn in the hole its row leaves. A car that has stopped keeps its last view. (A video being made draws its own, in its tower: reelTowerDraw.) */
 function r3Mini(W, S, t) {
-  const e = S.laps ? null : r3MiniNow(), box = e && R3.el.querySelector('.tv-cam'); if (!box) { TV.mini = null; return; } const a = R3.el.getBoundingClientRect(), b = box.getBoundingClientRect(), R = R3.R; if (b.width < 20 || b.height < 20) return;
-  const c = R3.drawn.find(x => x.i === e.i); if (!c) return; const cam = R3.miniCam ||= new THREE.PerspectiveCamera(50, 2, 0.12, 2500); if (TV.mini?.e !== e) TV.mini = { e, seen: false };
+  if (R3.clip?.saving) return; const e = S.laps ? null : r3MiniNow(), box = e && R3.el.querySelector('.tv-cam'); if (!box) { TV.mini = null; return; } const a = R3.el.getBoundingClientRect(), b = box.getBoundingClientRect(); if (b.width < 20 || b.height < 20) return;
+  r3MiniRender(W, S, t, e, b.left - a.left, a.bottom - b.bottom, b.width, b.height);
+}
+/** Car e.i's onboard, rendered into the 3D view's canvas at (x, y: from its bottom left), w by h. false: that car isn't there. */
+function r3MiniRender(W, S, t, e, x, y, w, h) {
+  const R = R3.R, c = R3.drawn.find(q => q.i === e.i); if (!c) return false; const cam = R3.miniCam ||= new THREE.PerspectiveCamera(50, 2, 0.12, 2500); if (TV.mini?.e !== e) TV.mini = { e, seen: false };
   if (c.p) { r3Onboard(cam, c, 0, 0.1); TV.mini.seen = true; } else if (!TV.mini.seen) { const p = r3Last(S, W, e.i, t); if (!p) return; const y = r3Ground(W, p, 0, 0) + 1; cam.up.set(0, 1, 0); cam.position.set(p.x, y, p.z); cam.lookAt(p.x + p.dx * 10, y - 1, p.z + p.dz * 10); TV.mini.seen = true; }
-  cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const x = b.left - a.left, y = a.bottom - b.bottom, vis = c.g.visible; if (c.p) c.g.visible = true;
-  const fog = [W.S.fog.near, W.S.fog.far]; W.S.fog.near = 350; W.S.fog.far = 1300; const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const was = W.groups.map(g => g.x.visible); for (const g of W.groups) g.x.visible = fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < 700; if (W.scn) scnDraw(W, cam, fr, 5, 60, b.height);
+  cam.aspect = w / h; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const vis = c.g.visible; if (c.p) c.g.visible = true;
+  const fog = [W.S.fog.near, W.S.fog.far]; W.S.fog.near = 350; W.S.fog.far = 1300; const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const was = W.groups.map(g => g.x.visible); for (const g of W.groups) g.x.visible = fr.intersectsSphere(g.b) && g.b.center.distanceTo(cam.position) - g.b.radius < 700; if (W.scn) scnDraw(W, cam, fr, 5, 60, h);
   const sun = [W.sun.position.clone(), W.sun.target.position.clone()]; const fwd = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); r3Light(W, cam.position.clone().addScaledVector(fwd, (W.sh || 60) * 0.75), W.sh || 60); const hud = TV.hud?.mesh, hv = hud?.visible; if (hud) hud.visible = false;
-  R.setScissorTest(true); R.setScissor(x, y, b.width, b.height); R.setViewport(x, y, b.width, b.height); R.render(W.S, cam); R.setScissorTest(false); R.setViewport(0, 0, R3.el.clientWidth, R3.el.clientHeight);
-  W.groups.forEach((g, k) => { g.x.visible = was[k]; }); c.g.visible = vis; [W.S.fog.near, W.S.fog.far] = fog; W.sun.position.copy(sun[0]); W.sun.target.position.copy(sun[1]); W.sun.target.updateMatrixWorld(); if (hud) hud.visible = hv;
+  const vp = R.getViewport(new THREE.Vector4()); R.setScissorTest(true); R.setScissor(x, y, w, h); R.setViewport(x, y, w, h); R.render(W.S, cam); R.setScissorTest(false); R.setViewport(vp);
+  W.groups.forEach((g, k) => { g.x.visible = was[k]; }); c.g.visible = vis; [W.S.fog.near, W.S.fog.far] = fog; W.sun.position.copy(sun[0]); W.sun.target.position.copy(sun[1]); W.sun.target.updateMatrixWorld(); if (hud) hud.visible = hv; return true;
 }
 /** Where a car was last seen before t. */
 function r3Last(S, W, i, t) { for (let k = 0; k < 30; k++) { const p = S.poses(W, Math.max(0, t - k * 0.5)).get(i); if (p) return p; } return null; }

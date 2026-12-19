@@ -207,7 +207,7 @@ const NAV = [
   ['media', 'Media', 'mic'],
   ['editor', 'Editor', 'brush'], // (the desktop app: the editor, 27-editor.js)
   ['settings', 'Settings', 'gear'],
-  ['help', 'Help', 'help'], // (dev mode only for now: it lists the race engineer's instructions)
+  ['help', 'Help', 'help'], // (it lists the race engineer's instructions)
 ];
 const navActive = () => ({ forecast: 'standings', weekend: 'calendar', driver: 'drivers', track: 'tracks', team: 'teams', review: 'stats' }[ui.view] || ui.view);
 const setNavOpen = (on) => document.body.classList.toggle('nav-open', on);
