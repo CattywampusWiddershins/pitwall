@@ -2,6 +2,18 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.34.0
+
+- Title showdown music: the theme songs in Settings have a Title showdown section with its own song upload (without one, it takes its piece from the F1 theme). It plays after the title sequence, only before a race that decides the title. The social media showdown post uses the same piece.
+- Title showdown before a deciding race: no permutations or hashtag. Every contender's win has its own race clip. It ends on the gantry: the lights go out, the light cars speed past, and everything but the F1 logo on the gantry fades away. That logo carries on into the race intro.
+- Race intro: the logo glides to the top left corner and stays there through the intro (title card, globe, circuit, tyres, the Turn 1 fly-over) until the starting grid.
+- Globe: turns at a steady speed and tilt, then tilts to the race. Black oceans, red land, its red glow centred on it. The race-name boards are pinned to their regions, wiped in by the red bars, kept on screen and apart, and hidden only when the globe is in front of them.
+- Race intro transitions: the globe zooms and dissolves into the circuit, and the red bars close over the circuit and open on the tyres.
+- Title sequence: the first driver's shot fades in inside the logo's gap as the camera dives in, and is already moving when it's seen.
+- True Broadcast mode in a window shaped differently from the screen: the circuit map and the tyre labels now line up with the track and tyres (they were off, e.g. Brazil).
+- Reconstructed races have extended highlights, the full race MP4 and highlights in Stories.
+- A recording that stops before the flag (a retirement, leaving the session) plays to the end: the rest of the race is reconstructed from where every car was, finishing on the real result.
+
 ## 8.33.0
 
 - Everything that was dev mode only is now on for everyone: True Broadcast mode and its opening (title sequence, race intro, starting grid), the theme songs and video size in Settings, highlights, extended highlights and the full race MP4, reconstructed races, Create Montage and the Season Montage, the title showdown post, and the Race highlights filter in Stories.
