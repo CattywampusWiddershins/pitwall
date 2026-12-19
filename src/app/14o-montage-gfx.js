@@ -455,14 +455,22 @@ function tfStraight(g, W, H, P, GZ) {
   out, and the light cars (the contenders still in it, five at most, the leader a little ahead) come flying past the
   camera and race away under it, their trails streaming back; it goes dark for the logo.
 */
+/** The gantry's ending shot's camera at u (s into it). */
+const tfGateCam = (W, H, u) => tfCam(W, H, [1.3, 1.7, 16 + u * 1.2], [0, 5.2, 52], H * 0.95);
+/** Where the logo on the gantry's light box is on the screen at u (s into the ending shot): [x, y, its height], or null. */
+function tfGateLogo(D, W, H, u = TFX.gend) {
+  const m = D.mark; if (!m?.width) return null; const P = tfGateCam(W, H, u), mw = Math.min(300, 78 * m.width / m.height), mh = mw * m.height / m.width, p = P(0, 5.95 - 57 / 280 * 2.65, 39.9); /* (as tfGateCv draws it on the box: 78 high at most, its middle 57 down the 280) */
+  return p && p[2] > 0.5 ? [p[0], p[1], mh / 280 * 2.65 * P.FL / p[2]] : null;
+}
 function tfGateEndDraw(g, W, H, D, sh, u) {
   const GZ = 40, N = D.plan.N, ids = D.ids.filter(id => !tfIsOut(D, id, N)).slice(0, 5), v = Object.fromEntries(ids.map(id => [id, D.pts[id][N - 1] || 0])), ord = ids.slice().sort((a, b) => v[b] - v[a]), n = ord.length, lead = v[ord[0]] || 0;
-  const lanes = n === 1 ? [0] : n === 2 ? [1.6, -1.6] : [0, -2.8, 2.8, -5.6, 5.6], cp = [1.3, 1.7, GZ - 24 + u * 1.2], ct = [0, 5.2, GZ + 12], P = tfCam(W, H, cp, ct, H * 0.95), out = u > 0.75; /* (lights out, and away they go) */
+  const lanes = n === 1 ? [0] : n === 2 ? [1.6, -1.6] : [0, -2.8, 2.8, -5.6, 5.6], P = tfGateCam(W, H, u), cp = P.cp, out = u > 0.75; /* (lights out, and away they go) */
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfStraight(g, W, H, P, GZ); tfGantry(g, P, D, GZ, D.words || '', true, out); tfGantry(g, P, D, GZ, D.words || '', false, out);
   const T = u - 1, zl = GZ - 22.8 + 55 * T + 12.5 * T * T; /* (the leader by the camera a second in, under the gantry by about 1.4 s, then far away) */
   const cars = ord.map((id, r) => ({ id, x: lanes[r], z: zl - (r && lead > 0 ? 1.4 + Math.min(6, (lead - v[id]) * 0.06) : r ? 1.4 : 0) }));
   for (const c of cars.slice().sort((a, b) => Math.hypot(b.x - cp[0], b.z - cp[2]) - Math.hypot(a.x - cp[0], a.z - cp[2]))) { if (c.z < cp[2] - 2) continue; const col = D.lc[c.id] || D.col[c.id]; tfCarDraw(g, P, D, c, col); tfTrails(g, P, c, col, 60, D.col2?.[c.id]); }
   if (u < 0.3) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.3})`; g.fillRect(0, 0, W, H); }
-  const f = Math.max(0, Math.min(1, (u - sh.len + 0.35) / 0.35)); if (f > 0) { g.fillStyle = `rgba(7,0,0,${f})`; g.fillRect(0, 0, W, H); } /* (into the dark the logo glows up out of) */
+  const f = Math.max(0, Math.min(1, (u - sh.len + 1.1) / 0.95)); if (f > 0) { const e = f * f * (3 - 2 * f), r = tfGateLogo(D, W, H, u); g.fillStyle = `rgba(13,14,19,${e})`; g.fillRect(0, 0, W, H); /* (all of it but the logo fades to the race intro's background: the intro starts on the logo where it is here) */
+    if (r) { const w = D.mark.width * r[2] / D.mark.height; g.globalAlpha = Math.min(1, f * 4); g.drawImage(D.mark, r[0] - w / 2, r[1] - r[2] / 2, w, r[2]); g.globalAlpha = 1; } }
   g.restore();
 }

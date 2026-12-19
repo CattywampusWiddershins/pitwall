@@ -114,9 +114,18 @@ function bcTitleDraw(g, W, H, B, t, len, only = null) {
 }
 
 /* ---- the race intro ---- */
-function bcIntroDraw(g, W, H, B, t, len) {
+function bcIntroDraw(g, W, H, B, t, len) { bcIntroBody(g, W, H, B, t, len); if (t < BCI.air) bcLogo(g, W, H, B, ...bcIntroLogo(B, W, H, t)); }
+/** The logo's place in the top left corner, where it stays through the race intro: [x, y, its height]. */
+function bcCornerAt(B, W, H) { const q = bcQ(W, H), h = 2.6 * q, L = B.logo, w = L ? L.width * h / L.height : h * 3; return [2.8 * q + w / 2, 2.7 * q + h / 2, h]; }
+/** Where the intro's logo is at t: gliding to the corner from the middle (where the logo screen left it), or in a title decider from where it was on the showdown's gantry; then in the corner. */
+function bcIntroLogo(B, W, H, t) {
+  const C = bcCornerAt(B, W, H); if (t >= BCI.card) return C; const F = bcLgFrom(B, W, H), A = F || [W / 2, H / 2, H * 0.16], v = bcCl((t - (F ? 0.1 : 0.2)) / 1.2), e = v * v * (3 - 2 * v); return A.map((x, i) => x + (C[i] - x) * e);
+}
+/** Where the logo was on the showdown's gantry as it ended, in a picture W × H (B.lgFrom: the showdown itself, drawn at this size; or where it was in its pictures made beforehand, w × h, cover-fitted). */
+function bcLgFrom(B, W, H) { const F = B.lgFrom; if (!F) return null; if (F.D) return tfGateLogo(F.D, W, H); const p = preFit(F.w, F.h, W, H)(F.r); return [p[0], p[1], F.r[2] * Math.max(W / F.w, H / F.h)]; }
+function bcIntroBody(g, W, H, B, t, len) {
   const q = bcQ(W, H), font = bcFont(), cut = [BCI.card, BCI.globe, BCI.track], trk = BCI.tyres - BCI.track;
-  if (t < cut[0]) { const u = t / cut[0]; bcLogoScreen(g, W, H, B, t, 1 - 0.75 * bcOut(u), 1 - bcCl((u - 0.6) / 0.4)); return; }
+  if (t < cut[0]) { g.fillStyle = '#0d0e13'; g.fillRect(0, 0, W, H); g.globalAlpha = B.lgFrom ? bcCl(t / 0.6) : 1; bcTex(g, W, H, t); g.globalAlpha = 1; return; } /* (the logo screen, its logo on its way to the corner; in a decider out of the gantry's fade, its texture coming up) */
   if (t >= cut[2] && t < cut[2] + trk) { bcTrackDraw(g, W, H, B, t - cut[2], trk); if (t < cut[2] + BCI.gx) bcGlobeOut(g, W, H, B, (t - cut[2]) / BCI.gx, len); if (t > cut[2] + trk - BCI.bx) bcBars(g, W, H, (t - (cut[2] + trk - BCI.bx)) / BCI.bx, '#e10600', '#e10600'); return; } /* (it fills its own background, or leaves the 3D under it; the globe dissolves into it, and the red bars close over its end) */
   if (t >= cut[1] && t < cut[2] && B.globe) { g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H); preDraw(g, W, H, B.globe.frames, (t - cut[1]) * B.globe.fps); return; } /* (the globe in 3D, made beforehand, see opening-3d.js) */
   if (t >= cut[2] + trk && typeof tyLive === 'function' && tyLive(B)) { if (B.ty) tyDraw(g, W, H, B, t - cut[2] - trk); tyOver(g, W, H, B, t - cut[2] - trk); if (t < cut[2] + trk + BCI.bin) bcBarsBack(g, W, H, (t - cut[2] - trk) / BCI.bin, '#e10600', '#e10600'); return; } /* (the tyres in 3D: made beforehand, or a video's 3D under it; opened on by the red bars) */
@@ -156,7 +165,7 @@ const bcQ = (W, H) => Math.min(W / 100, H / 56.25);
 /** The globe's last moment, zooming on into the race's place and dissolving (u: 0 to 1) into the circuit drawn under it. */
 function bcGlobeOut(g, W, H, B, u, len) {
   const e = bcCl(u), a = 1 - e * e * (3 - 2 * e); if (a <= 0) return; const cv = bcGlobeOut.cv ||= document.createElement('canvas'); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const x = cv.getContext('2d'); x.save(); bcIntroDraw(x, W, H, B, BCI.track - 1e-3, len); x.restore(); /* (the globe as it ends) */
+  const x = cv.getContext('2d'); x.save(); bcIntroBody(x, W, H, B, BCI.track - 1e-3, len); x.restore(); /* (the globe as it ends, without the logo: that stays in its corner) */
   const k = 1 + 0.55 * e * e, q = bcQ(W, H); g.save(); g.globalAlpha = a; if (e > 0.02) g.filter = `blur(${(e * 0.9 * q).toFixed(1)}px)`; g.translate(W / 2, H * 0.5); g.scale(k, k); g.translate(-W / 2, -H * 0.5); g.drawImage(cv, 0, 0); g.restore();
 }
 function bcTrackDraw(g, W, H, B, t, len) {
@@ -221,7 +230,7 @@ function bcGridDraw(g, W, H, B, t) {
   if (tp < h) bcBarsBack(g, W, H, tp / h, L?.tc || '#e10600', R?.tc || L?.tc || '#e10600'); else if (j === pairs - 1 && tp > BC.pair - BC.cover) bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, '#e10600', '#e10600'); /* (the last pair: the bars close, and open on the race) */ else if (j < pairs - 1 && tp > BC.pair - BC.cover) { const n = Math.max(0, p - 1), A = B.drivers[n * 2], Z = B.drivers[n * 2 + 1]; bcBars(g, W, H, (tp - (BC.pair - BC.cover)) / BC.cover, A?.tc || '#e10600', Z?.tc || A?.tc || '#e10600'); }
 }
 /** Into and out of the grid in a video: red bars close over the end of the Turn 1 shot, and open on the race after the grid. */
-function bcSeam(g, W, H, C, gp, at) { const u = at - gp.at, len = gp.to - gp.from; if (gp.fly?.air) { if (u > len - BC.cover) bcBars(g, W, H, (u - (len - BC.cover)) / BC.cover, '#e10600', '#e10600'); } else if (u < BC.mosaic && C.parts[C.parts.indexOf(gp) - 1]?.gfx === 'bc-grid') bcBarsBack(g, W, H, u / BC.mosaic, '#e10600', '#e10600'); }
+function bcSeam(g, W, H, C, gp, at) { const u = at - gp.at, len = gp.to - gp.from; if (gp.fly?.air) { bcLogo(g, W, H, C.bc, ...bcCornerAt(C.bc, W, H)); /* (the intro's logo still in its corner over the fly-over) */ if (u > len - BC.cover) bcBars(g, W, H, (u - (len - BC.cover)) / BC.cover, '#e10600', '#e10600'); } else if (u < BC.mosaic && C.parts[C.parts.indexOf(gp) - 1]?.gfx === 'bc-grid') bcBarsBack(g, W, H, u / BC.mosaic, '#e10600', '#e10600'); }
 /** The grid's change of pair, its first half (c 0 → 1): bars in the next pair's colours (the middle one first, then outwards in pairs) shoot out from the middle to the sides, then close back in from the sides until nothing of the old pair shows. Their ends dotted, as the wipe's. */
 function bcBars(g, W, H, c, colL, colR) {
   c = bcCl(c); if (c <= 0) return; const q = W / 100, rows = 13, mid = (rows - 1) / 2, rh = H / rows, dot = q * 0.9;
@@ -267,19 +276,8 @@ function bcWipe(g, W, H, u, col) {
   g.globalAlpha = 1;
 }
 /** One of the sections at a moment (u: seconds into it). */
-function bcLogoIn(g, W, H, B, u) { bcLogoScreen(g, W, H, B, u, 1.35 - 0.35 * bcOut(u / 0.4), bcCl(u / 0.25)); if (u < 0.2) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - u / 0.2)})`; g.fillRect(0, 0, W, H); } }
-function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-logo') bcLogoIn(g, W, H, B, u); else if (part === 'bc-sdlogo') bcSdLogo(g, W, H, B, u); else if (part === 'bc-title') bcTitleDraw(g, W, H, B, u, B.dl ?? B.lens.title - BC.logo); else if (part === 'bc-intro') bcIntroDraw(g, W, H, B, u, B.lens.intro); else bcGridDraw(g, W, H, B, u); } finally { g.restore(); } }
-
-/**
-  A title decider's way from the showdown into the race intro: the logo in 3D, glowing, the camera diving into its gap,
-  and the gap showing the intro's title card behind it (the intro starts there, after its own logo card). Without the 3D
-  logo, the picture, then fading to the card.
-*/
-function bcSdLogo(g, W, H, B, u) {
-  const L = typeof OP3 !== 'undefined' ? OP3.logo : 3; bcIntroDraw(g, W, H, B, BCI.card, B.lens.intro);
-  g.globalAlpha = B.lg?.gap ? 1 : 1 - bcCl((u - L + 0.45) / 0.45); if (!(B.lg && preDraw(g, W, H, B.lg.frames, u * B.lg.fps))) bcLogoZoom(g, W, H, B, u); g.globalAlpha = 1;
-  if (u < 0.35) { g.fillStyle = `rgba(7,0,0,${1 - u / 0.35})`; g.fillRect(0, 0, W, H); } /* (glowing up out of the dark the showdown ends in) */
-}
+function bcLogoIn(g, W, H, B, u) { bcLogoScreen(g, W, H, B, u - BC.logo, 1.35 - 0.35 * bcOut(u / 0.4), bcCl(u / 0.25)); if (u < 0.2) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - u / 0.2)})`; g.fillRect(0, 0, W, H); } }
+function bcDraw(g, W, H, B, part, u) { g.save(); try { if (part === 'bc-logo') bcLogoIn(g, W, H, B, u); else if (part === 'bc-title') bcTitleDraw(g, W, H, B, u, B.dl ?? B.lens.title - BC.logo); else if (part === 'bc-intro') bcIntroDraw(g, W, H, B, u, B.lens.intro); else bcGridDraw(g, W, H, B, u); } finally { g.restore(); } }
 
 /* ---- the 30-minute extended highlights: an MP4 to keep, never posted ---- */
 const XH = { len: 1800, busy: false };
@@ -304,22 +302,22 @@ async function xhMake(s, rid, k = 'R', full = false) {
     const B = await bcPrep(s, rid, k, (t) => say(t, 0.02)); if (!B || XH.stop) return; B.lens = bcLens(B, T0); /* (a Sprint: the theme's title sequence, its own song's intro; the intro as long as a Grand Prix's whatever the song) */
     say('Reading the race…', 0.04); const rp = await reelRace(s, r, k); if (!rp || XH.stop) return;
     const dl = Math.max(8, B.lens.title - BC.logo), SDp = B.decider ? await sdParts(s, dl, (t) => say(t, 0.04), { race: true }).catch(e => { console.warn('showdown', e); return null; }) : null, TS = SDp ? await thSdSong() : null; if (XH.stop) return;
-    const ic = SDp ? BCI.card : 0, head = dl + (SDp ? SDp.dur + OP3.logo : BC.logo); B.head = head; B.dl = dl; B.ic = ic; /* (a title decider: the showdown, then the logo in 3D diving into the intro's title card: no logo card) */
+    const head = dl + (SDp ? SDp.dur : BC.logo); B.head = head; B.dl = dl; B.lgFrom = SDp ? { D: SDp.D } : null; /* (a title decider: the showdown, its gantry fading to the intro all but its logo; the intro starts on that logo) */
     // the title sequence: its drivers as graphics, the season's racing between them (filmed once a season, see noir.js)
     try { const [vw, vh] = clipSize(); B.noirReel = typeof noirReel === 'function' ? await noirReel(s, vw, vh, (t, f) => say(t, 0.04 + (f || 0) * 0.02)) : null; } catch (e) { console.warn('noir', e); B.noirReel = null; } if (XH.stop) return;
     try { const [vw, vh] = clipSize(); B.lg = await op3Logo(vw, vh, (f) => say(`Making the logo… ${Math.round(f * 100)}%`, 0.05)); B.globe = await op3Globe(B, vw, vh, (f) => say(`Making the globe… ${Math.round(f * 100)}%`, 0.055)); } catch (e) { console.warn('opening 3D', e); } if (XH.stop) return; /* (the logo and the globe in 3D, made beforehand: see opening-3d.js) */
     B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl); const tparts = [];
     for (const sh of B.titlePlan) tparts.push(sh.noir ? { gfx: 'bc-noir', shot: sh.noir.j, from: 0, to: sh.t1 - sh.t0, at: sh.t0, label: '' } : { gfx: 'bc-title', from: sh.t0, to: sh.t1, at: sh.t0, label: '' });
     const room = B.titlePlan.length ? B.titlePlan[B.titlePlan.length - 1].t1 : 0; if (room < dl - 0.01) tparts.push({ gfx: 'bc-title', from: room, to: dl, at: room, label: '' });
-    const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro - ic + B.lens.grid;
+    const end = await reelEndPrep(s, rid, k).catch(() => null), open = head + B.lens.intro + B.lens.grid;
     say('Picking the moments…', 0.05); const plan = full ? (() => { let at = 0; return { parts: reelWith(rp, () => tbRaceParts(rp)).map(p => { const x = { ...p, at, label: '' }; at += p.to - p.from; return x; }) }; })() /* (the whole race, as Broadcast mode directs it) */ : reelWith(rp, () => reelPlanOf(rp, { len: Math.max(300, XH.len * hlShare(s, rid, k) - open - (end?.dur || 0)) }) /* (a short race's, and a Sprint's, in proportion) */);
-    const parts = [...tparts, ...(SDp ? [...SDp.parts, { gfx: 'bc-sdlogo', from: 0, to: OP3.logo, at: head - OP3.logo, label: '' }] : [{ gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }]), { gfx: 'bc-intro', from: ic, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air - ic, label: '', fly: { side: 1, air: true }, hold: true }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro - ic, label: '' }]; /* (in a decider: the title showdown, then the logo diving into the intro) */
+    const parts = [...tparts, ...(SDp ? SDp.parts : [{ gfx: 'bc-logo', from: 0, to: BC.logo, at: head - BC.logo, label: '' }]), { gfx: 'bc-intro', from: 0, to: BCI.air, at: head, label: '' }, { key, si: s.index, rid, k, i: rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, from: 0, to: BCI.len - BCI.air, at: head + BCI.air, label: '', fly: { side: 1, air: true }, hold: true }, { gfx: 'bc-grid', from: 0, to: B.lens.grid, at: head + B.lens.intro, label: '' }]; /* (in a decider: the title showdown, its gantry's logo carrying on into the intro) */
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
     clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = true; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
     { const fi = parts.findIndex(p => p.fly?.air); if (fi >= 0 && typeof tyPrep === 'function' && await clipReady(C) && !XH.stop) { clipTo(parts[fi].at); try { B.ty = await tyPrep(B, ...clipSize(), (x) => say(x, 0.06), parts[fi].i); } catch (e) { console.warn('tyres', e); B.ty = null; } } } if (XH.stop) return; /* (the tyres made beforehand, the Turn 1 shot behind their wheel nut on the grid as the next shot has it) */
-    const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, intro: B.lens.intro - ic, head, dl, sdT: TS }, { dur, end: endAt }) : null;
+    const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, head, dl, sdT: TS }, { dur, end: endAt }) : null;
     const [vw, vh] = clipSize(), bits = (full ? 3e6 : 8e6) / Math.max(0.5, vw * vh / (1920 * 1080)); /* (the full race: 3 Mbit/s, so 90 minutes stays near 2 GB) */ /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
     const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
     if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-${full ? 'full-race' : 'extended-highlights'}.mp4`); closeModal(); toast('Your extended highlights are saved');

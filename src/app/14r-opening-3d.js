@@ -29,7 +29,7 @@ async function op3Keep(key, make) {
 /** The picture made beforehand that a moment of the opening needs (for a video, which waits for it), or null. */
 function bcPreAt(B, part, u) {
   const at = (S, t) => S && t >= 0 && Math.floor(t * S.fps) < S.frames.length ? S.frames[Math.floor(t * S.fps)] : null;
-  if (part === 'bc-title' || part === 'bc-sdlogo') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && v >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, Math.max(0, d)) : null; /* (shown in the hole from the start, still until the dive) */ return at(B.globe, u - BCI.globe) || (B.globe && u >= BCI.track && u < BCI.track + BCI.gx ? B.globe.frames[B.globe.frames.length - 1] : null) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
+  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && v >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, Math.max(0, d)) : null; /* (shown in the hole from the start, still until the dive) */ return at(B.globe, u - BCI.globe) || (B.globe && u >= BCI.track && u < BCI.track + BCI.gx ? B.globe.frames[B.globe.frames.length - 1] : null) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
 }
 
 /* ---- the logo: traced and made solid; the camera flies into its gap, and the gap shows the first driver behind it ---- */
