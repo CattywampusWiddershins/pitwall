@@ -2,6 +2,13 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.34.1
+
+- Title showdown: the gantry, the points board and the winner screens are whole again (they were cut into slices).
+- Title showdown: every driver still in the fight with two races left is on the start gate from the start, such as all four in a 2025-style fight. A driver's line greys out from the race that puts them out, and on the closing gate their car drops back from the ones who can still win.
+- Title showdown: no engine sound under its screens, and a race clip's engines stop when it ends (they carried on under what came next).
+- Extended highlights and the full race MP4 of a title decider: the dive into the wheel nut shows the starting grid through the hole again.
+
 ## 8.34.0
 
 - Title showdown music: the theme songs in Settings have a Title showdown section with its own song upload (without one, it takes its piece from the F1 theme). It plays after the title sequence, only before a race that decides the title. The social media showdown post uses the same piece.
