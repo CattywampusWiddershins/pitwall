@@ -29,7 +29,7 @@ async function op3Keep(key, make) {
 /** The picture made beforehand that a moment of the opening needs (for a video, which waits for it), or null. */
 function bcPreAt(B, part, u) {
   const at = (S, t) => S && t >= 0 && Math.floor(t * S.fps) < S.frames.length ? S.frames[Math.floor(t * S.fps)] : null;
-  if (part === 'bc-title') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && v >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, Math.max(0, d)) : null; /* (shown in the hole from the start, still until the dive) */ return at(B.globe, u - BCI.globe) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
+  if (part === 'bc-title' || part === 'bc-sdlogo') return at(B.lg, u); if (part === 'bc-intro') { const v = u - BCI.tyres, d = v - (tyLen() - TY_DIVE), t1 = B.ty?.t1 && v >= 0 ? at({ fps: B.ty.fps, frames: B.ty.t1 }, Math.max(0, d)) : null; /* (shown in the hole from the start, still until the dive) */ return at(B.globe, u - BCI.globe) || (B.globe && u >= BCI.track && u < BCI.track + BCI.gx ? B.globe.frames[B.globe.frames.length - 1] : null) || (t1 ? [at(B.ty, v), t1].filter(Boolean) : at(B.ty, v)); } return null;
 }
 
 /* ---- the logo: traced and made solid; the camera flies into its gap, and the gap shows the first driver behind it ---- */
@@ -167,66 +167,74 @@ function op3Races(B) {
   return cal.map(r => { const tid = trackOf(r), t = T(r), c = circs.find(x => x.track === tid) || circs.find(x => x.cc && x.cc === A.country[t.country]); if (!c) return null; const at = [c.lon, c.lat], cn = t.country || r.name;
     return { r, at, reg: op3Reg(at), sprint: !!r.sprint, name: up2(cnt[cn] > 1 ? (r.venue || t.city || cn) : cn) }; }).filter(Boolean);
 }
-/** The Earth's picture: deep blue sea, lighter along the coasts, land by its climate with a grain, a faint grid. Made once. */
+/** The Earth's picture: black sea, red land (one shape: no seams), its coasts glowing a little out over the sea, the borders fine and dark, a faint grid. Made once. */
 function op3Earth() {
   if (OP3.earth) return OP3.earth; const F = typeof worldFeaturesLow === 'function' ? worldFeaturesLow() : null; if (!F || !window.d3) return null;
-  const TW = 4096, TH = 2048, tc = document.createElement('canvas'); tc.width = TW; tc.height = TH; const t = tc.getContext('2d'), pr = d3.geoEquirectangular().translate([TW / 2, TH / 2]).scale(TW / (2 * Math.PI)), pa = d3.geoPath(pr, t); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; /* (the same grain every time) */
-  const og = t.createLinearGradient(0, 0, 0, TH); og.addColorStop(0, '#0b2550'); og.addColorStop(0.5, '#0e4c8f'); og.addColorStop(1, '#0b2550'); t.fillStyle = og; t.fillRect(0, 0, TW, TH);
-  t.save(); t.filter = 'blur(10px)'; t.strokeStyle = 'rgba(60,150,215,.75)'; t.lineWidth = 26; for (const f of F) { t.beginPath(); pa(f); t.stroke(); } t.restore();
-  const DES = new Set(['eg', 'ly', 'dz', 'sa', 'ae', 'qa', 'om', 'ye', 'jo', 'iq', 'kw', 'mr', 'ml', 'ne', 'td', 'sd', 'eh', 'tn', 'bh', 'na', 'bw']), DRY = new Set(['ir', 'af', 'pk', 'tm', 'uz', 'kz', 'mn', 'sy', 'so', 'et', 'er', 'dj', 'ma', 'mx']);
-  const col = (f) => { const a = Math.abs((f.ctr || [0, 0])[1]); if (f.cc === 'gl' || f.cc === 'aq' || a > 70) return '#e9eef1'; if (f.cc === 'au') return '#b97d45'; if (DES.has(f.cc)) return '#cfa86a'; if (DRY.has(f.cc)) return '#a8925f'; if (f.cc === 'us') return '#6d7b47'; if (a > 58) return '#6b7a5e'; if (a < 15) return '#2c5a26'; return '#4a7634'; };
-  for (const f of F) { t.beginPath(); pa(f); t.fillStyle = col(f); t.fill(); }
-  t.save(); t.beginPath(); for (const f of F) pa(f); t.clip(); for (let i = 0; i < 60000; i++) { const x = rnd() * TW, y = rnd() * TH, r = 2 + rnd() * 14; t.fillStyle = rnd() < 0.5 ? 'rgba(20,40,10,.10)' : 'rgba(220,200,150,.07)'; t.beginPath(); t.ellipse(x, y, r * 1.6, r, rnd() * 3, 0, 7); t.fill(); } t.restore();
-  t.beginPath(); pa(d3.geoGraticule().step([15, 15])()); t.strokeStyle = 'rgba(255,255,255,.13)'; t.lineWidth = 2; t.stroke(); return (OP3.earth = tc);
+  const TW = 4096, TH = 2048, mk = () => { const c = document.createElement('canvas'); c.width = TW; c.height = TH; return c; }, tc = mk(), t = tc.getContext('2d'), pr = d3.geoEquirectangular().translate([TW / 2, TH / 2]).scale(TW / (2 * Math.PI));
+  t.fillStyle = '#050506'; t.fillRect(0, 0, TW, TH); { const pa = d3.geoPath(pr, t); t.beginPath(); pa(d3.geoGraticule().step([15, 15])()); t.strokeStyle = 'rgba(255,255,255,.07)'; t.lineWidth = 2; t.stroke(); }
+  const lc = mk(), l = lc.getContext('2d'), pl = d3.geoPath(pr, l); l.beginPath(); for (const f of F) pl(f); const gr = l.createLinearGradient(0, 0, 0, TH); gr.addColorStop(0, '#8c0709'); gr.addColorStop(0.3, '#c20b0e'); gr.addColorStop(0.5, '#cf0d10'); gr.addColorStop(0.7, '#c20b0e'); gr.addColorStop(1, '#8c0709'); l.fillStyle = gr; l.fill(); /* (a little darker towards the poles) */
+  l.strokeStyle = 'rgba(45,0,0,.55)'; l.lineWidth = 1.6; for (const f of F) { l.beginPath(); pl(f); l.stroke(); }
+  t.save(); t.shadowColor = 'rgba(255,45,25,.55)'; t.shadowBlur = 14; t.drawImage(lc, 0, 0); t.restore(); t.drawImage(lc, 0, 0); /* (the coasts' glow, then the land itself over it) */
+  return (OP3.earth = tc);
 }
-/** The globe's 12 seconds for this race, w × h (made for each race, kept while Pitwall's open). */
+/**
+  The globe's 12 seconds for this race, w × h (made for each race, kept while Pitwall's open): it turns west at a steady
+  speed and a steady tilt, all the way round, then slows onto this race and tilts to it. Each region has its board, the
+  names of its races, pinned to the middle of them: the red bars wipe it in, top to bottom, the first time the region
+  comes round to the front, and it stays where it's pinned, going behind the globe as it turns away and coming back
+  round with it.
+*/
 async function op3Globe(B, w, h, say) {
   const L = op3Races(B), cur = L.find(x => x.r === B.r || x.r.id === B.r?.id); if (!cur) return null; const tex = op3Earth(); if (!tex) return null;
-  const key = `globe:${OP3.v}:${B.s.year}:${B.s.index}:${B.r.id}:${B.sprint ? 'S' : 'R'}:${w}x${h}`; if (OP3.mem.has(key)) return OP3.mem.get(key);
+  const key = `globe:${OP3.v}:5:${B.s.year}:${B.s.index}:${B.r.id}:${B.sprint ? 'S' : 'R'}:${w}x${h}`; if (OP3.mem.has(key)) return OP3.mem.get(key);
   const R = op3Gl(w, h), own = [];
   try {
     const S3 = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, w / h, 0.1, 50), map = new THREE.CanvasTexture(tex); map.encoding = THREE.sRGBEncoding; map.anisotropy = 8; own.push(map);
     const tilt = new THREE.Group(), spin = new THREE.Group(); tilt.add(spin); tilt.position.set(-0.32, 0, 0); S3.add(tilt); const geo = (g0) => (own.push(g0), g0), mat = (m) => (own.push(m), m);
-    spin.add(new THREE.Mesh(geo(new THREE.SphereGeometry(1, 128, 96)), mat(new THREE.MeshPhongMaterial({ map, specular: 0x355a80, shininess: 22 }))));
-    tilt.add(new THREE.Mesh(geo(new THREE.SphereGeometry(1.004, 96, 64)), mat(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }', fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(0.0, dot(vN, vV)), 2.6); gl_FragColor = vec4(vec3(0.25,0.55,1.0) * f * 1.4, f); }' })))); /* (the blue rim) */
-    const halo = document.createElement('canvas'); halo.width = halo.height = 512; { const hg = halo.getContext('2d'), gr = hg.createRadialGradient(256, 256, 150, 256, 256, 256); gr.addColorStop(0, 'rgba(60,130,255,0)'); gr.addColorStop(0.3, 'rgba(60,130,255,.55)'); gr.addColorStop(1, 'rgba(60,130,255,0)'); hg.fillStyle = gr; hg.fillRect(0, 0, 512, 512); }
-    const ht = new THREE.CanvasTexture(halo), hs = new THREE.Mesh(geo(new THREE.PlaneGeometry(3.3, 3.3)), mat(new THREE.MeshBasicMaterial({ map: ht, transparent: true, depthWrite: false }))); own.push(ht); hs.position.set(0, 0, -0.6); tilt.add(hs);
-    S3.add(new THREE.AmbientLight(0x8fa6c8, 0.38)); const sun = new THREE.DirectionalLight(0xffffff, 1.15); sun.position.set(-2.2, 1.6, 3); S3.add(sun);
+    spin.add(new THREE.Mesh(geo(new THREE.SphereGeometry(1, 128, 96)), mat(new THREE.MeshPhongMaterial({ map, specular: 0x000000, shininess: 1 }))));
+    tilt.add(new THREE.Mesh(geo(new THREE.SphereGeometry(1.004, 96, 64)), mat(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }', fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(0.0, dot(vN, vV)), 2.6); gl_FragColor = vec4(vec3(1.0,0.16,0.1) * f * 1.3, f); }' })))); /* (the red rim) */
+    S3.add(new THREE.AmbientLight(0x9a9a9a, 0.42)); const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(-2.2, 1.6, 3); S3.add(sun);
     const v3 = ([lon, lat], r = 1.006) => { const ph = (lon + 180) * Math.PI / 180, th = (90 - lat) * Math.PI / 180; return new THREE.Vector3(-Math.cos(ph) * Math.sin(th) * r, Math.cos(th) * r, Math.sin(ph) * Math.sin(th) * r); };
-    const dotG = geo(new THREE.SphereGeometry(0.013, 16, 12)), bigG = geo(new THREE.SphereGeometry(0.02, 16, 12)), ringG = geo(new THREE.RingGeometry(0.016, 0.022, 24)), red = mat(new THREE.MeshBasicMaterial({ color: 0xe10600 })), wht = mat(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
-    for (const x of L) { const m = new THREE.Mesh(x === cur ? bigG : dotG, red); m.position.copy(v3(x.at)); spin.add(m); const o = new THREE.Mesh(ringG, wht); o.position.copy(v3(x.at, 1.007)); o.lookAt(v3(x.at, 2)); spin.add(o); x.v = v3(x.at); }
-    // where it faces when: west, a region at a time (this race's first), then on to this race
-    const regs = [0, 1, 2, 3].map(i => OP3_REG[(OP3_REG.indexOf(cur.reg) + i) % 4]).filter(rg => L.some(x => x.reg === rg)), n = regs.length, RT = 8.4, P = RT / n;
-    const ctr = regs.map(rg => { const xs = L.filter(x => x.reg === rg), l0 = xs[0].at[0]; return [l0 + xs.reduce((s, x) => s + ((x.at[0] - l0 + 540) % 360 - 180), 0) / xs.length, xs.reduce((s, x) => s + x.at[1], 0) / xs.length]; });
-    for (let j = 1; j < n; j++) while (ctr[j][0] >= ctr[j - 1][0]) ctr[j][0] -= 360;
-    const last = ctr[n - 1][0]; let fl = cur.at[0]; while (fl > last - 4) fl -= 360; if (last - fl > 330) fl += 360;
-    const keys = [[0, ctr[0][0] + 28, ctr[0][1]]]; ctr.forEach((c, j) => keys.push([j * P + 0.42 * P, c[0], c[1]], [(j + 1) * P, c[0] - 5, c[1]])); keys.push([RT + 1.9, fl, cur.at[1]], [12, fl - 3, cur.at[1]]);
-    const face = (u) => { let k = 0; while (k < keys.length - 2 && u > keys[k + 1][0]) k++; const [t0, a0, b0] = keys[k], [t1, a1, b1] = keys[k + 1], e0 = bcCl((u - t0) / ((t1 - t0) || 1)), e = e0 * e0 * (3 - 2 * e0); return [a0 + (a1 - a0) * e, b0 + (b1 - b0) * e]; };
-    const q = bcQ(w, h), font = bcFont(), fps = OP3.fps, cal = activeRounds(B.s), words = `${B.country} · ${up2(B.city)} · `.repeat(3), sp = new THREE.Vector3(), cp = new THREE.Vector3(), wv = new THREE.Vector3();
+    const dotG = geo(new THREE.SphereGeometry(0.012, 16, 12)), bigG = geo(new THREE.SphereGeometry(0.02, 16, 12)), ringG = geo(new THREE.RingGeometry(0.016, 0.022, 24)), wd = mat(new THREE.MeshBasicMaterial({ color: 0xffffff })), wht = mat(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+    for (const x of L) { const m = new THREE.Mesh(x === cur ? bigG : dotG, wd); m.position.copy(v3(x.at)); spin.add(m); const o = new THREE.Mesh(ringG, wht); o.position.copy(v3(x.at, 1.007)); o.lookAt(v3(x.at, 2)); spin.add(o); x.v = v3(x.at); }
+    // the regions, this race's first, then west; each a board pinned to the middle of its races
+    const regs = [0, 1, 2, 3].map(i => OP3_REG[(OP3_REG.indexOf(cur.reg) + i) % 4]).filter(rg => L.some(x => x.reg === rg));
+    const q = bcQ(w, h), font = bcFont(), lh = q * 1.6, bw = Math.round(q * 17), boards = regs.map(rg => { const xs = L.filter(x => x.reg === rg), v = xs.reduce((a, x) => a.add(x.v), new THREE.Vector3()).normalize(), bh = Math.round(lh * xs.length + q * 2.4), c = document.createElement('canvas'); c.width = bw; c.height = bh;
+      const g = c.getContext('2d'); g.fillStyle = 'rgba(10,10,12,.93)'; g.fillRect(0, 0, bw, bh); g.fillStyle = '#e10600'; g.fillRect(bw - q * 0.18, 0, q * 0.18, bh); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, bw - 1, bh - 1);
+      g.font = `700 ${q * 1.1}px "Consolas", "Lucida Console", monospace`; g.letterSpacing = `${q * 0.06}px`; g.textBaseline = 'middle'; g.textAlign = 'left'; xs.forEach((x, k) => { g.fillStyle = x === cur ? '#ff2a1a' : B.sprint && !x.sprint ? '#5d6370' : '#f2f2f2'; let nm = x.name; while (nm.length > 4 && g.measureText(nm).width > bw - q * 2.2) nm = nm.slice(0, -1); g.fillText(nm, q * 1.1, q * 1.1 + lh * (k + 0.5)); }); /* (a Sprint's: the races without a sprint grey) */
+      return { xs, v, bh, c, at: null, sv: null, lat: v.y }; }); const lay = boards.slice().sort((a, b) => b.lat - a.lat); /* (top to bottom by how far north: the order they're stacked in) */
+    // the turn: west at a steady speed and tilt, once round; then slowing onto this race (to a drift) as it tilts to it
+    const RT = 8.4, D2 = 1.9, WE = 2, TILT = 16, fl = cur.at[0], om = (390 - WE * D2 / 2) / (RT + D2 / 2), lon0 = fl + om * RT + (om + WE) / 2 * D2;
+    const face = (u) => u <= RT ? lon0 - om * u : u - RT < D2 ? lon0 - om * RT - (om * (u - RT) - (om - WE) * (u - RT) ** 2 / (2 * D2)) : fl - WE * (u - RT - D2);
+    const cal = activeRounds(B.s), fps = OP3.fps, words = `${B.country} · ${up2(B.city)} · `.repeat(3), sp = new THREE.Vector3(), cp = new THREE.Vector3(), wv = new THREE.Vector3(), tc = new THREE.Vector3();
+    const bar = (g, x0, x1, y, th, dir) => { g.fillRect(Math.min(x0, x1), y, Math.abs(x1 - x0), th); const dot = q * 0.6; g.beginPath(); for (let yy = y + dot / 2; yy < y + th; yy += dot) for (let k = 0, xx = x1; k < 5; k++, xx += dir * dot) { const r = dot * 0.42 * (1 - k / 5); if (r <= 0.3) break; g.moveTo(xx + r, yy); g.arc(xx, yy, r, 0, Math.PI * 2); } g.fill(); }; /* (a red bar, its end dotted, as the broadcast's) */
     const frames = await op3Film(Math.round((BCI.track - BCI.globe) * fps), w, h, (g, f) => {
-      const u = f / fps, [lon, lat] = face(u), fin = bcCl((u - RT) / 1.9), fe = fin * fin * (3 - 2 * fin);
-      spin.rotation.y = -(lon + 90) * Math.PI / 180; tilt.rotation.x = lat * 0.55 * Math.PI / 180; cam.position.set(0, 0.05, 4.6 - 0.35 * fe); cam.lookAt(0, 0.05, 0); S3.updateMatrixWorld(true); R.render(S3, cam);
-      const bg = g.createRadialGradient(w * 0.42, h * 0.5, h * 0.1, w * 0.42, h * 0.5, w * 0.62); bg.addColorStop(0, '#0d1c3a'); bg.addColorStop(1, '#04060b'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      const u = f / fps, lon = face(u), fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin);
+      spin.rotation.y = -(lon + 90) * Math.PI / 180; tilt.rotation.x = (TILT + (cur.at[1] - TILT) * fe) * Math.PI / 180; cam.position.set(0, 0.05, 4.6 - 0.35 * fe); cam.lookAt(0, 0.05, 0); S3.updateMatrixWorld(true); R.render(S3, cam);
+      const bg = g.createRadialGradient(w * 0.42, h * 0.5, h * 0.1, w * 0.42, h * 0.5, w * 0.62); bg.addColorStop(0, '#1c0607'); bg.addColorStop(1, '#030303'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
       // the floor: rings under the globe, the race's names going round in them
-      g.save(); g.translate(w * 0.42, h * 0.9); g.scale(1, 0.22); g.strokeStyle = 'rgba(120,150,200,.14)'; for (const rr of [h * 0.62, h * 0.82, h * 1.05]) { g.lineWidth = q * 0.25; g.beginPath(); g.arc(0, 0, rr, 0, 7); g.stroke(); }
-      g.fillStyle = 'rgba(140,170,220,.10)'; g.font = `900 italic ${q * 5.2}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; let a = -2.3 + u * 0.03; for (const ch of words) { g.save(); g.rotate(a); g.translate(0, -h * 0.93); g.fillText(ch, 0, 0); g.restore(); a += 0.07; } g.restore();
+      g.save(); g.translate(w * 0.42, h * 0.9); g.scale(1, 0.22); g.strokeStyle = 'rgba(210,110,110,.13)'; for (const rr of [h * 0.62, h * 0.82, h * 1.05]) { g.lineWidth = q * 0.25; g.beginPath(); g.arc(0, 0, rr, 0, 7); g.stroke(); }
+      g.fillStyle = 'rgba(220,140,140,.09)'; g.font = `900 italic ${q * 5.2}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; let a = -2.3 + u * 0.03; for (const ch of words) { g.save(); g.rotate(a); g.translate(0, -h * 0.93); g.fillText(ch, 0, 0); g.restore(); a += 0.07; } g.restore();
+      // where the globe is on the screen, and where each race and board is (and how far round to the side we see)
+      tilt.getWorldPosition(cp); const pj = (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, see = (v) => { wv.copy(v); spin.localToWorld(wv); sp.copy(wv).sub(cp).normalize(); return sp.dot(tc.copy(cam.position).sub(wv).normalize()); };
+      const scr = (x) => see(x.v) > 0.05 ? pj(wv) : null;
+      for (const b of boards) { b.sv = see(b.v); b.p = pj(wv); if (b.at == null && b.sv > 0.3) b.at = Math.max(u, 0.5); b.r = b.at == null ? 0 : bcCl((u - b.at) / 0.65); b.k = bcCl((b.sv + 0.12) / 0.22); } /* (k: 1 in front of the globe, 0 behind it; between, going round its edge) */
+      { const m = q * 1.2, gap = q * 0.7; for (const b of lay) { b.bx = Math.min(w - bw - m, b.p[0] + q * 2.6); b.by = Math.max(m, Math.min(h - b.bh - m, b.p[1] - b.bh * 0.5)); }
+        for (let it = 0; it < 3; it++) for (let i = 0; i < lay.length; i++) for (let j = 0; j < i; j++) { const a = lay[j], b = lay[i]; if (a.r <= 0 || b.r <= 0 || Math.abs(a.bx - b.bx) >= bw + gap) continue; if (b.by < a.by + a.bh + gap) { const o = a.by + a.bh + gap - b.by; if (b.by + b.bh + o <= h - m) b.by += o; else a.by = Math.max(m, b.by - a.bh - gap); } } } /* (where two would cross, the one further south goes below, or the other above it) */
+      const board = (b, alpha) => { if (b.r <= 0 || alpha <= 0) return; const bx = b.bx, by = b.by, n = Math.ceil(b.bh / lh); g.save(); g.globalAlpha = alpha; g.setTransform(1, -0.07, 0, 1, bx, by);
+        if (b.r >= 1) g.drawImage(b.c, 0, 0); else for (let i = 0; i < n; i++) { const v = bcCl((b.r - i / n * 0.45) / 0.55), y = i * lh, sh = Math.min(lh, b.bh - y); if (v <= 0) continue; g.fillStyle = '#e10600'; /* (the red bars wipe it in, row after row, top to bottom: a bar shoots across, then the board comes in behind its end) */
+          if (v < 0.5) { const e = bcOut(v / 0.5); bar(g, bw * Math.max(0, e * 1.6 - 0.6), bw * e, y + sh * 0.36, sh * 0.28, 1); }
+          else { const e = bcOut((v - 0.5) / 0.5), x = bw * e; if (x > 0.5) g.drawImage(b.c, 0, y, x, sh, 0, y, x, sh); if (e < 1) bar(g, x, Math.min(bw, x + q * 1.2), y, sh, 1); } }
+        g.restore(); };
+      // behind the globe first (it hides them), the globe, then those in front of it with their lines
+      { const c0 = pj(cp), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), e0 = pj(cp.clone().addScaledVector(up, 1)), rr = Math.hypot(e0[0] - c0[0], e0[1] - c0[1]), hg = g.createRadialGradient(c0[0], c0[1], rr * 0.96, c0[0], c0[1], rr * 1.62);
+        hg.addColorStop(0, 'rgba(230,30,20,.46)'); hg.addColorStop(0.28, 'rgba(230,30,20,.2)'); hg.addColorStop(1, 'rgba(230,30,20,0)'); g.fillStyle = hg; g.fillRect(0, 0, w, h); } /* (the red glow round the globe, centred on it on the screen) */
+      const ord = boards.slice().sort((x, y) => x.sv - y.sv); for (const b of ord) if (b.k < 1) board(b, 1 - b.k);
       g.drawImage(R.domElement, 0, 0, w, h);
-      // where the globe is on the screen, and where each race is (and whether it's on the side we see)
-      tilt.getWorldPosition(cp); const pj = (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, [gx, gy] = pj(cp), dist = cam.position.distanceTo(cp), gr = Math.tan(Math.asin(1 / dist)) / Math.tan(cam.fov * Math.PI / 360) * h / 2;
-      const scr = (x) => { wv.copy(x.v); spin.localToWorld(wv); sp.copy(wv).sub(cp).normalize(); const see = sp.dot(cam.position.clone().sub(wv).normalize()); return see > 0.05 ? pj(wv) : null; };
-      // the region's board, a line from each of its races, meeting just off the globe
-      const j = Math.min(n - 1, Math.floor(u / P)), tau = u - j * P, inA = u < RT ? bcOut((tau - 0.38 * P) / 0.3) * (1 - bcCl((tau - (P - 0.3)) / 0.25)) : 0;
-      if (inA > 0) {
-        const Lr = L.filter(x => x.reg === regs[j]), lh = q * 1.95, bh = lh * Lr.length + q * 2.4, bw = w * 0.17, hub = [gx + gr + q * 1.8, gy], bx = hub[0] + q * 2.6, by = Math.max(q * 2, Math.min(h - bh - q * 4, gy - bh / 2)), ln = bcOut((tau - 0.45 * P) / 0.35);
-        g.globalAlpha = inA; g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = q * 0.09;
-        for (const x of Lr) { const s = scr(x); if (!s) continue; g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(s[0] + (hub[0] - s[0]) * ln, s[1] + (hub[1] - s[1]) * ln); g.stroke(); }
-        if (ln > 0.98) { g.beginPath(); g.moveTo(hub[0], hub[1]); g.lineTo(bx, by + bh * 0.55); g.stroke(); }
-        g.save(); g.setTransform(1, -0.07, 0, 1, bx + (1 - inA) * q * 3, by + q * 1.4); g.fillStyle = 'rgba(14,20,40,.92)'; g.fillRect(0, 0, bw, bh); g.fillStyle = '#e10600'; g.fillRect(bw - q * 0.18, 0, q * 0.18, bh); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; g.strokeRect(0, 0, bw, bh);
-        g.font = `700 ${q * 1.32}px "Consolas", "Lucida Console", monospace`; g.letterSpacing = `${q * 0.06}px`; g.textBaseline = 'middle'; g.textAlign = 'left';
-        Lr.forEach((x, k) => { g.fillStyle = x === cur ? '#ff2a1a' : B.sprint && !x.sprint ? '#5d6370' : '#f2f2f2'; g.fillText(x.name, q * 1.2, q * 1.6 + lh * (k + 0.5)); }); g.restore(); g.letterSpacing = '0px'; g.globalAlpha = 1; /* (a Sprint's: the races without a sprint grey) */
-      }
+      for (const b of ord) { if (b.k <= 0 || b.r <= 0) continue; const ln = bcOut(b.r / 0.5), hub = b.p, bx = b.bx, ly = Math.max(b.by + q * 0.8, Math.min(b.by + b.bh - q * 0.8, hub[1])); g.save(); g.globalAlpha = b.k; g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = q * 0.09; g.beginPath();
+        for (const x of b.xs) { const s2 = scr(x); if (!s2) continue; g.moveTo(s2[0], s2[1]); g.lineTo(s2[0] + (hub[0] - s2[0]) * ln, s2[1] + (hub[1] - s2[1]) * ln); } if (ln > 0.98) { g.moveTo(hub[0], hub[1]); g.lineTo(bx, ly); } g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(hub[0], hub[1], q * 0.22 * ln, 0, Math.PI * 2); g.fill(); g.restore(); board(b, b.k); }
       // on to this race: it pulses, and its round, country and place come in
-      if (u > RT) { const s = scr(cur); if (s) { const pu = (u * 1.5) % 1; g.beginPath(); g.arc(s[0], s[1], q * (0.6 + pu * 2.4), 0, Math.PI * 2); g.strokeStyle = `rgba(255,255,255,${(1 - pu) * fe})`; g.lineWidth = q * 0.2; g.stroke(); } }
+      if (u > RT) { const s2 = scr(cur); if (s2) { const pu = (u * 1.5) % 1; g.beginPath(); g.arc(s2[0], s2[1], q * (0.6 + pu * 2.4), 0, Math.PI * 2); g.strokeStyle = `rgba(255,255,255,${(1 - pu) * fe})`; g.lineWidth = q * 0.2; g.stroke(); } }
       const ta = bcOut((u - RT - 1.2) / 0.5); if (ta > 0) { g.globalAlpha = ta; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#e10600'; g.font = `600 ${1.5 * q}px ${font}`; g.fillText(`ROUND ${cal.indexOf(cur.r) + 1}`.split('').join(' '), w / 2, h * 0.74);
         g.fillStyle = '#fff'; g.font = `900 italic ${6 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = q; g.fillText(B.country, w / 2, h * 0.82); g.shadowBlur = 0; g.fillStyle = '#bbb'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(up2(B.city).split('').join(' '), w / 2, h * 0.89);
         if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${1.8 * q}px ${font}`; g.fillText('SPRINT', w / 2, h * 0.94); } g.globalAlpha = 1; }
@@ -311,16 +319,16 @@ function tyDraw(g, W, H, B, v) {
   g.drawImage(c, 0, 0);
 }
 /** Where the tops of the three standing tyres are in a w × h picture at t (for the boxes over them), or null. */
-function tyView(t, w, h) {
-  const W = R3.world, Y = W?.ty; if (!Y) return null; const c = tyCam(W, Math.max(t, TY_STOP)), cam = TY.cam ||= new THREE.PerspectiveCamera();
+function tyView(t, W0, H0, T = null) {
+  const W = R3.world, Y = W?.ty; if (!Y) return null; const c = tyCam(W, Math.max(t, TY_STOP)), cam = TY.cam ||= new THREE.PerspectiveCamera(), w = T?.w || W0, h = T?.h || H0, fit = T && (T.w !== W0 || T.h !== H0) ? preFit(w, h, W0, H0) : (p) => p; /* (T: the pictures made beforehand, fitted to this one as they're drawn) */
   cam.fov = c.fov; cam.aspect = w / h; cam.near = 0.12; cam.far = 3000; cam.position.set(c.x, c.y, c.z); cam.up.set(0, 1, 0); cam.lookAt(c.l); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-  return [0, 1, 2].map(k => { const p = Y.at(Y.d0 + (k - 1) * 1.05), v = new THREE.Vector3(p.x, p.y + Y.r * 2, p.z).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; });
+  return [0, 1, 2].map(k => { const p = Y.at(Y.d0 + (k - 1) * 1.05), v = new THREE.Vector3(p.x, p.y + Y.r * 2, p.z).project(cam); return fit([(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]); });
 }
 /** The tyres' graphics over the 3D, t seconds in: the compounds on the scale from softest to hardest, then a box over each tyre. */
 function tyOver(g, W, H, B, t) {
   const u = (t - TY_STOP + 0.1) / 2.4, fade = 1 - bcCl((t - (tyLen() - TY_DIVE - 0.5)) / 0.45); if (u <= 0 || fade <= 0) return;
   const q = bcQ(W, H), font = bcFont(), cl = bcCl, out = bcOut, COL = ['#e8002d', '#f5c518', '#eef0f3'], NAME = ['SOFT', 'MEDIUM', 'HARD'], TAG = [['FASTEST', '#2fb35a', '#fff'], ['BALANCED', '#f5c518', '#111'], ['LONG LASTING', '#d6d9de', '#111']], cs = B.tyres || [], pace = B.tyPace || [];
-  const P = tyView(t, W, H) || [[W * 0.3, H * 0.5], [W * 0.5, H * 0.5], [W * 0.7, H * 0.5]];
+  const P = tyView(t, W, H, B.ty) || [[W * 0.3, H * 0.5], [W * 0.5, H * 0.5], [W * 0.7, H * 0.5]];
   g.save(); g.globalAlpha = fade; const v = g.createLinearGradient(0, 0, 0, H); v.addColorStop(0, 'rgba(8,10,16,.35)'); v.addColorStop(0.35, 'rgba(8,10,16,0)'); g.fillStyle = v; g.fillRect(0, 0, W, H); /* (a little darker at the top, where the graphics are) */
   // the compounds chosen, on the scale from softest to hardest
   const a = out(u / 0.25), bw = Math.min(W * 0.52, q * 52), bx = (W - bw) / 2, by = H * 0.045 - (1 - a) * H * 0.2, th = q * 2.53, ph = q * 5.34; g.globalAlpha = fade * cl(u / 0.15);

@@ -131,6 +131,7 @@ function prPlanOf(B, sc, d, seed = 0) {
  */
 function prRun(B, sc, seed, fix = null) {
   // (fix: { seed, upto }: the laps before upto as they went in that run, the rest with this run's luck)
+  // (sc.from: { l0, cars: { d: { laps, stops, c, age, fuel, out, outAt, ends } } }: a race carried on from where a recording stops, each car's laps up to there as they really went; reconstruct.js)
   let cur = 0; const sd = () => fix && cur < fix.upto ? fix.seed : seed; const n = B.n, R = (...k) => prRand(sd(), ...k), N = (...k) => prGauss(sd(), ...k);
   const wl = prWeatherLaps(B, sc); const ev = [...(sc.ev || [])];
   // random safety cars and VSCs (and retirements) for this run, where they're on
@@ -152,9 +153,11 @@ function prRun(B, sc, seed, fix = null) {
     // a plan the user hasn't set: each stop a lap or two either way, as teams spread out (the same for this driver in every run)
     if (!sc.plan[d]) { let prev = 0; for (const [j, e] of ends.entries()) { const u = prRand(7, 'jit', d, j); let w = 0, dk = 0; for (const [k, p] of RIVAL_JITTER) { w += p; if (u < w) { dk = k; break; } } e.lap = Math.max(prev + 2, Math.min(n - 2, e.lap + dk)); prev = e.lap; } }
     // kn: the stop laps the others know of (its fastest plan, then, once it's stopped, what it has left)
-    return { d, k, runs: B.drivers[d].runs, c: P.seq[0], age: 0, fuel: B.fuel0, t: k * PR_SLOT, out: 0, laps: [], stops: [], ends, kn: ends.map(e => e.lap), calls: [], pace: sc.pace[d] || 0, mode: sc.mode[d] || '', fw: 0, pen: 0, failed: new Map() };
+    const x = { d, k, runs: B.drivers[d].runs, c: P.seq[0], age: 0, fuel: B.fuel0, t: k * PR_SLOT, out: 0, laps: [], stops: [], ends, kn: ends.map(e => e.lap), calls: [], pace: sc.pace[d] || 0, mode: sc.mode[d] || '', fw: 0, pen: 0, failed: new Map() };
+    const F0 = sc.from?.cars?.[d]; if (F0) { Object.assign(x, { c: F0.c, age: F0.age, fuel: F0.fuel, laps: F0.laps.map(q => ({ ...q })), stops: F0.stops.map(q => ({ ...q })), done: F0.laps.length, out: F0.out || 0, outAt: F0.outAt, ends: F0.ends.map(e => ({ ...e })) }); if (x.laps.length) x.t = x.laps[x.laps.length - 1].t; x.kn = x.ends.map(e => e.lap); } /* (its laps so far as they went; the race goes on from there) */
+    return x;
   });
-  let order = cars.map((_, k) => k); let wet = PR_WET[wl[1]] ?? 0; const passes = [];
+  let order = cars.map((_, k) => k); if (sc.from) { const l0 = sc.from.l0, tAt = (x) => x.laps[l0 - 1]?.t ?? Infinity; order.sort((a, b) => (cars[a].out ? 1 : 0) - (cars[b].out ? 1 : 0) || tAt(cars[a]) - tAt(cars[b])); } /* (as they ran when it was carried on) */ let wet = PR_WET[wl[1]] ?? 0; const passes = [];
   const lifeOf = (x, c) => x.runs[c]?.life || 30, wearOf = (x, c) => x.runs[c]?.wear ?? (WEAR_LIMIT / lifeOf(x, c));
   const baseOf = (x, c) => x.runs[c] ? x.runs[c].base : (x.runs[17] || Object.values(x.runs)[0]).base + (c === 7 ? 6000 : 9000);
   const degOf = (x, c) => x.runs[c]?.deg ?? 40;
@@ -198,12 +201,12 @@ function prRun(B, sc, seed, fix = null) {
     }
     return null;
   };
-  for (let l = 1; l <= n; l++) {
+  for (let l = sc.from ? sc.from.l0 + 1 : 1; l <= n; l++) {
     cur = l; const fl = flag[l]; const target = PR_WET[wl[l]] ?? 0; wet = target > wet ? wet + (target - wet) * 0.35 : Math.max(target, wet - 0.07);
     const leaderT = Math.min(...order.filter(k => !cars[k].out).map(k => cars[k].t)); const boxBusy = new Set(); // (teams with a car stopping this lap)
     const T0 = cars.map(y => y.t), run0 = order.filter(k => !cars[k].out); // (where everyone was at the start of the lap, for the strategy calls)
     for (const k of order) {
-      const x = cars[k]; if (x.out) continue;
+      const x = cars[k]; if (x.out) continue; if (l <= (x.done || 0)) { const q = x.laps[l - 1]; x.t = q.t; x.lapMs = q.ms; x.stop = null; x.fixed = true; continue; } x.fixed = false; /* (a lap it really drove: as it went) */
       for (const e of evAt(l, x.d)) { if (e.kind === 'mode') x.mode = e.v || ''; if (e.kind === 'pace') x.pace = e.v || 0; if (e.kind === 'retire') { x.out = l; x.outAt = R('dnfp', x.d); } if (e.kind === 'pen') x.pen += e.s === 'dt' ? 0 : (e.s || 5) * 1000; if (e.kind === 'pen' && e.s === 'dt') x.dt = true; if (e.kind === 'wing') x.fw = 1; if (e.kind === 'pit') x.forcePit = e.c || null; }
       if (x.out) continue;
       // the lap on its own
@@ -251,7 +254,7 @@ function prRun(B, sc, seed, fix = null) {
       let j = a;
       while (j > 0) {
         const X = cars[run[j]], Y = cars[run[j - 1]]; if (X.t >= Y.t) break;
-        if (X.stop || Y.stop) { [run[j], run[j - 1]] = [run[j - 1], run[j]]; j--; continue; }
+        if (X.stop || Y.stop || X.fixed || Y.fixed) { [run[j], run[j - 1]] = [run[j - 1], run[j]]; j--; continue; }
         if (fl) { X.t = Y.t + 250; break; }
         const key = `${Y.d}:${X.stops.length}:${Y.stops.length}`, at = X.failed.get(key), go = at == null || l - at >= RETRY_LAPS;
         const pe = 1 - Math.pow(1 - B.pass, Math.max(0.4, Math.min(3, (Y.lapMs - X.lapMs) / 500)));
@@ -263,7 +266,7 @@ function prRun(B, sc, seed, fix = null) {
     if (fl === 1 && flag[l - 1] !== 1) for (let j = 1; j < run.length; j++) cars[run[j]].t = Math.max(cars[run[j - 1]].t + 600 + R('bunch', l, j) * 500, Math.min(cars[run[j]].t, cars[run[j - 1]].t + 600 + R('bunch', l, j) * 500));
     if (fl === 3) for (let j = 0; j < run.length; j++) { const x = cars[run[j]]; x.t = cars[run[0]].t + j * PR_SLOT; const nx = x.ends[0]?.c || x.c; if (DRY.includes(x.c) && DRY.includes(nx) && nx !== x.c) { x.ends.shift(); } x.c = DRY.includes(nx) || !DRY.includes(x.c) ? nx : x.c; x.age = -1; x.red = l; }
     order = [...run, ...outs];
-    run.forEach((k, j) => { const x = cars[k]; x.laps.push({ ms: Math.round(x.lapMs), t: Math.round(x.t), c: x.stop ? x.stop.from : x.c, age: x.age, wear: Math.min(100, x.age * wearOf(x, x.c)), fuel: x.fuel, pos: j + 1, flag: fl });
+    run.forEach((k, j) => { const x = cars[k]; if (x.fixed) { x.laps[l - 1].pos = j + 1; return; } x.laps.push({ ms: Math.round(x.lapMs), t: Math.round(x.t), c: x.stop ? x.stop.from : x.c, age: x.age, wear: Math.min(100, x.age * wearOf(x, x.c)), fuel: x.fuel, pos: j + 1, flag: fl });
       if (x.stop && !x.stop.dtOnly) { x.c = x.stop.c; x.age = 0; } else x.age++; x.fuel = Math.max(0, x.fuel - B.fuelBurn * (fl ? 0.55 : 1)); x.stop = null; });
     void leaderT;
   }
@@ -337,7 +340,7 @@ function prRecording(B, sim, geo) {
   const flagAt = (lap) => { const p = sim.periods.find(q => lap >= q.from && lap <= q.to); return p ? (p.kind === 'vsc' ? 2 : 1) : 0; };
   let lastW = -1;
   // a sample a second, and more round the moments a car stops in its box and is let go (so it slows into it, stands there for just the stop, and pulls away)
-  const times = [...new Set([...Array.from({ length: Math.floor(end / (PR_STEP * 1000)) + 1 }, (_, k) => k * PR_STEP * 1000), ...ids.flatMap(d => sim.cars[d].stops.filter(q => q.at).flatMap(q => [...[-2, -1.5, -1, -0.5, -0.25, 0].map(k => Math.round((q.at.Ts + k) * 1000)), ...[0, 0.25, 0.5, 1, 1.5, 2].map(k => Math.round((q.at.Te + k) * 1000))]))])].filter(T => T >= 0 && T <= end).sort((x, y) => x - y);
+  const times = [...new Set([...Array.from({ length: Math.floor(end / (PR_STEP * 1000)) + 1 }, (_, k) => k * PR_STEP * 1000), ...ids.flatMap(d => sim.cars[d].stops.filter(q => q.at).flatMap(q => [...[-2, -1.5, -1, -0.5, -0.25, 0].map(k => Math.round((q.at.Ts + k) * 1000)), ...[0, 0.25, 0.5, 1, 1.5, 2].map(k => Math.round((q.at.Te + k) * 1000))])), ...(geo.extra || [])])].filter(T => T >= 0 && T <= end).sort((x, y) => x - y);
   for (const T of times) {
     const P = ids.map(d => ({ d, D: at(d, T) }));
     P.sort((a, b) => b.D - a.D || sim.cars[a.d].start - sim.cars[b.d].start);

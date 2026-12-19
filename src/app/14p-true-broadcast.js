@@ -186,11 +186,11 @@ function tbToggle() {
   R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;
 }
 
-/** A decider's title showdown (the title fight's graph with its races, the permutations, the hashtag), filmed out of sight into pictures for the opening: { fps, w, h, frames, dur }, or null. Kept on this PC. */
+/** A decider's title showdown (the gantry, the title fight with every race the contenders won, the gantry again as they race away), filmed out of sight into pictures for the opening: { fps, w, h, frames, dur }, or null. Kept on this PC. */
 async function tbShowdown(s, B, w, h, say) {
-  const key = `tbsd:3:${s.index}:${B.ri}:${w}x${h}:${activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.results?.length).length}`;
+  const tail = `${s.index}:${B.ri}:${w}x${h}:${activeRounds(s).filter(r => s.weekends[r.id]?.sessions?.R?.results?.length).length}`, key = `tbsd:4:${tail}`; mtDel(`tbsd:3:${tail}`).catch(() => { }); OP3.mem.delete(`tbsd:3:${tail}`); /* (the one before, with the permutations: not kept) */
   return op3Keep(key, async () => {
-    const SDp = await sdParts(s, 0, (t) => say?.(t)).catch(e => { console.warn('showdown', e); return null; }); if (!SDp?.parts?.length) return null;
+    const SDp = await sdParts(s, 0, (t) => say?.(t), { race: true }).catch(e => { console.warn('showdown', e); return null; }); if (!SDp?.parts?.length) return null;
     const host = document.createElement('div'); host.className = 'r3 clip'; host.dataset.r3mode = 'clip'; host.style.cssText = `position:fixed;left:${-w - 200}px;top:0;width:${w}px;height:${h}px;pointer-events:none;`;
     document.body.appendChild(host); clipEnd(); R3.host = host; const frames = [];
     try {
@@ -218,7 +218,7 @@ async function tbOpenStart() {
     const box = R3.el?.parentElement, note = document.createElement('div'); note.className = 'tb-prep'; note.innerHTML = '<b>Pre-rendering the opening</b><i></i><small>Getting ready…</small>'; box?.appendChild(note); const say = (x) => { note.lastChild.textContent = x; }; /* (dims the screen: the pictures are made in the 3D under it) */
     try {
       try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
-      if (B.decider) { try { B.sd = await tbShowdown(rp.s, B, 1920, 1080, say); } catch (e) { console.warn('showdown', e); B.sd = null; } if (TB.open !== O) return; if (B.sd) { head += B.sd.dur; B.head = head; } } /* (a decider: the title showdown before the logo, as the extended highlights have it) */
+      if (B.decider) { try { B.sd = await tbShowdown(rp.s, B, 1920, 1080, say); } catch (e) { console.warn('showdown', e); B.sd = null; } if (TB.open !== O) return; if (B.sd) { head = dl + B.sd.dur + OP3.logo; B.head = head; } } /* (a decider: the title showdown after the title sequence, then the logo in 3D diving into the intro, as the extended highlights have it) */
       if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const wait = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
       while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
       const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the full-screen size, 1080 high at most: sharp in full screen, scaled down in the window) */
@@ -231,10 +231,11 @@ async function tbOpenStart() {
     B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl);
     const S = O.segs; for (const sh of B.titlePlan) S.push(sh.noir ? { at: sh.t0, to: sh.t1, gfx: 'bc-noir', shot: sh.noir.j, from: 0 } : { at: sh.t0, to: sh.t1, gfx: 'bc-title', from: sh.t0 });
     const room = S.length ? S[S.length - 1].to : 0; if (room < dl - 0.01) S.push({ at: room, to: dl, gfx: 'bc-title', from: room });
-    const pole = rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, g0 = head + B.lens.intro;
-    S.push(...(B.sd ? [{ at: dl, to: dl + B.sd.dur, sd: true, from: 0 }] : []), { at: head - BC.logo, to: head, gfx: 'bc-logo', from: 0 }, { at: head, to: head + BCI.air, gfx: 'bc-intro', from: 0 }, { at: head + BCI.air, to: g0, air: true, i: pole, from: 0 }, { at: g0, to: g0 + B.lens.grid, gfx: 'bc-grid', from: 0 });
+    const ic = B.sd ? BCI.card : 0, pole = rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, g0 = head + B.lens.intro - ic; B.ic = ic; /* (a decider: the intro from its title card, the 3D logo having been its logo) */
+    S.push(...(B.sd ? [{ at: dl, to: dl + B.sd.dur, sd: true, from: 0 }, { at: dl + B.sd.dur, to: head, gfx: 'bc-sdlogo', from: 0 }] : [{ at: head - BC.logo, to: head, gfx: 'bc-logo', from: 0 }]), { at: head, to: head + BCI.air - ic, gfx: 'bc-intro', from: ic }, { at: head + BCI.air - ic, to: g0, air: true, i: pole, from: 0 }, { at: g0, to: g0 + B.lens.grid, gfx: 'bc-grid', from: 0 });
     O.B = B; O.dur = g0 + B.lens.grid; O.pole = pole;
-    const song = (T0 || T1) ? bcSong(T0, T1, { ...B.lens, head }, { dur: O.dur, end: null }) : null;
+    const TS = B.sd ? await thSdSong() : null; if (TB.open !== O || RP !== rp) return;
+    const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, intro: B.lens.intro - ic, head, dl, sdT: TS }, { dur: O.dur, end: null }) : null;
     if (song) { const ctx = O.ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = song; gn.gain.value = sndSongGain(song) * thVol(); src.connect(gn).connect(ctx.destination); O.src = src; src.start(ctx.currentTime + 0.05); O.c0 = ctx.currentTime + 0.05; }
     else O.p0 = performance.now();
     O.loading = false; RP.playing = false; tbOpenUi(); requestAnimationFrame(tbOpenFrame);
@@ -257,7 +258,7 @@ function tbOpenFrame() {
       if (s.gfx === 'bc-noir' || s.sd) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); if (s.sd) { preDraw(g, W, H, O.B.sd.frames, u * O.B.sd.fps); } else { const sh = R?.shots[s.shot]; if (sh) preDraw(g, W, H, sh.frames, u * R.fps); } }
       else { if (s.gfx === 'bc-intro' && O.gt && u >= BCI.track && u < BCI.tyres) { g.fillStyle = '#15171c'; g.fillRect(0, 0, W, H); preDraw(g, W, H, O.gt.frames, (u - BCI.track) * O.gt.fps); } bcDraw(g, W, H, O.B, s.gfx, u); } }
     else if (s.air && t > s.to - BC.cover) bcBars(g, W, H, (t - (s.to - BC.cover)) / BC.cover, '#e10600', '#e10600'); /* (red bars close over the Turn 1 shot; they open on the grid) */
-    { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); if (nx?.sd && O.B.sd) for (const b of O.B.sd.frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
+    { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); if (nx?.sd && O.B.sd) for (const b of O.B.sd.frames.slice(0, 8)) preBitmap(b); if (nx?.gfx === 'bc-sdlogo' && O.B.lg) for (const b of O.B.lg.frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
       if (s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); for (const [S, at] of [[O.B.globe, BCI.globe], [O.gt, BCI.track], [O.B.ty, BCI.tyres]]) if (S && u > at - 1.2 && u < at) for (const b of S.frames.slice(0, 8)) preBitmap(b); } } } /* (the next set's first pictures read ahead) */
   R3.dirty = true; requestAnimationFrame(tbOpenFrame);
 }

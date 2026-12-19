@@ -219,8 +219,8 @@ function socPosts(c, s) {
     if (x.kind === 'title') out.push(...socChampions(c, s, x));
     // the race's highlights, from its recording
     if (x.kind === 'race' && x.i === rounds.length - 2) { const sd = sdPost(c, s, x); if (sd) out.push(sd); } // (F1's title showdown video, when the final race decides it)
-    if (x.kind === 'sprint' && x.r && reelKey(s, x.r, 'SPR')) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `SPRINT HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)} Sprint${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2, kind: 'sprint', reel: { rid: x.r.id, k: 'SPR' }, winner: x.subject || null });
-    if (x.kind === 'race' && x.r && reelKey(s, x.r)) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `RACE HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)}${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2.4, kind: 'race', reel: { rid: x.r.id }, winner: x.subject || null });
+    if (x.kind === 'sprint' && x.r && reelKey(s, x.r, 'SPR', true)) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `SPRINT HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)} Sprint${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2, kind: 'sprint', reel: { rid: x.r.id, k: 'SPR' }, winner: x.subject || null });
+    if (x.kind === 'race' && x.r && reelKey(s, x.r, 'R', true)) out.push({ id: 'hl:' + x.id, seq: (x.seq ?? 0) + 0.045, i: x.i, r: x.r, acct: socAcct(c, s, 'f1'), text: `RACE HIGHLIGHTS 🎥 Every big moment from the ${gpTitle(x.r)}${x.subject ? `, as ${lastName(gName(s, x.subject))} takes the win` : ''} 🍿 ${socTag(x.r)}`, weight: 2.4, kind: 'race', reel: { rid: x.r.id }, winner: x.subject || null });
   }
   // fans' own takes, a few a weekend
   for (let i = 0; i < roundsDone(s); i++) for (const fp of socFanPosts(c, s, i)) out.push(fp);

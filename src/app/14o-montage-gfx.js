@@ -215,9 +215,11 @@ function tsDraw(g, W, H, D, at) {
   night, each a contender's win (the WINNER panel, the race playing beside it), the light trails flying past in front;
   the points graph on its own, its lines growing race by race (a value by each point, the POINTS box at their ends, the
   race numbers big along the floor); the light cars racing down a wet road past the screens, the leader a little ahead.
-  The last graph has the names, up to the decider; then the road, empty.
+  Every race a contender won has its screen, playing its moment. The last graph has the names, up to the decider; then
+  the road, empty (the post's), or, before the race itself, the gantry again: the lights go out and the light cars race
+  away under it.
 */
-const TFX = { open: 1.9, scr: 3, pic: 2, light: 2.2, end: 3.2, road: 1.8, max: 5, gap: 6 }; // s: the cars under the gantry, a screen with its race, a screen with a picture, a light-car shot, the last graph, the empty road; screens at most; m between races on the graph
+const TFX = { open: 1.9, scr: 3, scrMany: 2.6, pic: 2, light: 2.2, end: 3.2, road: 1.8, gend: 3.8, gap: 6 }; // s: the cars under the gantry, a screen with its race (with many of them), a screen with a picture, a light-car shot, the last graph, the empty road, the gantry at the end; m between races on the graph
 const tfWords = (tag) => String(tag || '').replace(/^#/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); // (#HistoryAwaits: HISTORY AWAITS)
 /** A colour as [r, g, b], mixed toward white by k. */
 function tfMix(c, k = 0) {
@@ -262,12 +264,13 @@ function tfNight(g, W, H, P, o = {}) {
 function tfGateCv(D, words) {
   if (D.gateCv?.words !== words) { const font = bcFont(), a = document.createElement('canvas'); a.width = 1200; a.height = 140; const g = a.getContext('2d'); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 112px ${font}`; g.shadowColor = 'rgba(205,222,255,.85)'; g.shadowBlur = 16; g.fillText(words, 600, 74, 1150);
     const b = document.createElement('canvas'); b.width = 600; b.height = 280; const h = b.getContext('2d'); h.fillStyle = '#060607'; h.fillRect(0, 0, 600, 280); if (D.mark) { const mh = 78, mw = Math.min(300, mh * D.mark.width / D.mark.height), mh2 = mw * D.mark.height / D.mark.width; h.drawImage(D.mark, 300 - mw / 2, 18 + (mh - mh2) / 2, mw, mh2); }
+    const b0 = document.createElement('canvas'); b0.width = 600; b0.height = 280; b0.getContext('2d').drawImage(b, 0, 0); /* (the lights out: drawn before they're lit) */ const h0 = b0.getContext('2d'); for (let j = 0; j < 5; j++) for (let r = 0; r < 2; r++) { h0.fillStyle = '#1a1b20'; h0.beginPath(); h0.arc(100 + j * 100, 152 + r * 72, 26, 0, Math.PI * 2); h0.fill(); }
     for (let j = 0; j < 5; j++) for (let r = 0; r < 2; r++) { h.fillStyle = '#ff2a12'; h.shadowColor = '#ff2000'; h.shadowBlur = 24; h.beginPath(); h.arc(100 + j * 100, 152 + r * 72, 26, 0, Math.PI * 2); h.fill(); }
-    D.gateCv = { words, a, b }; }
+    D.gateCv = { words, a, b, b0 }; }
   return D.gateCv;
 }
-/** The gantry across the road at z = GZ (refl: its reflection in the wet road). */
-function tfGantry(g, P, D, GZ, words, refl) {
+/** The gantry across the road at z = GZ (refl: its reflection in the wet road; out: its start lights out). */
+function tfGantry(g, P, D, GZ, words, refl, out = false) {
   const s = refl ? -1 : 1, A = refl ? 0.2 : 1, q = (x0, x1, y0, y1, z, fill) => tfPolyD(g, P, [[x0, y0 * s, z], [x1, y0 * s, z], [x1, y1 * s, z], [x0, y1 * s, z]], fill, A), C = tfGateCv(D, words);
   q(-13.8, -12.9, 0, 10.8, GZ, '#171a21'); q(12.9, 13.8, 0, 10.8, GZ, '#171a21'); q(-13.8, 13.8, 9.5, 10.9, GZ, '#1e2129');
   { const ar = (x) => 10.9 + 1.5 * (1 - (x / 13.8) ** 2), pts = []; for (let i = 0; i <= 24; i++) { const x = -13.8 + i * 27.6 / 24; pts.push([x, ar(x)]); } /* (the arch over it, a truss) */
@@ -275,7 +278,7 @@ function tfGantry(g, P, D, GZ, words, refl) {
     ln(pts, 0.32); for (const x of [-9.2, 0, 9.2]) ln([[x - 1.4, 10.9], [x, ar(x)], [x + 1.4, 10.9]], 0.2); g.restore(); } q(-12.6, 12.6, 6.3, 9.5, GZ - 0.05, '#0a0b0f');
   tfQuad(g, P, [-12.2, 9.4 * s, GZ - 0.1], [12.2, 9.4 * s, GZ - 0.1], [-12.2, 6.4 * s, GZ - 0.1], [12.2, 6.4 * s, GZ - 0.1], C.a, A, 12);
   q(-12.6, 12.6, 6.08, 6.26, GZ - 0.1, 'rgba(235,240,255,.85)'); q(-3.05, 3.05, 3.2, 6.05, GZ - 0.05, '#050506');
-  tfQuad(g, P, [-2.9, 5.95 * s, GZ - 0.1], [2.9, 5.95 * s, GZ - 0.1], [-2.9, 3.3 * s, GZ - 0.1], [2.9, 3.3 * s, GZ - 0.1], C.b, A, 4);
+  tfQuad(g, P, [-2.9, 5.95 * s, GZ - 0.1], [2.9, 5.95 * s, GZ - 0.1], [-2.9, 3.3 * s, GZ - 0.1], [2.9, 3.3 * s, GZ - 0.1], out ? C.b0 : C.b, A, 4);
   g.save(); g.globalCompositeOperation = 'lighter'; for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) { const p = P(sx * (4.3 + i * 1.45), (5.7 - i * 0.16) * s, GZ - 0.2); if (p) tfGlow(g, p[0], p[1], Math.min(P.FL * 0.6 / p[2], 60), [255, 255, 255], A); } g.restore();
 }
 /** A light car where it is (x, z: heading down the road), in 3D with the shot's camera, with its reflection and the glow of its colour under it. */
@@ -299,17 +302,16 @@ function tfTrails(g, P, c, col, len = 60, col2 = null) {
 /** The title scene's plan, from at (s): its shots in D.plan; the video's parts (a screen's race read in its part). [part] */
 function tfShotPlan(D, at) {
   const N = D.last + 1, cl = (v, a, b) => Math.max(a, Math.min(b, v));
-  const pick = (k) => { const L = []; for (let b = 0; b < k; b++) { const inn = D.screens.filter(sc => sc.j >= b * N / k && sc.j < (b + 1) * N / k && !L.includes(sc)).sort((a, b2) => b2.rank - a.rank || b2.j - a.j); if (inn[0]) L.push(inn[0]); } return L; };
-  const F = pick(Math.min(D.screens.length, TFX.max)).sort((a, b) => a.j - b.j), G = [];
-  for (let i = 0; i < F.length;) { const n = F.length > 3 && G.length % 2 === 0 && F.length - i > 1 ? 2 : 1; G.push(F.slice(i, i + n)); i += n; } // (a screen or two, then the graph on to the next one's race)
+  const F = D.screens.slice().sort((a, b) => a.j - b.j), nF = F.length, gs = nF <= 3 ? 1 : nF <= 8 ? 2 : 3, G = []; /* (every win, each with its moment: a few screens, then the graph on to the next one's race) */
+  for (let i = 0; i < nF; i += gs) G.push(F.slice(i, i + gs));
   const S = []; let t = 0, ns = 0, nl = 0, xa = 0; const add = (o) => { o.t0 = t; t += o.len; o.t1 = t; S.push(o); };
   add({ type: 'light', cam: 0, len: TFX.open, x: 0 });
   G.forEach((grp, gi) => {
-    for (const sc of grp) add({ type: 'scr', sc, cam: ns++ % 3, len: sc.m ? TFX.scr : TFX.pic });
+    for (const sc of grp) add({ type: 'scr', sc, cam: ns++ % 3, len: sc.m ? (nF > 8 ? TFX.scrMany : TFX.scr) : TFX.pic });
     if (gi === G.length - 1) return; const xb = cl(G[gi + 1][0].j, xa + 1, N); add({ type: 'graph', xa, xb, len: cl(1.5 + (xb - xa) * 0.14, 1.9, 3) }); xa = xb;
     if (gi % 2 === 0) add({ type: 'light', cam: 1 + nl++ % 4, len: TFX.light, x: xa });
   });
-  add({ type: 'graph', xa, xb: N, len: TFX.end, fin: true }); add({ type: 'road', len: TFX.road });
+  add({ type: 'graph', xa, xb: N, len: TFX.end, fin: true }); if (D.race) add({ type: 'gend', len: TFX.gend }); else add({ type: 'road', len: TFX.road }); /* (before the race itself: back to the gantry, the lights going out) */
   D.plan = { t0: at, len: t, N, shots: S }; D.snap = new Map(); D.faces = new Map();
   const out = []; let tp = 0; const gap = (t1) => { if (t1 - tp > 1e-3) out.push({ gfx: 'tfs', from: 0, to: t1 - tp, at: at + tp, label: '' }); tp = t1; };
   for (const sh of S) { const m = sh.type === 'scr' && sh.sc.m; if (!m) continue; gap(sh.t0); const from = Math.max(0, Math.min(m.dur - sh.len, m.t - sh.len * (m.kind === 'finish' ? 0.75 : 0.6))); out.push({ key: m.key, si: m.si, rid: m.rid, k: 'R', ri: m.ri, from, to: from + sh.len, t: m.t, i: m.i, at: at + sh.t0, label: '', tfs: true, scr: sh.sc }); tp = sh.t1; }
@@ -319,7 +321,7 @@ function tfShotPlan(D, at) {
 function tfSceneDraw(g, W, H, D, at, src) {
   const P0 = D.plan; if (!P0?.shots) return; const t = Math.max(0, Math.min(P0.len - 1e-3, at - P0.t0)), sh = P0.shots.find(x => t < x.t1) || P0.shots[P0.shots.length - 1], u = t - sh.t0;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  if (sh.type === 'scr') tfScreenDraw(g, W, H, D, sh, u, src); else if (sh.type === 'graph') tfGraphDraw(g, W, H, D, sh, u); else if (sh.type === 'light') tfLightDraw(g, W, H, D, sh, u); else tfRoadDraw(g, W, H, D, sh, u);
+  if (sh.type === 'scr') tfScreenDraw(g, W, H, D, sh, u, src); else if (sh.type === 'graph') tfGraphDraw(g, W, H, D, sh, u); else if (sh.type === 'light') tfLightDraw(g, W, H, D, sh, u); else if (sh.type === 'gend') tfGateEndDraw(g, W, H, D, sh, u); else tfRoadDraw(g, W, H, D, sh, u);
   g.restore();
 }
 /** A screen's face, its frame round it: the WINNER panel (the race, the winner's colour, their picture), the race beside it (live, or as it was last seen, or the winner's picture). Kept until it changes. */
@@ -427,15 +429,7 @@ function sdGateDraw(g, W, H, V, u) {
   const n0 = Math.min(5, (V.cols || []).length), dz = n0 <= 2 ? 6.2 : n0 <= 3 ? 7.4 : 8.8; /* (behind the cars: near enough for two to fill the picture, back far enough for five) */
   const c0 = [0, 1.3, GZ - 4.6 - dz - 1.6 + k1 * 1.6], d0 = GZ - c0[2], pit = Math.atan(11.3 / d0) - Math.atan(0.45 / 0.85); /* (looking up just enough for the gantry's top to be in the picture) */
   const cp = lp(c0, [0, 4.9, GZ - 6.5], e2), ct = lp([0, c0[1] + Math.tan(pit) * (d0 + 20), GZ + 20], [0, 4.75, GZ], e2), P = tfCam(W, H, cp, ct, H * 0.85);
-  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfNight(g, W, H, P, { lamps: false });
-  // the straight beyond it: the pit buildings each side, low, their garages lit; lamps along it, each a long upright bar of light in the wet road, behind the cars
-  tfPolyD(g, P, [[-11.5, 0, GZ - 80], [11.5, 0, GZ - 80], [11.5, 0, GZ + 500], [-11.5, 0, GZ + 500]], '#07090d');
-  for (const s of [-1, 1]) { tfPolyD(g, P, [[s * 14, 0, GZ - 80], [s * 14, 0, GZ + 500], [s * 14, 3.4, GZ + 500], [s * 14, 3.4, GZ - 80]], '#0a0c11'); tfPolyD(g, P, [[s * 11.6, 0, GZ - 80], [s * 11.6, 0, GZ + 500], [s * 11.6, 1.1, GZ + 500], [s * 11.6, 1.1, GZ - 80]], '#10131a'); /* (the pit wall, low, and the garages behind it) */
-    for (let z = GZ + 6; z < GZ + 320; z += 9) tfPolyD(g, P, [[s * 13.95, 0.5, z], [s * 13.95, 0.5, z + 5.5], [s * 13.95, 2.6, z + 5.5], [s * 13.95, 2.6, z]], 'rgba(170,190,225,.1)'); }
-  for (const sx of [-9, 9]) { const s2 = P.seg([sx, 0.01, GZ - 80], [sx, 0.01, GZ + 500]); if (s2) { g.strokeStyle = 'rgba(235,238,245,.45)'; g.lineWidth = Math.max(1, H * 0.002); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
-  tfPolyD(g, P, [[-9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.2], [-9, 0.01, GZ - 1.2]], 'rgba(235,238,245,.6)'); // (the start line)
-  g.save(); g.globalCompositeOperation = 'lighter'; for (let z = GZ + 8; z < GZ + 240; z += 11) for (const sx of [-4.6, 4.6]) { const p = P(sx, 2.6, z), a2 = P(sx, 0, z), b2 = P(sx, -5.5, z); if (!p || !a2 || !b2) continue; tfGlow(g, p[0], p[1], Math.min(H * 0.03, 0.9 * P.FL / p[2]), [240, 245, 255], 0.75);
-    const gr = g.createLinearGradient(a2[0], a2[1], b2[0], b2[1]); gr.addColorStop(0, 'rgba(225,232,250,.55)'); gr.addColorStop(1, 'rgba(225,232,250,0)'); g.strokeStyle = gr; g.lineWidth = Math.max(1.5, 0.55 * P.FL / a2[2]); g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke(); } g.restore();
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfStraight(g, W, H, P, GZ);
   tfGantry(g, P, D, GZ, words, true); tfGantry(g, P, D, GZ, words, false);
   // the contenders' cars on the line, side by side: the leader in the middle
   const ids = (V.cols || []).slice(0, 5).map(c => c.id), n = ids.length, lanes = n === 2 ? [-2, 2] : [0, -2.9, 2.9, -5.8, 5.8];
@@ -443,5 +437,32 @@ function sdGateDraw(g, W, H, V, u) {
   // in from black; at the end a car goes by right in front of the camera, dark: the cut is under it
   if (u < 0.4) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.4})`; g.fillRect(0, 0, W, H); }
   if (u > L - 0.3) { const w = cl((u - L + 0.3) / 0.3); g.fillStyle = '#020203'; g.beginPath(); g.moveTo(W * (1.2 - w * 1.4), 0); g.lineTo(W * 1.3, 0); g.lineTo(W * 1.3, H); g.lineTo(W * (1.0 - w * 1.4), H); g.fill(); }
+  g.restore();
+}
+/** The night round the gantry at z = GZ: the straight beyond it, the pit buildings each side, low, their garages lit, the start line, lamps along it, each a long upright bar of light in the wet road. */
+function tfStraight(g, W, H, P, GZ) {
+  tfNight(g, W, H, P, { lamps: false });
+  tfPolyD(g, P, [[-11.5, 0, GZ - 80], [11.5, 0, GZ - 80], [11.5, 0, GZ + 500], [-11.5, 0, GZ + 500]], '#07090d');
+  for (const s of [-1, 1]) { tfPolyD(g, P, [[s * 14, 0, GZ - 80], [s * 14, 0, GZ + 500], [s * 14, 3.4, GZ + 500], [s * 14, 3.4, GZ - 80]], '#0a0c11'); tfPolyD(g, P, [[s * 11.6, 0, GZ - 80], [s * 11.6, 0, GZ + 500], [s * 11.6, 1.1, GZ + 500], [s * 11.6, 1.1, GZ - 80]], '#10131a'); /* (the pit wall, low, and the garages behind it) */
+    for (let z = GZ + 6; z < GZ + 320; z += 9) tfPolyD(g, P, [[s * 13.95, 0.5, z], [s * 13.95, 0.5, z + 5.5], [s * 13.95, 2.6, z + 5.5], [s * 13.95, 2.6, z]], 'rgba(170,190,225,.1)'); }
+  for (const sx of [-9, 9]) { const s2 = P.seg([sx, 0.01, GZ - 80], [sx, 0.01, GZ + 500]); if (s2) { g.strokeStyle = 'rgba(235,238,245,.45)'; g.lineWidth = Math.max(1, H * 0.002); g.beginPath(); g.moveTo(s2[0][0], s2[0][1]); g.lineTo(s2[1][0], s2[1][1]); g.stroke(); } }
+  tfPolyD(g, P, [[-9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.6], [9, 0.01, GZ - 1.2], [-9, 0.01, GZ - 1.2]], 'rgba(235,238,245,.6)'); // (the start line)
+  g.save(); g.globalCompositeOperation = 'lighter'; for (let z = GZ + 8; z < GZ + 240; z += 11) for (const sx of [-4.6, 4.6]) { const p = P(sx, 2.6, z), a2 = P(sx, 0, z), b2 = P(sx, -5.5, z); if (!p || !a2 || !b2) continue; tfGlow(g, p[0], p[1], Math.min(H * 0.03, 0.9 * P.FL / p[2]), [240, 245, 255], 0.75);
+    const gr = g.createLinearGradient(a2[0], a2[1], b2[0], b2[1]); gr.addColorStop(0, 'rgba(225,232,250,.55)'); gr.addColorStop(1, 'rgba(225,232,250,0)'); g.strokeStyle = gr; g.lineWidth = Math.max(1.5, 0.55 * P.FL / a2[2]); g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke(); } g.restore();
+}
+/**
+  The race version's last shot: back at the gantry, low on the grid, the words across it and its lights on. The lights go
+  out, and the light cars (the contenders still in it, five at most, the leader a little ahead) come flying past the
+  camera and race away under it, their trails streaming back; it goes dark for the logo.
+*/
+function tfGateEndDraw(g, W, H, D, sh, u) {
+  const GZ = 40, N = D.plan.N, ids = D.ids.filter(id => !tfIsOut(D, id, N)).slice(0, 5), v = Object.fromEntries(ids.map(id => [id, D.pts[id][N - 1] || 0])), ord = ids.slice().sort((a, b) => v[b] - v[a]), n = ord.length, lead = v[ord[0]] || 0;
+  const lanes = n === 1 ? [0] : n === 2 ? [1.6, -1.6] : [0, -2.8, 2.8, -5.6, 5.6], cp = [1.3, 1.7, GZ - 24 + u * 1.2], ct = [0, 5.2, GZ + 12], P = tfCam(W, H, cp, ct, H * 0.95), out = u > 0.75; /* (lights out, and away they go) */
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); tfStraight(g, W, H, P, GZ); tfGantry(g, P, D, GZ, D.words || '', true, out); tfGantry(g, P, D, GZ, D.words || '', false, out);
+  const T = u - 1, zl = GZ - 22.8 + 55 * T + 12.5 * T * T; /* (the leader by the camera a second in, under the gantry by about 1.4 s, then far away) */
+  const cars = ord.map((id, r) => ({ id, x: lanes[r], z: zl - (r && lead > 0 ? 1.4 + Math.min(6, (lead - v[id]) * 0.06) : r ? 1.4 : 0) }));
+  for (const c of cars.slice().sort((a, b) => Math.hypot(b.x - cp[0], b.z - cp[2]) - Math.hypot(a.x - cp[0], a.z - cp[2]))) { if (c.z < cp[2] - 2) continue; const col = D.lc[c.id] || D.col[c.id]; tfCarDraw(g, P, D, c, col); tfTrails(g, P, c, col, 60, D.col2?.[c.id]); }
+  if (u < 0.3) { g.fillStyle = `rgba(0,0,0,${1 - u / 0.3})`; g.fillRect(0, 0, W, H); }
+  const f = Math.max(0, Math.min(1, (u - sh.len + 0.35) / 0.35)); if (f > 0) { g.fillStyle = `rgba(7,0,0,${f})`; g.fillRect(0, 0, W, H); } /* (into the dark the logo glows up out of) */
   g.restore();
 }

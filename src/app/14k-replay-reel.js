@@ -127,7 +127,7 @@ function reelPlanOf(rp, o = {}) {
   return { parts: out, dur: at, chapters: out.filter(p => p.ch).map(p => ({ at: p.at, label: p.ch })) };
 }
 /** What a highlights video is about (as clipOf is for a story's): { id, si, rid, k, key, reel } or null. */
-function reelOf(s, rid, k = 'R') { const r = s.calendar.find(y => y.id === rid), key = r && r3Can() && R3.game !== false ? reelKey(s, r, k) : null; return key ? { id: 'hl:' + key, si: s.index, rid, k, key, pairs: [], moves: null, reel: 'hl' } : null; }
+function reelOf(s, rid, k = 'R') { const r = s.calendar.find(y => y.id === rid), key = r && r3Can() && R3.game !== false ? reelKey(s, r, k, true) : null; /* (a race with no recording: reconstructed) */ return key ? { id: 'hl:' + key, si: s.index, rid, k, key, pairs: [], moves: null, reel: 'hl' } : null; }
 
 /* ---- in the feed ---- */
 const reelClk = (v) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
@@ -147,7 +147,7 @@ async function reelAfter() {
   if (HL.prepping) return; HL.prepping = true;
   try {
     for (;;) {
-      const el = [...document.querySelectorAll('.hl-chap[data-hl]')].find(e => !HL.plans.has(e.dataset.hl)); if (!el) break; const key = el.dataset.hl, s = career().seasons[+el.dataset.si], r = s?.calendar.find(y => y.id === el.dataset.rid);
+      const el = [...document.querySelectorAll('.hl-chap[data-hl]')].find(e => !HL.plans.has(e.dataset.hl) && !e.dataset.hl.startsWith('rec:')); if (!el) break; /* (a reconstructed race's worked out only when it's played: working one out holds everything up a moment) */ const key = el.dataset.hl, s = career().seasons[+el.dataset.si], r = s?.calendar.find(y => y.id === el.dataset.rid);
       let plan = { parts: [], dur: 0, chapters: [] }; try { const rp = await reelRace(s, r, el.dataset.k || 'R'); if (rp) plan = reelPlan(rp); } catch (e) { console.warn('highlights', e); } HL.plans.set(key, plan);
       const p = { reel: { rid: r.id, k: el.dataset.k || 'R' }, i: activeRounds(s).findIndex(x => x.id === r.id) };
       document.querySelectorAll(`.hl-chap[data-hl="${CSS.escape(key)}"]`).forEach(e => { const t = document.createElement('template'); t.innerHTML = reelPostHtml(career(), s, p); const [box, chap] = t.content.children; const old = e.closest('.sp-post')?.querySelector('.hl-p'); if (old && box?.classList.contains('hl-p')) old.replaceWith(box); if (chap) e.replaceWith(chap); });
@@ -573,8 +573,8 @@ function sdPostHtml(v) {
 function sdAfter() {
   document.querySelectorAll('video[data-sd]:not([src])').forEach(v => mtGet(v.dataset.sd).then(b => { if (b && !v.src) { v.src = URL.createObjectURL(b); v.closest('.sd-v')?.classList.remove('gen'); } }).catch(() => { }));
 }
-/** The showdown's parts, from at0 (s) on: the title scene, the permutations, the hashtag. { parts, V, D, dur } or null. */
-async function sdParts(s, at0, say = () => { }) {
+/** The showdown's parts, from at0 (s) on: the gantry, the title scene, then the permutations and the hashtag (the post's), or the gantry again as the lights go out (o.race: before the race itself, in Broadcast mode and the extended highlights). { parts, V, D, dur } or null. */
+async function sdParts(s, at0, say = () => { }, o = {}) {
   const c = career(), on = sdOn(s); if (!on) return null; const id = sdId(s), R = activeRounds(s).length;
     replayList ??= await replayApi().list().catch(() => []); const races = mtRaces(s).filter(r => reelKey(s, r, 'R', true) && activeRounds(s).indexOf(r) <= R - 2);
     const pool = races.length ? await mtPool(s, races, (t, f) => say(t, f * 0.15)) : []; if (MT.stop) return null; say('Posing the drivers…', 0.15);
@@ -582,8 +582,9 @@ async function sdParts(s, at0, say = () => { }) {
     const fin = activeRounds(s)[R - 1], img = (u) => u ? loadImg(u) : null, cols = [];
     for (const o of on.P.clinch) { const x = o.x; let u = null; try { u = (await modelPicReady(c, x.id, s, null))?.url; } catch { } cols.push({ id: x.id, name: x.name, pts: x.pts, col: teamColor(s, x.id), face: await img(u || bodyOf(c, x.id)?.url || bodyFor(c, x.id, s)?.url || driverPhoto(c, x.id)), lines: sdLines(o) }); }
     cols.sort((a, b) => b.pts - a.pts); const pd = 4 + cols.length * 0.35 + Math.max(...cols.map(x => x.lines.length)) * 0.18 + 4;
-    const tag = SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)]; D.words = tfWords(tag); const parts = tfPlan(D, at0 + SD.gate), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.unshift({ gfx: 'gate', at: at0, from: 0, to: SD.gate, label: '' }); parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' }); /* (the gantry first, F1's way: the hashtag across it) */
-    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag }, dur = g0 + pd + SD.tag - at0;
+    const tag = SD_TAGS[Math.floor(seeded(id)() * SD_TAGS.length)]; D.words = tfWords(tag); D.race = !!o.race; const parts = tfPlan(D, at0 + SD.gate), z = parts[parts.length - 1], g0 = z.at + z.to - z.from; parts.unshift({ gfx: 'gate', at: at0, from: 0, to: SD.gate, label: '' }); /* (the gantry first, F1's way: the hashtag across it) */
+    if (!o.race) parts.push({ gfx: 'perm', at: g0, from: 0, to: pd, label: '' }, { gfx: 'tag', at: g0 + pd, from: 0, to: SD.tag, label: '' }); /* (the post's: the ways to the title, the hashtag) */
+    const V = { D, cols, gp: (gpTitle(fin) || '').toUpperCase(), tag }, dur = (o.race ? g0 : g0 + pd + SD.tag) - at0;
   return { parts, V, D, dur };
 }
 async function sdMake(si) {
@@ -594,10 +595,11 @@ async function sdMake(si) {
   let C = null, ok = false;
   try {
     const P0 = await sdParts(s, 0, say); if (!P0 || MT.stop) return; const { parts, V, D, dur } = P0; let blob = null;
+    const TS = await thSdSong(), song = TS ? Object.assign(thRender([['showdown', TS, 0, dur]], dur).buf, { keepEnd: true }) : null; /* (the title showdown's music, ending as the video does) */
     if (parts.some(p => p.key)) { // (race footage on the screens: drawn in the 3D view, race by race)
       clipEnd(); C = R3.clip = { tf: D, sd: V, id: 'sd:' + id, reel: 'mt', si: s.index, k: 'R', pairs: [], moves: null, parts, dur, tower: false, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus } };
       R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; R3.lines = false; C.want = parts.findIndex(p => p.key); say('Reading the first track…', 0.15); await clipSwap(); r3Mount();
-      blob = await clipRecord(C, { progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) });
+      blob = await clipRecord(C, { song, progress: (f, t) => say(t || (C.want != null || !R3.ready ? `Reading ${s.calendar.find(y => y.id === C.parts[C.want ?? C.part]?.rid)?.name || 'the next track'}…` : `Making it… ${Math.round(f * 100)}%`), 0.15 + f * 0.85) });
     } else blob = await vid2d(dur, (g, W, H, t) => { let k = parts.length - 1; while (k && parts[k].at > t) k--; sdFrame(g, W, H, V, parts[k], t - parts[k].at); }, (f) => say(`Making it… ${Math.round(f * 100)}%`, 0.15 + f * 0.85));
     if (!blob || MT.stop) return; await mtPut(id, blob); (c.showdowns ||= {})[si] = { id, made: Date.now(), dur }; store.save(); ok = true;
   } catch (e) { console.error(e); toast('The video couldn’t be made: ' + e.message); }

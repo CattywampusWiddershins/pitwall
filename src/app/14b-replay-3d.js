@@ -547,7 +547,7 @@ function r3Race(c) {
         }
         out.set(i, r3OnLine(W, s0, 0, inPits(W, i, T, s0)));
       }
-      if (!real) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); if (!raw) r3Aside(W, out, T, this.key, (t) => this.poses(W, t, true)); } return out;
+      if (!real || !A.m) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); if (!raw) r3Aside(W, out, T, this.key, (t) => this.poses(W, t, true)); } return out; /* (a recording carried on by a reconstruction has none after it stops) */
     } };
 }
 const R3_GRID = 160; // metres from the grid box to the racing line

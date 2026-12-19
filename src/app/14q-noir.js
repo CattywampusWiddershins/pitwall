@@ -148,6 +148,8 @@ async function noirBuild(s, src, w, h, say) {
 const PRE = { bm: new Map(), p: new Map() };
 /** A picture drawn to fill the screen, its middle kept (a 16:9 one on a wider screen loses a little top and bottom). */
 function preCover(g, bm, W, H) { const k = Math.max(W / bm.width, H / bm.height), w = bm.width * k, h = bm.height * k; g.drawImage(bm, (W - w) / 2, (H - h) / 2, w, h); }
+/** A point in a w × h picture made beforehand, where it lands once the picture's fitted to W × H as preCover fits it. */
+const preFit = (w, h, W, H) => { const k = Math.max(W / w, H / h); return ([x, y]) => [(W - w * k) / 2 + x * k, (H - h * k) / 2 + y * k]; };
 function preBitmap(b) {
   let p = PRE.p.get(b); if (!p) { p = createImageBitmap(b).then(bm => { PRE.bm.set(b, bm); while (PRE.bm.size > 40) { const [k, v] = PRE.bm.entries().next().value; PRE.bm.delete(k); PRE.p.delete(k); v.close(); } return bm; }); PRE.p.set(b, p); } return p;
 }
@@ -215,10 +217,11 @@ function gtFrame(W) {
   const d = R3.camera.position.distanceTo(gtLap(W).ctr); W.S.background = new THREE.Color(0x15171c); W.S.fog.color.set(0x15171c); W.S.fog.near = d * 0.9; W.S.fog.far = d * 1.8; /* (from where the camera is: what's past the circuit fades) */ W.sun.intensity = 1.2; W.hemi.intensity = 0.42; W.rim.intensity = 0; R3.R.toneMappingExposure = 1;
 }
 /** For the map drawn over it: the lap where the camera sees it, in a w × h picture, and the circuit's middle. */
-function gtView(B, n, w, h) {
-  if (!gtOk(B) || !gtNow()) return null; const W = R3.world, f = gtCam(W, n, w / h), cam = GT.cam ||= new THREE.PerspectiveCamera();
+function gtView(B, n, W0, H0) {
+  if (!gtOk(B) || !gtNow()) return null; const P = gtPre() ? TB.open.gt : null, w = P?.w || W0, h = P?.h || H0, fit = P ? preFit(w, h, W0, H0) : (p) => p; /* (pictures made beforehand: as they were made, then fitted to this picture as they are: a window another shape crops them) */
+  const W = R3.world, f = gtCam(W, n, w / h), cam = GT.cam ||= new THREE.PerspectiveCamera();
   cam.fov = f.fov; cam.aspect = w / h; cam.near = 8; cam.far = f.near * 4; cam.position.set(f.x, f.y, f.z); cam.up.set(0, 1, 0); cam.lookAt(f.l); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-  const pj = (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }; const G = gtLap(W); return { S: G.pts.map(pj), c: pj(G.ctr), plan: G.pts.map(v => [v.x, v.z]) }; /* (plan: the lap from above, for where its corners are) */
+  const pj = (v) => { const p = v.clone().project(cam); return fit([(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]); }; const G = gtLap(W); return { S: G.pts.map(pj), c: pj(G.ctr), plan: G.pts.map(v => [v.x, v.z]) }; /* (plan: the lap from above, for where its corners are) */
 }
 /** The Broadcast mode opening's circuit made beforehand: { fps, w, h, frames: [webp Blob] } at w × h, or null (not this circuit). */
 async function gtPrep(B, w, h, say) {
