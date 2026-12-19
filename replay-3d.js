@@ -463,7 +463,7 @@ function meshReader(b, E, pack) {
           map.set(v, j = map.size); const h = (Q, c) => half2float(Q.d.readUInt16LE(v * Q.st + c * 2)); pos.push(P.d.readFloatLE(v * 12), P.d.readFloatLE(v * 12 + 4), P.d.readFloatLE(v * 12 + 8)); nor.push(h(No, 0), h(No, 1), h(No, 2)); uv.push(h(U, 0), h(U, 1));
           if (skin) { // (the four bones that move it most)
             const all = []; for (const [Jt, We] of jw) for (let c = 0; c < 4; c++) { const w = We.d[v * 4 + c]; if (w) all.push([skin(Jt.st === 8 ? Jt.d.readUInt16LE(v * 8 + c * 2) : Jt.d[v * 4 + c]), w]); }
-            all.sort((a, c) => c[1] - a[1]); const top = all.slice(0, 4), sum = top.reduce((a, x) => a + x[1], 0) || 1; for (let c = 0; c < 4; c++) { sk.push(top[c]?.[0] || 0); wt.push(Math.round((top[c]?.[1] || 0) / sum * 255)); }
+            all.sort((a, c) => c[1] - a[1]); const top = all.slice(0, 4), sum = top.reduce((a, x) => a + x[1], 0) || 1; const q = [0, 1, 2, 3].map(c => Math.round((top[c]?.[1] || 0) / sum * 255)); q[0] += 255 - q[0] - q[1] - q[2] - q[3]; /* (exactly 255 in all: a point's shares that add up to a little more or less move it toward or away from the model's middle, a few centimetres on someone stood away from it) */ for (let c = 0; c < 4; c++) { sk.push(top[c]?.[0] || 0); wt.push(q[c]); }
           }
         }
         idx[i] = j;
