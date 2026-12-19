@@ -88,7 +88,7 @@ function prFillComps(G, ids, s, r) {
 function prRates(c, tid) {
   let n = 0, sc = 0, vsc = 0;
   for (const s of c.seasons) for (const r of s.calendar || []) { if (trackOf(r) !== tid) continue; const g = s.weekends?.[r.id]?.sessions?.R?.game; if (!g?.safety) continue; n++; if (g.safety.sc) sc++; if (g.safety.vsc) vsc++; }
-  const base = { mon: [0.55, 0.3], sgp: [0.75, 0.35], aze: [0.7, 0.4], jed: [0.65, 0.4], can: [0.6, 0.3], mel: [0.55, 0.35], aus: [0.55, 0.35] }[tid] || [0.4, 0.3];
+  const base = { mon: [0.55, 0.3], sgp: [0.75, 0.35], aze: [0.7, 0.4], sau: [0.65, 0.4], can: [0.6, 0.3], aus: [0.55, 0.35] }[tid] || [0.4, 0.3];
   return { sc: (sc + base[0] * 3) / (n + 3), vsc: (vsc + base[1] * 3) / (n + 3), races: n };
 }
 /**
