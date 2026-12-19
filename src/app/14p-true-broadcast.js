@@ -225,8 +225,8 @@ async function tbOpenStart() {
     try {
       try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
       if (B.decider) { try { B.sd = await tbShowdown(rp.s, B, 1920, 1080, say); } catch (e) { console.warn('showdown', e); B.sd = null; } if (TB.open !== O) return; if (B.sd) { head = dl + B.sd.dur; B.head = head; B.lgFrom = B.sd.lg ? { w: B.sd.w, h: B.sd.h, r: B.sd.lg } : null; } } /* (a decider: the title showdown after the title sequence, its gantry fading to the intro all but its logo, as the extended highlights have it) */
-      if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const wait = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
-      while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await wait(); } if (TB.open !== O || RP !== rp) return;
+      if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const t0 = performance.now();
+      while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await r3Settle(); } if (TB.open !== O || RP !== rp) return;
       const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the full-screen size, 1080 high at most: sharp in full screen, scaled down in the window) */
       try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
       try { RP.T = 0; R3.src?.seek(0); B.ty = await tyPrep(B, pw, ph, say, rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;

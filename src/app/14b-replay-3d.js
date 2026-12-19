@@ -14,6 +14,18 @@
   box is on the page and something has changed.
 */
 const R3 = { R: null, el: null, world: null, loading: null, err: '', cars: new Map(), src: null, drawn: [], cam: { view: 'chase', yaw: 0, pitch: 0.2, dist: 10 }, now: null, head: 0, names: true, lines: false, raf: 0, dirty: true };
+/*
+  Waiting for the 3D view to finish reading something (a track, its cars), or for a video's encoder to take more: by
+  waiting for that thing itself, then a short rest with nothing to do. Asking "is it ready yet?" flat out, over and over,
+  never left the page a quiet moment to free what reading a track leaves behind: making a title showdown grew the
+  window's memory by gigabytes a race, until it stalled or crashed. The rest is an idle callback, not a timer: a window
+  in the background slows its timers to a second or more, not this.
+*/
+const r3Rest = (ms = 50) => new Promise(res => (window.requestIdleCallback ? requestIdleCallback(() => res(), { timeout: ms }) : setTimeout(res, 16)));
+/** One step of waiting for the 3D view: until the track or the cars it's reading are read, if it is; then a rest. */
+async function r3Settle() { const p = R3.loading ? R3.loadP : !R3.ready ? R3.carsP : null; if (p) await p.catch(() => { }); await r3Rest(); }
+/** Until a video's encoder has room for more (its own word that it took one), or a moment's passed (it may have failed). */
+const encRoom = (enc) => new Promise(res => { const go = () => { enc.removeEventListener('dequeue', go); res(); }; enc.addEventListener('dequeue', go); r3Rest(250).then(go); });
 const R3_BG = 0x0a0b0d;
 const R3_VIEWS = {
   chase: ['Follow', { yaw: 0, pitch: 0.2, dist: 10 }], side: ['Side', { yaw: -1.45, pitch: 0.12, dist: 9 }], front: ['Front', { yaw: 2.75, pitch: 0.14, dist: 9 }],
@@ -691,19 +703,21 @@ function r3Mount() {
 }
 async function r3Load(tid) {
   const full = scnOn(); if (R3.world?.tid !== tid || R3.world.full !== full) {
-    const key = tid + (full ? '+' : ''); if (R3.loading === key) return; R3.loading = key; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' '), full); } catch (e) { r = { ok: false, error: e.message }; }
+    const key = tid + (full ? '+' : ''); if (R3.loading === key) return; R3.loading = key; r3Drop(); r3Msg('Reading the track from F1 25…'); const t = D.TRACKS[tid]; let r = null; try { r = await (R3.loadP = window.api.replay3d.track(tid, [t?.circuit, t?.name, t?.city].filter(Boolean).join(' '), full)); } catch (e) { r = { ok: false, error: e.message }; }
     if (R3.loading !== key) return; R3.loading = null; if (!r?.ok) { r3Msg(r?.needGame ? 'F1 25 wasn’t found on this PC. Show Pitwall where it is in the Editor.' : r?.error || 'The track couldn’t be read.'); return; }
     R3.game = true; try { R3.world = r3World(r, tid); R3.world.tid = tid; R3.world.full = full; } catch (e) { console.error(e); r3Msg('The track couldn’t be drawn: ' + e.message); return; } if (typeof recGeoFix === 'function') try { recGeoFix(tid); } catch (e) { console.warn('reconstruct', e); } /* (a reconstructed race: worked out again on the track, now it's read) */ if (R3.cam.view === 'track') R3.cam.dist = r3Fit();
   }
-  const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; R3.ready = false; r3Msg('Reading the cars…'); await r3Cars(S, W); if (R3.carsFor === S.key && R3.world === W) R3.ready = true; } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
+  const S = R3.src, W = R3.world; if (R3.carsFor !== S.key) { R3.carsFor = S.key; R3.ready = false; r3Msg('Reading the cars…'); await (R3.carsP = r3Cars(S, W)); if (R3.carsFor === S.key && R3.world === W) R3.ready = true; } if (R3.src?.key === S.key && R3.world === W) r3Msg(''); R3.dirty = true;
 }
 /** The 3D view is on the page and still reading the track or the cars from F1 25: the race's clock waits for it, so it doesn't start on the wrong car. */
 const r3Holding = () => !!(R3.el?.isConnected && r3On() && R3.src && (R3.loading || R3.world && !R3.ready));
 /** Lets go of the track (the graphics card's memory goes with it). */
+/** The replay's or the simulation's page was left: the track and the cars go, and the pictures made in advance for it kept in memory (they're kept on disk too). All read again on coming back. */
+function r3Unload() { r3Drop(); if (typeof OP3 !== 'undefined') OP3.mem.clear(); if (typeof PRE !== 'undefined') { for (const b of PRE.bm.values()) b?.close?.(); PRE.bm.clear(); PRE.p.clear(); } }
 function r3Drop() { r3ClearCars(); R3.carsFor = null; R3.ready = false; const W = R3.world; R3.world = null; if (!W) return; for (const x of W.bin) x.dispose?.(); W.sun.shadow.map?.dispose(); }
 const el3Low = (S) => !S.laps && (r3TvOn().speed || r3TvOn().champ);
 function r3Tick(now) {
-  if (!R3.el?.isConnected || !r3On()) { sndHush(); R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Drop(); }, 60000); return; } // (the page was left: a minute later the track goes)
+  if (!R3.el?.isConnected || !r3On()) { sndHush(); R3.raf = 0; clearTimeout(R3.idle); R3.idle = setTimeout(() => { if (!R3.el?.isConnected) r3Unload(); }, 3000); return; } // (the page was left: what it read goes a moment later, read again on coming back)
   R3.raf = requestAnimationFrame(r3Tick); if (R3.clip?.saving || R3.busy) { R3.at = now; sndHush(); return; } /* (busy: pictures being made beforehand, and no sound meanwhile) */ if (R3.src?.playing() && R3.drawn.length && !document.hidden) r3Keep(now - R3.at); const dt = Math.min(0.1, (now - R3.at) / 1000); R3.at = now; const S = R3.src; if (!S || !R3.world || !S.laps && !RP) return; if (R3.ready) S.tick?.(dt); const T = S.time(); if (!R3.dirty && T === R3.now) { sndHush(); if (S.clip) R3.el.querySelector('[data-r3="play"]').textContent = S.playing() ? 'Pause' : 'Play'; if (S.clip) R3.el.classList.toggle('held', !S.playing()); return; } R3.now = T; R3.dirty = false;
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;

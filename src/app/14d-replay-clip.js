@@ -128,8 +128,8 @@ async function clipSwap() {
 }
 /** Waits until the 3D view has the race now playing ready to draw (false: it couldn't be, or the video was closed). */
 async function clipReady(C) {
-  const yieldNow = () => new Promise(res => { const m = new MessageChannel(); m.port1.onmessage = res; m.port2.postMessage(0); }), t0 = performance.now();
-  while (R3.clip === C && (C.want != null || C.swapping || R3.loading || !R3.world || !R3.ready || R3.src?.key !== `clip:${C.id}:${C.rp?.data?.meta?.key || ''}`)) { if (C.want != null && !C.swapping) clipSwap(); if (C.bad || performance.now() - t0 > 180e3) return false; await yieldNow(); }
+  const t0 = performance.now(); /* (waits for the race and its track being read, then rests: never asks flat out, see r3Settle) */
+  while (R3.clip === C && (C.want != null || C.swapping || R3.loading || !R3.world || !R3.ready || R3.src?.key !== `clip:${C.id}:${C.rp?.data?.meta?.key || ''}`)) { if (C.want != null && !C.swapping) await clipSwap().catch(e => console.warn('clip', e)); if (C.bad || performance.now() - t0 > 180e3) return false; await r3Settle(); }
   return R3.clip === C;
 }
 /**
@@ -161,7 +161,7 @@ async function clipRecord(C, o = {}) {
         if (snd) snd.at = at; const fin = C.end && at >= C.end.at; if (fin) { if (snd && !snd.quiet) { snd.quiet = true; for (const v of snd.v) sndTell(snd, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); } reelEndDraw(g, W, H, C.end, at - C.end.at); } else { r3Draw(f === x.fs ? 0 : 1 / fps); if (gp.tfs) tfSceneDraw(g, W, H, C.tf, at, R3.R.domElement); else { g.drawImage(R3.R.domElement, 0, 0, W, H); if (!gp.noir && !gp.fly?.air) { if (C.tower && !gp.rpl) reelTowerDraw(g, W, H); if (C.tb && typeof tbClipDraw === 'function') tbClipDraw(g, W, H, C, gp); clipCapDraw(g, W, H); } if (C.bc && typeof bcSeam === 'function') bcSeam(g, W, H, C, gp, at); const cd = reelCardAt(C, at); if (cd) lapCardDraw(g, W, H, cd[0].lap, cd[1]); if (C.mo) moDraw(g, W, H, C.mo, at); if (C.ts) tsDraw(g, W, H, C.ts, at); } } } /* (the end pages: the graphic alone, and the engines quiet) */
         if (o.grab) { const ff = f; (o.wait ||= []).push(new Promise(res => cv.toBlob(b => { o.grab[ff] = b; res(); }, 'image/webp', 0.88))); if (o.wait.length > 6) await o.wait.shift(); if (!(++done % 3)) { o.progress?.(done / N); await yieldNow(); } continue; } /* (taken as it is when asked) */
         const fr = new VideoFrame(cv, { timestamp: Math.round(n++ * 1e6 / fps), duration: Math.round(1e6 / fps) }); pend.push(x); enc.encode(fr, { keyFrame: f === x.fs || (f - x.fs) % (fps * 2) === 0 }); fr.close();
-        while (enc.encodeQueueSize > 3) await yieldNow(); if (!(++done % 3)) { if (o.progress) o.progress(done / N * 0.92); else r3Msg(`Making the video… ${Math.round(done / N * 92)}%`); await yieldNow(); }
+        while (enc.encodeQueueSize > 3 && !err) await encRoom(enc); if (!(++done % 3)) { if (o.progress) o.progress(done / N * 0.92); else r3Msg(`Making the video… ${Math.round(done / N * 92)}%`); await yieldNow(); }
       }
       const gp = C.parts[x.k], nx = C.parts[x.k + 1]; if (snd && !gp.gfx && !(nx && !nx.gfx && nx.key === gp.key)) { snd.at = x.fe / fps; for (const v of snd.v) { sndTell(snd, v, { rpm: 5000, g: [0, 0, 0, 0], dop: 1 }); v.g.gain.setTargetAtTime(0, snd.at, 0.03); } } /* (the shot's over: its engines don't carry on under what follows) */
     }

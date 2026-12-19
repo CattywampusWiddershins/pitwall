@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.34.3
+
+- Fixed: Broadcast mode on a title decider (such as Abu Dhabi) could stall Pitwall with a black window while it got the title showdown ready, and exporting a long race video could do the same. While it waited for each track to load (or for the video encoder), Pitwall checked whether it was ready flat out, without a pause. That left Chromium no quiet moment to clear away what reading a track leaves behind, so memory grew by gigabytes with every race until the app stalled or crashed. Now it waits for the track (or the encoder) itself, with a short rest in between. The title showdown for Abu Dhabi 2025 now gets ready with Pitwall at 1 to 3 GB, where before it passed 11 GB and crashed. The rests still run at full speed when Pitwall is minimised, so a render you leave running isn't slowed down.
+- Leaving the race replay or the race simulation now frees its 3D track and cars, and the pre-rendered Broadcast pictures held in memory, a few seconds later instead of after a minute. Coming back reads them again (the pre-rendered pictures come from the copies kept on disk).
+
 ## 8.34.2
 
 - Broadcast mode: the opening (title sequence, title showdown, race intro, grid) and the results pages are on the replay's timeline with the race. The slider, the clock and Play/Pause cover all of it, so you can pause, rewind and skip through the intro and the results like the race. Where the results run on past the end of the race's recording, the timeline runs on with them.
