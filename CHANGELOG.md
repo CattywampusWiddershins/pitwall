@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.34.2
+
+- Broadcast mode: the opening (title sequence, title showdown, race intro, grid) and the results pages are on the replay's timeline with the race. The slider, the clock and Play/Pause cover all of it, so you can pause, rewind and skip through the intro and the results like the race. Where the results run on past the end of the race's recording, the timeline runs on with them.
+- Broadcast mode: once the opening is pre-rendered it waits, paused, on a Ready button instead of starting by itself. Press Play (or Ready) to start it.
+
 ## 8.34.1
 
 - Title showdown: the gantry, the points board and the winner screens are whole again (they were cut into slices).

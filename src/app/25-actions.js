@@ -445,7 +445,7 @@ const changes = {
   'rp-year'(el) { ui.rpYear = el.value; render(); },
   'rp-keep'(el) { const c = career(); c.replayKeep = +el.value || 0; store.save(); replayPrune.done = null; render(); },
   'rp-moments-for'(el) { if (!RP) return; RP.momentsFor = +el.value; render(); },
-  'rp-seek'(el) { if (!RP) return; RP.T = +el.value; replayShow(true); },
+  'rp-seek'(el) { if (!RP) return; if (tbLineOn()) { tbSeek(+el.value); return; } RP.T = +el.value; replayShow(true); },
   'rp-speed'(el) { if (!RP) return; RP.speed = +el.value; const b = document.getElementById('rp-speed'); if (b) b.textContent = RP.speed + 'x'; },
   'lb-pick'(el) { ui.modal.pick[el.dataset.k] = el.checked; ui.lbPick = ui.modal.pick; },
   'fl-pick'(el) { ui[el.dataset.k === 'a' ? 'flA' : 'flB'] = el.value; render(); },
@@ -731,7 +731,7 @@ Object.assign(actions, {
   'rp-flt-mode'(el) { if (!RP) return; RP.flt = { mode: el.dataset.v, hide: new Set() }; replayTrack(); },
   'rp-close'() { if (RP) clearInterval(RP.timer); RP = null; render(); },
   'r3-mode'(el) { ui.r3 = !!el.dataset.v; if (ui.r3 && RP?.speed === 5) RP.speed = 1; render(); }, // (3D plays at 1x to start with)
-  'rp-play'() { if (!RP) return; if (RP.T >= RP.dur) RP.T = 0; RP.playing = !RP.playing; replayLoop(); replayShow(); },
+  'rp-play'() { if (!RP) return; if (tbPlay()) { replayBar(); return; } if (RP.T >= RP.dur) RP.T = 0; RP.playing = !RP.playing; replayLoop(); replayShow(); },
   async 'rp-del-season'(el) {
     const xs = replaysHere(career()).filter(x => !x.x.rebuilt && String(x.s.year) === el.dataset.y); if (!xs.length || !confirm(`Delete all ${xs.length} recordings from ${el.dataset.y}? It can’t be undone.`)) return;
     for (const x of xs) await replayApi().remove(x.x.key); replayList = null; render();

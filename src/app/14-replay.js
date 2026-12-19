@@ -299,6 +299,13 @@ function replayRadio() {
   const x = due[due.length - 1]; if (!x || RP.T - x.t > 3) return;
   engRadioShow({ me: x.me, eng: x.eng, dur: Math.max(1.5, (x.eng || '').length / 15) / RP.speed, season: RP.s });
 }
+/** The controls' clock, slider and Play/pause (in Broadcast mode the opening and the results are on the timeline too). */
+function replayBar() {
+  if (!RP || RP.pred || ui.view !== 'replay') return; const el = (id) => document.getElementById(id), seek = el('rp-seek'), clock = el('rp-clock'), pb = el('rp-play'); if (!seek || !clock || !pb) return;
+  const BL = tbLineOn(), now = BL ? tbNow() : RP.T, dur = BL ? tbTotal() : RP.dur, clk = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const t = `${clk(now)} / ${clk(dur)}`; if (clock.textContent !== t) clock.textContent = t; const mx = String(Math.ceil(dur)); if (seek.max !== mx) seek.max = mx; if (document.activeElement !== seek) seek.value = Math.floor(now);
+  const p = (BL ? tbPlaying() : RP.playing) ? 'Pause' : 'Play'; if (pb.textContent !== p) pb.textContent = p;
+}
 /** Shows the replay at its time: the field every step, the dashboard once a second, the chart each new lap. */
 function replayShow(force = false) {
   if (RP?.pred) return prShow(force);
@@ -309,9 +316,7 @@ function replayShow(force = false) {
   const S = RP.data.samples[idx]; const lead = Math.max(1, ...S.f.filter(x => x[1] === 1).map(x => x[2]));
   const clk = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const el = (id) => document.getElementById(id);
-  el('rp-clock').textContent = `${clk(RP.T)} / ${clk(RP.dur)}`; el('rp-lap').textContent = `Lap ${Math.min(lead, RP.data.meta.totalLaps || lead)} of ${RP.data.meta.totalLaps || '?'}${S.sc === 1 ? ' · SAFETY CAR' : S.sc === 2 ? ' · VSC' : ''}`;
-  const seek = el('rp-seek'); if (document.activeElement !== seek) seek.value = Math.floor(RP.T);
-  el('rp-play').textContent = RP.playing ? 'Pause' : 'Play';
+  replayBar(); el('rp-lap').textContent = `Lap ${Math.min(lead, RP.data.meta.totalLaps || lead)} of ${RP.data.meta.totalLaps || '?'}${S.sc === 1 ? ' · SAFETY CAR' : S.sc === 2 ? ' · VSC' : ''}`;
   // at 2x or slower, the dashboard's cards are swapped one by one like Live Race's, so the championship's rows slide;
   // faster than that, it's drawn afresh each second (the rows jump)
   const dash = () => {
@@ -523,7 +528,7 @@ function replayLoop() {
     if (!RP.playing || (ui.view !== 'replay' && !(RP.pred && prHere()))) { RP.playing = false; return; }
     if (typeof r3Holding === 'function' && r3Holding()) { RP.last = now; requestAnimationFrame(tick); return; } // (the 3D view is still reading the cars)
     RP.T = Math.min(RP.dur, RP.T + Math.min(0.25, (now - RP.last) / 1000) * RP.speed); RP.last = now; // a hidden window doesn't skip ahead
-    if (RP.T >= RP.dur) RP.playing = false;
+    if (RP.T >= RP.dur) { RP.playing = false; tbRaceEnd(); } // (Broadcast mode: the results may go on)
     replayShow(); if (RP.playing) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

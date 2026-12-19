@@ -41,7 +41,7 @@ function r3View() {
     <div class="r3-msg"></div>`;
   el.addEventListener('click', (e) => { const b = e.target.closest('button[data-r3]'); if (b) r3Click(b.dataset.r3, b.dataset.v); });
   el.addEventListener('change', (e) => { const k = e.target.dataset.r3; if (k === 'who') r3Focus(+e.target.value); if (k === 'speed') { R3.src?.setSpeed(+e.target.value); e.target.blur(); } });
-  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') R3.src?.seek(+e.target.value / 1000 * R3.src.dur); if (e.target.dataset.r3 === 'vol') { localStorage.setItem('pw.r3vol', String(+e.target.value / 100)); R3.dirty = true; } if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
+  el.addEventListener('input', (e) => { if (e.target.dataset.r3 === 'seek') { if (!R3.clip && tbLineOn()) tbSeek(+e.target.value / 1000 * tbTotal()); else R3.src?.seek(+e.target.value / 1000 * R3.src.dur); } /* (Broadcast mode: the opening and the results are on the timeline too) */ if (e.target.dataset.r3 === 'vol') { localStorage.setItem('pw.r3vol', String(+e.target.value / 100)); R3.dirty = true; } if (e.target.dataset.sc) r3SetScale(e.target.dataset.sc, +e.target.value / 100); });
   const cv = el.querySelector('canvas'); let from = null;
   cv.addEventListener('pointerdown', (e) => { if (e.button) return; if (R3.cam.view === 'cast') { from = { x: e.clientX, y: e.clientY, still: true }; return; } from = { x: e.clientX, y: e.clientY, yaw: R3.cam.yaw, pitch: R3.cam.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', (e) => {
@@ -75,7 +75,7 @@ function r3Click(k, v) {
   if (k === 'view') { R3.cam = { view: v, ...R3_VIEWS[v][1] }; if (v === 'track') R3.cam.dist = r3Fit(); R3.headSet = false; R3.cast = null; }
   if (k === 'scenery') { localStorage.setItem('pw.r3scenery', scnOn() ? '0' : '1'); R3.cast = null; r3Load(R3.world?.tid || trackOf(RP?.r)); }
   if (k === 'sound') { localStorage.setItem('pw.r3sound', sndOn() ? '0' : '1'); if (!sndOn()) sndStop(); R3.dirty = true; }
-  if (TB.open && k === 'play') { tbOpenPause(); return; } if (k === 'tb-skip') { tbOpenEnd(true); return; } if (k === 'tb') { tbToggle(); if (TB.on && RP) RP.speed = 1; }
+  if ((k === 'play' || k === 'tb-go') && !R3.clip && tbPlay()) { R3.dirty = true; replayBar(); return; } if (k === 'tb-go') return; if (k === 'tb-skip') { tbOpenEnd(true); return; } if (k === 'tb') { tbToggle(); if (TB.on && RP) RP.speed = 1; }
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
@@ -708,7 +708,7 @@ function r3Tick(now) {
   try { if (r3Draw(dt) || performance.now() < (TV.sliding || 0)) R3.dirty = true; } catch (e) { console.error(e); r3Msg('This couldn’t be drawn: ' + e.message); R3.src = null; return; }
   const q = (x) => R3.el.querySelector(x), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }; const clk = (v) => S.laps ? `${Math.floor(v / 60)}:${(Math.floor(v * 10) / 10 % 60).toFixed(1).padStart(4, '0')}` : `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
   const C1 = S.at?.() ?? T; clipCaption(q('.clip-cap')); if (S.clip) R3.el.classList.toggle('held', !S.playing()); // (a video has a clock of its own)
-  put(q('.r3-clock'), `${clk(C1)} / ${clk(S.dur)}`); put(q('[data-r3="play"]'), S.playing() ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || S.playing()) k.value = C1 / S.dur * 1000;
+  const BL = !S.clip && !S.laps && tbLineOn(), C2 = BL ? tbNow() : C1, D2 = BL ? tbTotal() : S.dur, on = BL ? tbPlaying() : S.playing(); /* (Broadcast mode: the opening and the results are on the timeline too) */ put(q('.r3-clock'), `${clk(C2)} / ${clk(D2)}`); put(q('[data-r3="play"]'), on ? 'Pause' : 'Play'); const k = q('[data-r3="seek"]'); if (document.activeElement !== k || on) k.value = C2 / D2 * 1000;
   r3Tv(); if (R3.scaling) { r3Frames(); R3.dirty = true; }
   const sp = q('[data-r3="speed"]'); if (document.activeElement !== sp && sp.value !== String(S.speed())) r3Ui();
   const g = S.gap?.(); q('.r3-gap').classList.toggle('up', r3TvOn().speed); q('.r3-gap').style.bottom = S.laps && TV.gapAt ? TV.gapAt + 'px' : ''; put(q('.r3-gap'), el3Low(S) ? '' : g ? `${S.cars[g.ahead].abbr} ahead by ${g.t.toFixed(2)} s` : S.note || '');

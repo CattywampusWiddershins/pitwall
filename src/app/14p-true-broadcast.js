@@ -117,10 +117,10 @@ function tbPlanOf(rp0) {
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   return P;
 }
-/** The results pages over the race, after the finish (their own clock: the recording may stop first). */
+/** The results pages over the race, after the finish, on the broadcast's timeline (where the race's recording stops first, they run on past its end: see tbOver). */
 function tbEndDraw(el) {
   tbEndSong();
-  let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? (performance.now() - E.t0) / 1000 : 0; if (!E || u > E.E.dur) { cv?.remove(); return; }
+  let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? tbEndU(E) : 0; if (!E || u < 0 || u > E.E.dur) { cv?.remove(); return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); reelEndDraw(g, W, H, E.E, u); R3.dirty = true;
 }
@@ -129,13 +129,13 @@ const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
   const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
-  const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
+  tbTailTick(); const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
   if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = Math.min(RP.dur, TB.rpl.back + (TB.rpl.to - TB.rpl.from)), on = T >= TB.rpl.from - 2; /* (the race went on meanwhile) */ TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
   if (!TB.rpl) for (const r of P.replays) if (T < r.at - 2) TB.done.delete(r.key); // (gone back before it: it comes again)
   const i = TB.rpl ? TB.rpl.i : (P.shots.find(s => T >= s.from && T < s.to) || P.shots[P.shots.length - 1])?.i; if (i != null && R3.focus !== i) { R3.focus = i; R3.headSet = false; R3.dirty = true; }
-  if (P.fin) { if (T < P.fin.t) TB.end = null; else if (!TB.end && P.end && !TB.rpl && T >= Math.min(P.fin.t + TBX.endAfter, RP.dur - 0.5)) TB.end = { t0: performance.now(), E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
+  if (P.fin) { const at = tbEndAt(P); if (T < at) TB.end = null; else if (!TB.end && P.end && !TB.rpl) TB.end = { at, E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
   let md = 'int'; for (const [t, m] of P.tower) if (t <= T) md = m; else break; const k = R3_TOWER.findIndex(x => x[0] === md); if (k >= 0 && TV.mode !== k) TV.mode = k;
   tbDraw(el, P, T);
 }
@@ -170,19 +170,24 @@ function tbLowHtml(g, T) {
   if (g.kind === 'uc') { const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const ahead = a[1] < b[1] ? a : b, gap = Math.abs((ahead === a ? b : a)[5] || 0) / 1000; return `<div class="tb-bf tb-uc"><div class="tb-hd">UNDERCUT</div>${side(g.a, false, `P${a[1]} · STOPPED FIRST`)}<div class="tb-mid"><small>${g.made ? 'MADE' : 'COVERED'}</small><b>${esc(tbUp(ahead[0]))} AHEAD</b><small>BY ${gap.toFixed(1)}s</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`; }
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
 }
-/** The results' music: the grid's part of the theme (as in the videos), from when the results come up; it stops when they go (or Broadcast mode, or the replay). */
+/** The results' music: the grid's part of the theme (as in the videos), with the results on the timeline: it plays while they do, from where they are, and stops when they pause or go (or Broadcast mode, or the replay). */
 function tbEndSong() {
-  const E = TB.end, S = TB.endSong; if (S && (S.E !== E || !TB.on || !R3.el?.isConnected)) { clearInterval(S.iv); try { S.src?.stop(); S.ctx?.close(); } catch { } TB.endSong = null; } if (!E || TB.endSong || !TB.on) return;
-  const me = TB.endSong = { E }; me.iv = setInterval(() => { if (TB.endSong === me) tbEndSong(); else clearInterval(me.iv); }, 500);
-  (async () => { const T0 = await thLoad('race').catch(() => null), T1 = RP?.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0, I = T1?.sec?.intro ? T1 : T0; if (TB.endSong !== me || !I?.sec?.grid) return;
-    const buf = thRender([['grid', I, 0, E.E.dur]], E.E.dur).buf; if (!buf || TB.endSong !== me) return; const ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = buf; gn.gain.value = sndSongGain(buf) * thVol(); src.connect(gn).connect(ctx.destination);
-    src.start(ctx.currentTime + 0.05, Math.max(0, (performance.now() - E.t0) / 1000)); Object.assign(me, { ctx, src }); })().catch(e => console.warn('results music', e));
+  const E = TB.end, S = TB.endSong, u = E ? tbEndU(E) : 0, go = !!(E && TB.on && R3.el?.isConnected && (RP?.playing || TB.tailGo) && u >= 0 && u < E.E.dur - 0.05);
+  if (S && (S.E !== E || !go || (S.src && Math.abs(S.ctx.currentTime - S.c0 - u) > 0.4))) { clearInterval(S.iv); try { S.src?.stop(); S.ctx?.close(); } catch { } TB.endSong = null; } if (!go || TB.endSong) return; /* (gone back or on: from there) */
+  const me = TB.endSong = { E }; me.iv = setInterval(() => { if (TB.endSong === me) tbEndSong(); else clearInterval(me.iv); }, 250);
+  (async () => { const buf = await tbEndBuf(E.E); if (!buf || TB.endSong !== me) return; const ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = buf; gn.gain.value = sndSongGain(buf) * thVol(); src.connect(gn).connect(ctx.destination);
+    const v = Math.max(0, tbEndU(E)), at = ctx.currentTime + 0.05; src.start(at, v); Object.assign(me, { ctx, src, c0: at - v }); })().catch(e => console.warn('results music', e));
+}
+/** The results' music, made once for them. */
+async function tbEndBuf(E) {
+  if (TB.endBuf?.E === E) return TB.endBuf.buf; const T0 = await thLoad('race').catch(() => null), T1 = RP?.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0, I = T1?.sec?.intro ? T1 : T0; if (!I?.sec?.grid) return null;
+  const buf = thRender([['grid', I, 0, E.dur]], E.dur).buf; TB.endBuf = { E, buf }; return buf;
 }
 /** The button: on, the replay goes to the broadcast camera and its own graphics; off, back to the viewer's picks. */
 function tbToggle() {
-  TB.on = !TB.on; TB.rpl = null; TB.end = null; tbEndSong();
+  TB.on = !TB.on; TB.rpl = null; TB.end = null; TB.tail = null; TB.tailGo = false; tbEndSong();
   if (TB.on) { TB.was = { cam: R3.cam, focus: R3.focus, mode: TV.mode, cast: R3.cast }; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; if (RP && RP.T < 2 && !RP.pred) tbOpenStart(); }
-  else { tbOpenEnd(false); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
+  else { tbOpenEnd(false); tbPreDrop(); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
   R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;
 }
 
@@ -206,10 +211,11 @@ async function tbShowdown(s, B, w, h, say) {
 /*
   The title sequence (the drivers, and between them the race's racing in black, white and red), the logo, the race intro
   (its card, the globe, the track, the tyres, then high over the grid), and the grid, with the theme song under it.
-  The race waits at the start meanwhile; Skip, or the end of the grid, starts it. Play/pause pauses the opening.
+  Once it's made it waits at its start, paused, until Play (it may have been made while no one was watching). It's on the
+  race's timeline, ahead of the race, so it pauses, goes back and on like the race; Skip, or the end of the grid, starts the race.
 */
 async function tbOpenStart() {
-  if (TB.open || !RP?.s || !RP.r) return; const rp = RP, O = TB.open = { loading: true, segs: [], t: 0 };
+  if (TB.open || !RP?.s || !RP.r) return; const rp = RP, O = TB.open = { loading: true, segs: [], t: 0, rp };
   try {
     const T0 = await thLoad('race').catch(() => null), T1 = rp.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (TB.open !== O) return;
     const B = await bcPrep(rp.s, rp.r.id, rp.k || 'R'); if (!B || TB.open !== O || RP !== rp) { if (TB.open === O) TB.open = null; return; }
@@ -236,19 +242,22 @@ async function tbOpenStart() {
     O.B = B; O.dur = g0 + B.lens.grid; O.pole = pole;
     const TS = B.sd ? await thSdSong() : null; if (TB.open !== O || RP !== rp) return;
     const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, head, dl, sdT: TS }, { dur: O.dur, end: null }) : null;
-    if (song) { const ctx = O.ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = song; gn.gain.value = sndSongGain(song) * thVol(); src.connect(gn).connect(ctx.destination); O.src = src; src.start(ctx.currentTime + 0.05); O.c0 = ctx.currentTime + 0.05; }
-    else O.p0 = performance.now();
-    O.loading = false; RP.playing = false; tbOpenUi(); requestAnimationFrame(tbOpenFrame);
+    if (song) { const ctx = O.ctx = new AudioContext(), gn = O.gn = ctx.createGain(); gn.gain.value = sndSongGain(song) * thVol(); gn.connect(ctx.destination); O.song = song; }
+    O.paused = 0; O.wait = true; if (TB.pre && TB.pre !== O) tbPreDrop(); TB.pre = O; /* (ready, paused at its start) */
+    try { tbPlan(rp); } catch (e) { console.warn('broadcast', e); } /* (the race's plan, and with it the results: the timeline knows how long they run on) */
+    O.loading = false; RP.playing = false; tbOpenUi(); tbOpenLoop(O); replayBar();
   } catch (e) { console.error(e); if (TB.open === O) tbOpenEnd(false); }
 }
-/** The opening's own overlay: its picture and a Skip button. */
+/** The opening's own overlay: its picture, a Skip button, and Ready (with Play) while it waits to start. */
 function tbOpenUi() {
-  const el = R3.el; if (!el) return; let w = el.querySelector('.tb-open'); if (!w) { w = document.createElement('div'); w.className = 'tb-open'; w.innerHTML = '<canvas></canvas><button class="r3-b tb-skip" data-r3="tb-skip">Skip intro ›</button>'; el.querySelector('.r3-tags').after(w); }
+  const el = R3.el; if (!el) return; let w = el.querySelector('.tb-open'); if (!w) { w = document.createElement('div'); w.className = 'tb-open'; w.innerHTML = '<canvas></canvas>'; el.querySelector('.r3-tags').after(w); }
+  if (!w.querySelector('.tb-skip')) w.insertAdjacentHTML('beforeend', '<button class="r3-b tb-skip" data-r3="tb-skip">Skip intro ›</button>');
+  if (!w.querySelector('.tb-ready')) w.insertAdjacentHTML('beforeend', '<button class="tb-ready" data-r3="tb-go"><b>▶ Ready</b><span>Play starts the broadcast</span></button>');
 }
-const tbOpenClock = (O) => O.paused != null ? O.paused : O.ctx ? O.ctx.currentTime - O.c0 : (performance.now() - O.p0) / 1000;
+const tbOpenClock = (O) => O.paused != null ? O.paused : O.src ? O.ctx.currentTime - O.c0 : (performance.now() - O.p0) / 1000;
 function tbOpenFrame() {
-  const O = TB.open; if (!O || O.loading) return; if (!R3.el || !RP || !TB.on) { tbOpenEnd(false); return; } if (!R3.el.isConnected) { O.gone ??= performance.now(); if (performance.now() - O.gone > 1500) { tbOpenEnd(false); return; } } else O.gone = null; /* (the replay left: the opening and its song stop) */
-  const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return; }
+  const O = TB.open; if (!O || O.loading) return false; if (!R3.el || !RP || !TB.on) { tbOpenEnd(false); return false; } if (!R3.el.isConnected) { O.gone ??= performance.now(); if (performance.now() - O.gone > 1500) { tbOpenEnd(false); return false; } } else O.gone = null; /* (the replay left: the opening and its song stop) */
+  const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return false; }
   const k = O.segs.findIndex(s => t >= s.at && t < s.to), s = O.segs[k < 0 ? O.segs.length - 1 : k];
   if (O.seg !== s) { O.seg = s; R3.el.classList.toggle('tb-air', !!s.air); /* (the fly-over: no names over the cars) */ // a new shot: the race where it's filmed from
     { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }
@@ -260,17 +269,79 @@ function tbOpenFrame() {
     else if (s.air) { bcLogo(g, W, H, O.B, ...bcCornerAt(O.B, W, H)); if (t > s.to - BC.cover) bcBars(g, W, H, (t - (s.to - BC.cover)) / BC.cover, '#e10600', '#e10600'); } /* (the intro's logo still in its corner; red bars close over the Turn 1 shot, they open on the grid) */
     { const nx = O.segs.find(x => x.at > t && x.at < t + 1.2), R = O.B.noirReel; if (nx?.gfx === 'bc-noir' && R?.shots[nx.shot]) for (const b of R.shots[nx.shot].frames.slice(0, 8)) preBitmap(b); if (nx?.sd && O.B.sd) for (const b of O.B.sd.frames.slice(0, 8)) preBitmap(b); /* (the next shot's first pictures read ahead) */
       if (s.gfx === 'bc-intro') { const u = t - s.at + (s.from || 0); for (const [S, at] of [[O.B.globe, BCI.globe], [O.gt, BCI.track], [O.B.ty, BCI.tyres]]) if (S && u > at - 1.2 && u < at) for (const b of S.frames.slice(0, 8)) preBitmap(b); } } } /* (the next set's first pictures read ahead) */
-  R3.dirty = true; requestAnimationFrame(tbOpenFrame);
+  w?.querySelector('.tb-ready')?.classList.toggle('on', !!O.wait); R3.dirty = true; replayBar();
 }
 /** Play/pause during the opening. */
-function tbOpenPause() { const O = TB.open; if (!O || O.loading) return; if (O.paused == null) { O.paused = tbOpenClock(O); O.ctx?.suspend(); RP.playing = false; } else { const t = O.paused; O.paused = null; if (O.ctx) { O.c0 = O.ctx.currentTime - t; O.ctx.resume(); } else O.p0 = performance.now() - t * 1000; O.seg = null; requestAnimationFrame(tbOpenFrame); } replayShow?.(); }
+function tbOpenPause() { const O = TB.open; if (!O || O.loading) return; tbOpenGo(O, tbOpenClock(O), O.paused != null); replayBar(); }
+/** The opening's pictures, every frame the screen draws while it's on (playing or paused). */
+function tbOpenLoop(O) { const run = O.run = {}, step = () => { if (TB.open !== O || O.run !== run) return; if (tbOpenFrame() !== false) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+/** The opening at t (s), playing from there or paused at it, its song with it. */
+function tbOpenGo(O, t, play) {
+  t = Math.max(0, Math.min(O.dur - 0.01, t)); O.t = t; O.seg = null; try { O.src?.stop(); } catch { } O.src = null; if (RP) RP.playing = false;
+  if (!play) { O.paused = t; return; } O.paused = null; O.wait = false;
+  if (O.song && O.ctx) { const src = O.ctx.createBufferSource(), at = O.ctx.currentTime + 0.05; src.buffer = O.song; src.connect(O.gn); src.start(at, t); O.src = src; O.c0 = at - t; O.ctx.resume().catch(() => { }); }
+  else O.p0 = performance.now() - t * 1000;
+}
+/** Out of the opening, the timeline gone on past it: kept, to go back to. */
+function tbOpenLeave(O) { if (TB.open !== O) return; TB.open = null; try { O.src?.stop(); } catch { } O.src = null; O.paused = O.t; O.wait = false; R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true; }
+/** Lets go of the opening made for a race (its song's player with it). */
+function tbPreDrop() { const O = TB.pre; TB.pre = null; if (!O || TB.open === O) return; try { O.src?.stop(); O.ctx?.close(); } catch { } }
 /** The opening's over (go: the race starts). */
 function tbOpenEnd(go) {
-  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); O.ctx?.close(); } catch { } if (go && !O.loading) tbOpenTail(); else R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
+  const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); } catch { } O.src = null; O.paused = 0; O.wait = false;
+  if (!go || O.loading) { if (TB.pre === O) TB.pre = null; try { O.ctx?.close(); } catch { } } /* (played through or skipped, it's kept: the timeline can go back to it) */
+  if (go && !O.loading) tbOpenTail(); else R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
   if (RP && !O.loading) { RP.T = 0; R3.src?.seek(0); if (go) { RP.playing = true; replayLoop(); } else RP.playing = false; replayShow?.(); }
 }
 /** After the grid: the red bars open on the race as it starts. */
-function tbOpenTail() { const w = R3.el?.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (!cv) { w?.remove(); return; } w.querySelector('.tb-skip')?.remove(); const t0 = performance.now(), step = () => { const c = (performance.now() - t0) / 1000 / BC.mosaic; if (c >= 1 || !cv.isConnected || TB.open) { if (!TB.open) w.remove(); return; } const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); bcBarsBack(g, cv.width, cv.height, c, '#e10600', '#e10600'); requestAnimationFrame(step); }; step(); }
+function tbOpenTail() { const w = R3.el?.querySelector('.tb-open'), cv = w?.querySelector('canvas'); if (!cv) { w?.remove(); return; } w.querySelector('.tb-skip')?.remove(); w.querySelector('.tb-ready')?.remove(); const t0 = performance.now(), step = () => { const c = (performance.now() - t0) / 1000 / BC.mosaic; if (c >= 1 || !cv.isConnected || TB.open) { if (!TB.open) w.remove(); return; } const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); bcBarsBack(g, cv.width, cv.height, c, '#e10600', '#e10600'); requestAnimationFrame(step); }; step(); }
+/*
+  ---- The broadcast's timeline: the opening, then the race, then the results where they run on past the race's end (the
+  recording stops before they're over). The slider, the clock and Play/pause go by it, so all of it pauses and can be
+  gone back over. Without an opening (Broadcast mode turned on later in the race) it's the race and the results.
+*/
+const tbPre = () => { const O = TB.pre; return O && O.rp === RP && !O.loading ? O : null; };
+const tbLineOn = () => !!(tbOk() && R3.el?.isConnected);
+const tbEndAt = (P) => Math.min(P.fin.t + TBX.endAfter, RP.dur - 0.5);
+const tbEndU = (E) => RP.T - E.at + (TB.tail || 0);
+/** How long the results run on after the race's recording ends (s). */
+function tbOver() { const P = RP?.tbPlan; return P?.fin && P.end ? Math.max(0, tbEndAt(P) + P.end.dur - RP.dur) : 0; }
+const tbTotal = () => (tbPre()?.dur || 0) + RP.dur + tbOver();
+function tbNow() { const O = tbPre(); return O && TB.open === O ? tbOpenClock(O) : (O?.dur || 0) + RP.T + (TB.tail || 0); }
+function tbPlaying() { const O = TB.open; return O ? !O.loading && O.paused == null : !!(RP?.playing || TB.tailGo); }
+/** Goes to x (s) on the timeline, playing from there or paused, as it was. */
+function tbSeek(x, play = tbPlaying()) {
+  if (!tbLineOn() || TB.open?.loading) return; const O = tbPre(), H = O ? O.dur : 0, over = tbOver(); x = Math.max(0, Math.min(H + RP.dur + over, x)); TB.tailGo = false;
+  if (O && x < H) { // back in the opening: the race waits at its start meanwhile
+    if (TB.open !== O) { RP.playing = false; TB.rpl = null; TB.end = null; TB.tail = null; RP.T = 0; replayShow(true); TB.open = O; O.gone = null; tbOpenUi(); tbOpenLoop(O); }
+    tbOpenGo(O, x, play); R3.dirty = true; replayBar(); return;
+  }
+  if (TB.open) tbOpenLeave(TB.open);
+  const T = x - H; TB.tail = T > RP.dur ? T - RP.dur : null; RP.T = Math.min(RP.dur, T); replayShow(true);
+  if (TB.tail != null) { RP.playing = false; tbTailGo(play && TB.tail < over - 0.05); } else { RP.playing = play; if (play) replayLoop(); }
+  R3.dirty = true; replayBar();
+}
+/** Play/pause by the timeline: true if it's been seen to here (else it's the race's own). */
+function tbPlay() {
+  if (TB.open) { tbOpenPause(); return true; } if (!tbLineOn()) return false; const over = tbOver(), end = RP.T >= RP.dur - 0.01;
+  if (TB.tailGo) { TB.tailGo = false; return true; }
+  if (!RP.playing && end && over > 0.05 && (TB.tail ?? 0) < over - 0.05) { TB.tail ??= 0; tbTailGo(true); return true; }
+  if (!RP.playing && end && tbPre()) { tbSeek(0, true); return true; } // (at the very end: from the top, the opening again)
+  return false;
+}
+/** The race's recording has played to its end: the results go on, if they've more to show. */
+function tbRaceEnd() { if (!tbLineOn() || TB.tail != null || TB.open) return; if (tbOver() > 0.05) { TB.tail = 0; tbTailGo(true); } }
+/** The results' run past the race's end: a clock of its own, every frame the screen draws while it plays (the race's picture has stopped). */
+function tbTailGo(on) {
+  TB.tailGo = !!on; TB.tailAt = performance.now(); if (!on) return; const run = TB.tailRun = {};
+  const step = () => { if (TB.tailRun !== run || !TB.tailGo) return; const now = performance.now(), over = tbOver(); TB.tail = (TB.tail || 0) + Math.min(0.25, Math.max(0, now - TB.tailAt) / 1000); TB.tailAt = now; if (TB.tail >= over) { TB.tail = over; TB.tailGo = false; } R3.dirty = true; replayBar(); if (TB.tailGo) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+/** Each tick: the results' run let go of once the race's gone back to, and the opening once it's another race's. */
+function tbTailTick() {
+  if (TB.pre && TB.pre.rp !== RP) tbPreDrop();
+  if (TB.tail != null && RP.T < RP.dur - 0.01) { TB.tail = null; TB.tailGo = false; }
+}
 /** The intro's last shot: from Turn 1, looking back at the grid (as the highlights'). */
 function tbOpenFly(W, f) {
   const O = TB.open, s = O?.seg; if (!s?.air || !W?.lap) return null; const u = Math.max(0, O.t - s.at);
