@@ -385,6 +385,7 @@ ipcMain.handle('engineer:status', devOnly(() => engineer.status()));
 ipcMain.handle('engineer:install', devOnly((_e, kind, id) => engineer.install(kind, id)));
 ipcMain.handle('engineer:remove', devOnly((_e, kind, id) => engineer.remove(kind, id)));
 ipcMain.handle('engineer:speak', devOnly((_e, text, voice, opts) => engineer.speak(text, voice, opts)));
+ipcMain.handle('engineer:say', devOnly((_e, text, voice, opts) => engineer.say(text, voice, opts))); /* (the commentators) */
 ipcMain.handle('engineer:hear', devOnly((_e, bytes, prompt, mode) => engineer.hear(bytes, prompt, mode)));
 ipcMain.handle('engineer:warm', (_e, mode) => { engineer.warm(mode); return true; });
 ipcMain.handle('engineer:record', devOnly((_e, x) => { try { replays.radio(x); } catch { /* not kept */ } return true; }));

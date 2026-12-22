@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld('api', {
     install: (kind, id) => ipcRenderer.invoke('engineer:install', kind, id),
     remove: (kind, id) => ipcRenderer.invoke('engineer:remove', kind, id),
     speak: (text, voice, opts) => ipcRenderer.invoke('engineer:speak', text, voice, opts),
+    say: (text, voice, opts) => ipcRenderer.invoke('engineer:say', text, voice, opts),
     hear: (bytes, prompt, mode) => ipcRenderer.invoke('engineer:hear', bytes, prompt, mode),
     warm: (mode) => ipcRenderer.invoke('engineer:warm', mode),
     record: (x) => ipcRenderer.invoke('engineer:record', x),

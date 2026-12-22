@@ -157,6 +157,30 @@ module.exports = function createEngineer({ dir }) {
     } catch (e) { return { ok: false, error: e.message }; }
   }
 
+  // ---- the commentators (dev mode): voices of their own, apart from the engineer's, one Piper process per voice and
+  // pace (a quicker one for the excited calls), the voice clean (no radio), as raw samples and their rate
+  const booth = new Map();
+  function boothProc(id, ls) {
+    const k = id + ':' + ls; let b = booth.get(k); if (b && b.p.exitCode == null) return b;
+    if (booth.size >= 4) { const [k0, b0] = booth.entries().next().value; try { b0.p.kill(); } catch { } booth.delete(k0); }
+    const dir = path.join(P.tmp(), 'cm-' + k.replace(/[^\w.-]/g, '_')); fs.mkdirSync(dir, { recursive: true });
+    const p = spawn(P.piper(), ['-m', P.voice(id), '-d', dir, '-q', '--length_scale', String(ls), '--sentence_silence', '0.08'], { windowsHide: true });
+    b = { p, waiting: [], buf: '' }; booth.set(k, b); const me = b;
+    p.stdout.on('data', (d) => { me.buf += d.toString(); let j; while ((j = me.buf.indexOf('\n')) >= 0) { const line = me.buf.slice(0, j).trim(); me.buf = me.buf.slice(j + 1); if (line) me.waiting.shift()?.ok(line); } });
+    p.on('exit', () => { if (booth.get(k) === me) booth.delete(k); me.waiting.forEach(w => w.no(new Error('The voice stopped'))); me.waiting = []; });
+    p.on('error', () => {}); return b;
+  }
+  async function say(text, id, { ls = 0.95 } = {}) {
+    if (!has(P.piper()) || !has(P.voice(id))) return { ok: false, error: 'not_installed' };
+    const line = String(text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 400); if (!line) return { ok: false, error: 'empty' };
+    try {
+      const b = boothProc(id, Math.max(0.6, Math.min(1.4, +ls || 0.95)));
+      const file = await new Promise((ok, no) => { b.waiting.push({ ok, no }); b.p.stdin.write(line + '\n'); setTimeout(() => no(new Error('The voice took too long')), 20000); });
+      const raw = fs.readFileSync(file); fs.rmSync(file, { force: true }); const { x, rate } = readWav(raw); return { ok: true, pcm: Buffer.from(x.buffer, x.byteOffset, x.byteLength), rate };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+  function boothStop() { for (const b of booth.values()) { try { b.p.kill(); } catch { } } booth.clear(); }
+
   // ---- hearing: a clip of you talking (16 kHz WAV from the window), turned into text; the prompt carries the names
   // the race might bring up, so whisper spells them as F1 does
   // the last 20 clips you said are kept (in engineer/clips, never sent anywhere) for when one is misheard
@@ -217,5 +241,5 @@ module.exports = function createEngineer({ dir }) {
     });
   }
 
-  return { status, install, remove, speak, hear, warm, stop: () => { stopVoice(); gpuStop(); }, VOICES, _radio: radio, _readWav: readWav, _wav: wav };
+  return { status, install, remove, speak, say, hear, warm, stop: () => { stopVoice(); gpuStop(); boothStop(); }, VOICES, _radio: radio, _readWav: readWav, _wav: wav };
 };

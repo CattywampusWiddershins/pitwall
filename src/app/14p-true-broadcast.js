@@ -141,15 +141,18 @@ function tbEndDraw(el) {
   tbEndSong();
   let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? tbEndU(E) : 0, res = !!E && u >= 0 && u <= E.E.dur, P = RP.tbPlan, now = RP.T + (TB.tail || 0);
   const Z = P?.pf && pfCan() ? { at: P.pf.at, dur: P.pf.dur, end: P.end ? tbEndAt(P) : null } : null, ov = !!Z && now >= Z.at - PFX.bars && now < (Z.end ?? Z.at + Z.dur) + PFX.bars; /* (the parc fermé: the bars into it and out, the winner's card) */
-  if (!res && !ov) { cv?.remove(); return; }
+  if (!res && !ov) { cv?.remove(); R3.covered = false; const E2 = P?.end; if (E2 && P.fin) { if (now >= tbEndAt(P) - 4 && now < tbEndAt(P)) { const r = Math.min(2, devicePixelRatio || 1); reelEndReady(E2, Math.round(el.clientWidth * r), Math.round(el.clientHeight * r)); } else if (E2.lay) E2.lay = null; } return false; } /* (the pages made a few seconds before they're needed, let go once they're done with) */
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (res) reelEndDraw(g, W, H, E.E, u); if (ov && PF.film && now >= Z.at && now < Z.at + Z.dur) preDraw(g, W, H, PF.film.frames, (now - Z.at) * PF.film.fps); if (ov) pfOver(g, W, H, Z, now); R3.dirty = true;
+  R3.covered = res && !ov && u >= HL_END.fade; tbEndKick(); return true; /* (the results cover it all: the 3D under them isn't drawn meanwhile) */
 }
+/** The results drawn every frame while they're up (the rest of Broadcast mode's graphics are drawn ten times a second). */
+function tbEndKick() { if (TB.endRaf) return; TB.endRaf = requestAnimationFrame(() => { TB.endRaf = 0; if (!R3.el?.isConnected || !tbOk() || TB.open || R3.clip) { R3.covered = false; return; } tbEndDraw(R3.el); }); }
 const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
-  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { if (!R3.clip) { PF.f = null; PF.film = null; } el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
+  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (typeof cmTick === 'function') cmTick(tbOk() && !TB.open && !R3.clip); /* (the commentators, dev mode) */ if (!tbOk() || TB.open) { if (!R3.clip) { PF.f = null; PF.film = null; } R3.covered = false; el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
   tbTailTick(); const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
@@ -198,7 +201,7 @@ function tbEndSong() {
   if (S && (S.E !== E || !go || (S.src && Math.abs(S.ctx.currentTime - S.c0 - u) > 0.4))) { clearInterval(S.iv); try { S.src?.stop(); S.ctx?.close(); } catch { } TB.endSong = null; } if (!go || TB.endSong) return; /* (gone back or on: from there) */
   const me = TB.endSong = { E }; me.iv = setInterval(() => { if (TB.endSong === me) tbEndSong(); else clearInterval(me.iv); }, 250);
   (async () => { const buf = await tbEndBuf(E.E); if (!buf || TB.endSong !== me) return; const ctx = new AudioContext(), src = ctx.createBufferSource(), gn = ctx.createGain(); src.buffer = buf; gn.gain.value = sndSongGain(buf) * thVol(); src.connect(gn).connect(ctx.destination);
-    const v = Math.max(0, tbEndU(E)), at = ctx.currentTime + 0.05; src.start(at, v); Object.assign(me, { ctx, src, c0: at - v }); })().catch(e => console.warn('results music', e));
+    const v = Math.max(0, tbEndU(E)), at = ctx.currentTime + 0.05; src.start(at, v); Object.assign(me, { ctx, src, c0: at - v, gn, g0: gn.gain.value }); })().catch(e => console.warn('results music', e));
 }
 /** The results' music, made once for them. */
 async function tbEndBuf(E) {
@@ -262,7 +265,7 @@ async function tbOpenStart() {
     const room = S.length ? S[S.length - 1].to : 0; if (room < dl - 0.01) S.push({ at: room, to: dl, gfx: 'bc-title', from: room });
     const pole = rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0, g0 = head + B.lens.intro;
     S.push(...(B.sd ? [{ at: dl, to: head, sd: true, from: 0 }] : [{ at: head - BC.logo, to: head, gfx: 'bc-logo', from: 0 }]), { at: head, to: head + BCI.air, gfx: 'bc-intro', from: 0 }, { at: head + BCI.air, to: g0, air: true, i: pole, from: 0 }, { at: g0, to: g0 + B.lens.grid, gfx: 'bc-grid', from: 0 });
-    O.B = B; O.dur = g0 + B.lens.grid; O.pole = pole;
+    O.B = B; O.dur = g0 + B.lens.grid; O.pole = pole; if (typeof cmOpenPrep === 'function') cmOpenPrep(O).catch(e => console.warn('commentary', e)); /* (their opening lines said ahead) */
     const TS = B.sd ? await thSdSong() : null; if (TB.open !== O || RP !== rp) return;
     const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, head, dl, sdT: TS }, { dur: O.dur, end: null }) : null;
     if (song) { const ctx = O.ctx = new AudioContext(), gn = O.gn = ctx.createGain(); gn.gain.value = sndSongGain(song) * thVol(); gn.connect(ctx.destination); O.song = song; }
@@ -280,7 +283,7 @@ function tbOpenUi() {
 const tbOpenClock = (O) => O.paused != null ? O.paused : O.src ? O.ctx.currentTime - O.c0 : (performance.now() - O.p0) / 1000;
 function tbOpenFrame() {
   const O = TB.open; if (!O || O.loading) return false; if (!R3.el || !RP || !TB.on) { tbOpenEnd(false); return false; } if (!R3.el.isConnected) { O.gone ??= performance.now(); if (performance.now() - O.gone > 1500) { tbOpenEnd(false); return false; } } else O.gone = null; /* (the replay left: the opening and its song stop) */
-  const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return false; }
+  const t = O.t = Math.max(0, tbOpenClock(O)); if (t >= O.dur) { tbOpenEnd(true); return false; } if (typeof cmOpenTick === 'function') cmOpenTick(O, t); /* (the commentators, dev mode) */
   const k = O.segs.findIndex(s => t >= s.at && t < s.to), s = O.segs[k < 0 ? O.segs.length - 1 : k];
   if (O.seg !== s) { O.seg = s; R3.el.classList.toggle('tb-air', !!s.air); /* (the fly-over: no names over the cars) */ // a new shot: the race where it's filmed from
     { if (RP.playing) RP.playing = false; if (s.air) { RP.T = 0; R3.src?.seek(0); R3.focus = s.i; R3.headSet = false; } }

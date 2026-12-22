@@ -172,7 +172,8 @@ async function clipRecord(C, o = {}) {
     await enc.flush(); if (err) throw err; if (!desc) throw new Error('nothing was encoded');
     // the sound: the song and the engines, made all at once, then encoded
     let aud = null; const say = (t) => o.progress ? o.progress(0.93, t) : r3Msg(t);
-    if (o.song || snd || o.under) { say('Making the sound…'); const buf = await sndRecFinish(snd, C.dur, o.under ? null : o.song); if (o.under) clipUnder(buf, o.under); /* (the engines brought up on their own, then the music laid under them) */ say('Encoding the sound…'); aud = await clipAac(buf); }
+    const talk = typeof cmClipLines === 'function' && !!cmClipLines(C)?.length; /* (the commentators, dev mode) */
+    if (o.song || snd || o.under || talk) { say('Making the sound…'); const buf = await sndRecFinish(snd, C.dur, o.under ? null : o.song); if (o.under) clipUnder(buf, o.under); if (talk) await cmMix(C, buf, say); /* (the engines brought up on their own, then the music laid under them) */ say('Encoding the sound…'); aud = await clipAac(buf); }
     const mp4 = mp4Writer({ w: W, h: H, fps, desc }, aud && { rate: 48000, ch: 2, desc: aud.desc });
     for (const x of P) for (const [b, key] of x.chunks) mp4.video(b, key); if (aud) for (const [b, d] of aud.chunks) mp4.audio(b, d);
     return mp4.finish();
