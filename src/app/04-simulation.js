@@ -256,10 +256,12 @@ function simulateGap(c, startYear, targetGrid, targetCal) {
   const target = { year: startYear, lineup: Object.fromEntries(targetGrid.map(t => [t.id, t.drivers.filter(Boolean)])) };
   const keep = new Set(Object.values(target.lineup).flat());
   let prev = c.seasons[c.seasons.length - 1];
-  let lineup = realLineup(HIST_TO + 1);
-  feederTick(c, HIST_TO + 1, new Set(Object.values(lineup).flat()), keep);
+  // from the year after the real data (the bundled history, or a real season followed to its end): that season's grid as it ended
+  const from = prev.historic === 'live' ? prev.year + 1 : HIST_TO + 1;
+  let lineup = from === HIST_TO + 1 ? realLineup(HIST_TO + 1) : Object.fromEntries(prev.teams.map(t => [t.id, t.drivers.filter(Boolean)]));
+  if (from === HIST_TO + 1) feederTick(c, HIST_TO + 1, new Set(Object.values(lineup).flat()), keep);
   let pace = Object.fromEntries(D.GRID_2026.map(t => [t.id, (D.BASE_PACE[t.id] ?? 0.9) * 1000]));
-  for (let y = HIST_TO + 1; y < startYear; y++) {
+  for (let y = from; y < startYear; y++) {
     const rnd = mulberry(`${c.id}-${y}`);
     if (y > HIST_TO + 1) {
       const w = simWinter(c, prev, y, lineup, target, rnd);

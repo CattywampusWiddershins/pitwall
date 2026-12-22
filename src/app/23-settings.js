@@ -266,7 +266,7 @@ function defaultSetup() {
     type: 'driver', role: 'principal', newDrivers: [], nd: {},
     team: { name: '', short: '', color: '#00A19B', color2: '#F2F2F2', logo: null, base: '', engine: 'Mercedes', mate: 'BOT', seats: ['PER', 'BOT'] },
   };
-  if (u.year > 2026) Object.assign(u, { futureGrid: D.GRID_2026.map(t => ({ ...t, drivers: [...t.drivers] })), futureCal: D.CAL_2026.map(([id, name, venue, sprint]) => ({ id, name, venue, sprint })) });
+  if (u.year > 2026) Object.assign(u, { futureGrid: futureGridTpl(u.year), futureCal: D.CAL_2026.map(([id, name, venue, sprint]) => ({ id, name, venue, sprint })) });
   return u;
 }
 /** Inline form for a brand-new driver (used when signing drivers at setup and in transfers). */
@@ -301,7 +301,7 @@ function setupGrid(u) {
 /** Change a new career's first season: the seat picked must exist on that grid. */
 function setupYear(y) {
   const u = ui.setup; u.year = y;
-  const grid = setupGrid(Object.assign(u, y > 2026 ? { futureGrid: u.futureGrid || D.GRID_2026.map(t => ({ ...t, drivers: [...t.drivers] })), futureCal: u.futureCal || D.CAL_2026.map(([id, name, venue, sprint]) => ({ id, name, venue, sprint })) } : {}));
+  const grid = setupGrid(Object.assign(u, y > 2026 ? { futureGrid: u.futureGrid || futureGridTpl(y), futureCal: u.futureCal || D.CAL_2026.map(([id, name, venue, sprint]) => ({ id, name, venue, sprint })) } : {}));
   const team = grid.find(t => t.id === u.teamId) || grid[grid.length - 1];
   u.teamId = team.id; if (!team.drivers.includes(u.seat)) u.seat = team.drivers[1] || team.drivers[0];
   if (u.type === 'myteam') { const ids = grid.flatMap(t => t.drivers); u.team.seats = u.team.seats.map((d, i) => ids.includes(d) || u.newDrivers.some(n => n.id === d) ? d : ['PER', 'BOT'][i]); }
@@ -310,7 +310,7 @@ function setupYear(y) {
 function setupBlurb(y) {
   if (y === 2025) return 'Starts in 2025 with the F1 25 grid, plus APXGP or Konnersport if you added one. From season two the grid moves to 2026: Audi takes over Sauber and Cadillac joins.';
   if (y === 2026) return 'Starts in 2026 with the F1 25 2026 Season Pack grid: Audi takes over Sauber and Cadillac joins as the 11th team.';
-  if (y > 2026) return `Starts in ${y} on a grid and calendar you lay out. Every real season to ${HIST_TO} is in your career, and the years after it are simulated.`;
+  if (y > 2026) return `Starts in ${y} on a grid and calendar you lay out. Every real season to ${realTo(y)} is in your career${realTo(y) < y - 1 ? ', and the years after it are simulated' : ''}.`;
   return `Starts in ${y} on the real grid and calendar. Each season after follows real life (the real line-ups and calendar) with your career’s moves on top, up to 2026; after that each season starts with the grid you confirm on the Next Season tab.`;
 }
 /** A circuit's Grand Prix name and venue, for adding it to a calendar. */
@@ -388,7 +388,7 @@ function renderSetup() {
   const principal = u.type === 'myteam' && u.role === 'principal';
   const future = u.year > 2026;
   const realAs = u.type === 'driver' && u.as === 'real' && !future;
-  if (future) u.futureGrid ||= D.GRID_2026.map(t => ({ ...t, drivers: [...t.drivers] }));
+  if (future) u.futureGrid ||= futureGridTpl(u.year);
   setupCal(u);
   const grid = setupGrid(u);
   if (!grid.some(t => t.id === u.teamId)) { u.teamId = grid[grid.length - 1].id; u.seat = grid[grid.length - 1].drivers[1]; }
@@ -407,7 +407,7 @@ function renderSetup() {
     <div class="panel"><div class="panel-h"><h2>First season</h2><span class="muted" style="font-size:12px">Every season from ${HIST_FROM} is in your career either way, so you can look back on all of it</span></div><div class="panel-b stack">
       <div class="row" style="gap:10px"><div class="seg year-seg">${Array.from({ length: 2026 - HIST_FROM + 1 }, (_, k) => HIST_FROM + k).map(y => `<button data-act="setup-year" data-v="${y}" class="${u.year === y ? 'on' : ''}">${y}</button>`).join('')}<button data-act="setup-year" data-v="${Math.max(2027, u.year)}" class="${future ? 'on' : ''}">Later…</button></div>
         ${future ? `<label class="row" style="gap:8px">Year <input type="number" min="2027" max="2060" value="${u.year}" data-ch="setup-year" style="width:90px"></label>` : ''}</div>
-      ${future ? `<p class="muted" style="margin:0;font-size:13px">Real results run to the end of ${HIST_TO}. ${u.year - 1 > HIST_TO ? `${HIST_TO + 1}${u.year - 1 > HIST_TO + 1 ? `–${u.year - 1}` : ''} will be simulated race by race, with a driver market that ends on the grid you lay out below.` : ''}</p>` : ''}
+      ${future ? `<p class="muted" style="margin:0;font-size:13px">Real results run to the end of ${realTo(u.year)}. ${u.year - 1 > realTo(u.year) ? `${realTo(u.year) + 1}${u.year - 1 > realTo(u.year) + 1 ? `–${u.year - 1}` : ''} will be simulated race by race, with a driver market that ends on the grid you lay out below.` : ''}</p>` : ''}
     </div></div>
     ${future ? futureGridEditor(u) : ''}
 
@@ -465,7 +465,7 @@ function renderSetup() {
       <label class="field"><span>Backstory (optional, used by the media)</span><textarea data-ch="setup" data-k="bio" placeholder="F2 runner-up in 2024, signed after impressing in a Silverstone test…">${esc(u.bio)}</textarea></label>
     </div></div>
 
-    <div class="row" style="justify-content:flex-end"><button class="btn primary" data-act="create-career">${future && u.year - 1 > HIST_TO ? `Simulate to ${u.year} and start` : `Start ${u.year} season`}</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary" data-act="create-career">${future && u.year - 1 > HIST_TO ? (u.year - 1 > realTo(u.year) ? `Simulate to ${u.year} and start` : `Start ${u.year} season`) : `Start ${u.year} season`}</button></div>
   </div>`}`;
 }
 /** Who goals can be set for, and which teams to beat, in the setup or a goals dialog. */

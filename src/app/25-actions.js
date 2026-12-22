@@ -142,9 +142,12 @@ const actions = {
     // every real season before yours, then (for a start after 2026) the simulated years up to it
     for (let y = HIST_FROM; y < Math.min(u.year, HIST_TO + 1); y++) c.seasons.push(histSeason(y, c.seasons.length));
     if (u.year > 2026) {
+      // the real seasons followed to their end since the bundled history (2026 once its last race is in), kept with the career
+      const real = realYearsBefore(u.year), rc = state.careers.find(x => x.realSeason);
+      if (real.length) { c.real = { years: Object.fromEntries(real.map(y => [y, JSON.parse(JSON.stringify(rc.real.years[y]))])) }; for (const y of real) c.seasons.push(realSeasonOf(c, y, c.seasons.length)); }
       c.startGrid = u.futureGrid.map(t => ({ id: t.id, name: t.name.trim() || t.id, color: t.color, drivers: [...t.drivers] }));
       c.startCal = u.futureCal.map(r => [r.id, r.name, r.venue, !!r.sprint, r.track || null]);
-      if (u.year - 1 > HIST_TO) simulateGap(c, u.year, c.startGrid, u.futureCal);
+      simulateGap(c, u.year, c.startGrid, u.futureCal);
     }
     if (u.year <= 2026 && u.futureCal && JSON.stringify(u.futureCal) !== JSON.stringify(setupTplCal(u))) (c.nextCal ||= {})[u.year] = u.futureCal.map(r => ({ id: r.id, name: r.name, venue: r.venue, sprint: !!r.sprint, off: false, ...(r.track ? { track: r.track } : {}), ...(r.date ? { date: r.date } : {}) }));
     c.seasons.push(newSeason(c, c.seasons.length, u.type === 'myteam' ? { teamId: MYTEAM, seatDriverId: null, goals: u.goals, practice: u.practice } : { teamId: u.teamId, seatDriverId: u.seat, goals: u.goals, practice: u.practice }));

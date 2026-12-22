@@ -34,6 +34,16 @@ function ensureRealSave() {
   for (let y = HIST_TO + 1; y <= year; y++) if (!c.seasons.some(s => s.year === y)) { c.real.years[y] ||= { schedule: [], races: {} }; c.seasons.push(realSeasonOf(c, y, c.seasons.length)); }
   return c;
 }
+/** The real seasons a career starting in `year` gets after the bundled history: each one the real-season save has followed
+ *  to its last race, in a row from the year after the history (the years after those are simulated). */
+function realYearsBefore(year) { const rc = state.careers?.find(x => x.realSeason), out = []; for (let y = HIST_TO + 1; y < year && realDone(rc, y); y++) out.push(y); return out; }
+/** The last year of real results a career starting in `year` gets. */
+const realTo = (year) => HIST_TO + realYearsBefore(year).length;
+/** A new career's grid to start from, past the real data: the last finished real season's teams as it ended (F1 25's 2026 grid before that). */
+function futureGridTpl(year = Infinity) {
+  const ys = realYearsBefore(year), s = ys.length ? state.careers.find(x => x.realSeason)?.seasons.find(x => x.year === ys[ys.length - 1]) : null;
+  return (s?.teams?.length ? s.teams : D.GRID_2026).map(t => ({ ...t, drivers: [...t.drivers] }));
+}
 /** A real season followed from the API, as the bundled history shapes a season: the races run, and those to come. */
 function realSeasonOf(c, year, index) {
   const Y = c.real?.years?.[year] || { schedule: [], races: {} };
