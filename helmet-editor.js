@@ -572,7 +572,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
         const part = mr.id.match(/lod=0&(.*)&mesh$/)[1]; if (c.skip.test(part) && !(full && part === 'steering_wheel')) continue; const T = xf(place[part === 'steering_wheel' ? 'steer_master' : part] || Object.entries(place).find(([k]) => k.startsWith(part))?.[1]); const l0 = liv.idx.length, r0 = Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, B.idx.length]));
         const m = fragOf(b, E, mr.frags[0]); const n = m.readUInt32LE(0); const txt = m.toString('latin1');
         const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
-        const ibAt = txt.indexOf('&ib=0\0'); const names = ibAt < 0 ? [] : txt.slice(ibAt + 6).split('\0').slice(0, n);
+        const ibAt = txt.indexOf('&ib=0\0'); const names = ibAt < 0 ? [] : [...Array(n)].map((_, k) => { const s0 = ibAt + 6 + m.readUInt32LE(76 + k * 88 + 48); return txt.slice(s0, txt.indexOf('\0', s0)); }); // (each piece's material by where its name is: an add-on's car lists each name once, not in the pieces' order)
         for (let k = 0; k < n; k++) {
           const o = 76 + k * 88; if (o + 88 > m.length) break; const u = (i) => m.readUInt32LE(o + i * 4);
           const ns = u(0), start = u(3), count = u(4), base = u(5); if (count < 3 || names[k] === 'rainbeads' || names[k] === 'shadow' || team && names[k] === 'number' && (!full || part === 'steering_wheel')) continue; const bufs = [...Array(ns)].map((_, i) => list[u(14 + i)]);
