@@ -154,7 +154,7 @@ const CM_W = {
   makes: ['but makes the corner', 'and makes it stick', 'and gets it done', 'and holds on', 'and it is done', 'and it works', 'and it is clean'],
   fight: ['the fight for <place>', 'the battle for <place>', 'the scrap over <place>', 'a lovely duel for <place>', 'a proper fight over <place>'],
   place: (o) => o.pos === 1 ? ['the lead', 'the lead of the race'] : [`P${o.pos}`, `${CM_ORD[o.pos]}`, `${CM_ORD[o.pos]} place`],
-  watch: ['Let us have a look at', 'Here is', 'Have a look at', 'Look at', 'We join', 'Focus now on', 'Over to', 'Keep an eye on', 'Now we look at'],
+  watch: ['Let us have a look at', 'Here is', 'Have a look at', 'Look at', 'We join', 'Focus now on', 'Over to', 'Keep an eye on', 'Now to'],
   craft: ['Incredible racecraft', 'Superb racecraft', 'Brilliant driving', 'Wonderful stuff', 'Proper racing', 'Lovely driving', 'Top drawer'],
   yes: ['Absolutely.', 'Yes.', 'Exactly.', 'Quite right.', 'For sure.', 'Without a doubt.', 'Definitely.', 'Agreed.', 'Indeed.', 'I think so, yes.'],
   hmm: ['Well,', 'I mean,', 'You know,', 'Honestly,', 'To be fair,', 'Look,', 'I have to say,', 'For me,', 'Mind you,'],
@@ -162,9 +162,9 @@ const CM_W = {
 /* the templates, by what's being said ("lead" lines call it; "ex" lines are the experts' reflections) */
 const CM_T = {
   /* ---- the opening ---- */
-  welcome: ['(Hello, and|Hello again, and|Hello everyone, and) welcome to the {year} {gp}.', 'Welcome (along |)to {city}, (and|for) the {gp}.', 'It is race day (here |)(in|at) {circuit}. (Welcome to the {gp}.|This is the {gp}.)', '(Hello and welcome.|Welcome, everyone.) (Round {round} of {rounds}|It is the {gp}), (and we are in|live from) {city}.', 'Good to have you with us for the {gp}.', 'This is the {gp}, and you join us (live |)(from|at) {circuit}.', 'Welcome to {city}! (The {gp} is about to begin.|It is time for the {gp}.)'],
+  welcome: ['(Hello, and|Hello again, and|Hello everyone, and) welcome to the {year} {gp}.', 'Welcome (along |)to {city}, (and|for) the {gp}.', 'It is race day (here |)(in|at) {circuit}. (Welcome to the {gp}.|This is the {gp}.)', '(Hello and welcome.|Welcome, everyone.) It is the {gp}, (and we are live from|coming to you from) {city}.', 'Good to have you with us for the {gp}.', 'This is the {gp}, and you join us (live |)(from|at) {circuit}.', 'Welcome to {city}! (The {gp} is about to begin.|It is time for the {gp}.)'],
   welcomeEx: ['(And what a place to be|Great to be here|Always a special one, this).', "I've been looking forward to this one (all week|for a while).", '(It is a lovely day for it|The atmosphere is building already|The grandstands are filling up nicely).', 'One of my favourite weekends of the year.', 'There is a real buzz around the place today.'],
-  place: ['(Round {round} of {rounds}|Round {round}) (brings us|takes us|and we are) to {country}(.|, and {city}.)', 'We are in {city}, {country}, for round {round} (of {rounds}|).', '(From the {prev} last time out|After the {prev}), (we head to|it is on to|the circus moves to) {country}.', '{country} hosts round {round} (of the championship|of the season|of {rounds}).'],
+  place: ['(Round {round} of {rounds}|Round {round}) (brings us|takes us) to {country}(.|, and {city}.)', 'Round {round} of {rounds}, and we are in {country}.', 'We are in {city}, {country}, for round {round} (of {rounds}|).', '(From the {prev} last time out|After the {prev}), (we head to|it is on to|the circus moves to) {country}.', '{country} hosts round {round} (of the championship|of the season|of {rounds}).'],
   champIn: ['{l1} (comes into this one|arrives here|goes into the weekend) (leading the championship|top of the standings), {pts} points (clear of|ahead of) {l2}.', '{l1} leads the (championship|title race|standings) by {pts} (points |)over {l2} (going into this one|coming into today|before the start).', 'In the championship, it is {l1} (ahead|in front|on top), {pts} points clear of {l2}.', '{pts} points is the gap at the top: {l1} ahead of {l2}.'],
   champInLevel: ['{l1} and {l2} are (level on points|tied) at the top of the championship.', 'It could not be closer: {l1} and {l2} level on points.'],
   champInEx: ['With {left} races left, (every point|every position) (counts|matters) from here.', '{left} races to go, and (that gap can swing|anything can happen) (in a hurry|quickly).', 'A big day for both of them.', 'It is all to play for.', "That is not a big gap. A bad day for {l1} and it's gone.", 'Momentum matters at this stage of the year.'],
@@ -189,8 +189,10 @@ const CM_T = {
   airEx: ['(Twenty cars, twenty dreams.|Now the nerves kick in.|This is the moment the drivers live for.)', '(The run to the first corner|That first corner) (really matters here|could change everything).', 'The most dangerous part of the race is coming up.', 'You can feel the tension.', 'Heart rates going up all along the grid.'],
   airWet: ['And it is wet. (A tricky start ahead.|This could be chaotic.|Visibility will be poor at the start.)'],
   gridIn: ['(Here is how they line up.|Here is the starting grid.|Let us run through the grid.|The starting order, then.|This is how they will start.)', 'The grid for the {gp}.', '(Let us go through the grid|Here is the grid), from the back.'],
+  gridRowShort: ['{x}, {y}.', '{x} and {y}.', '{x}, then {y}.'],
+  gridOneShort: ['{x}.', 'And {x}.'],
   gridRow: ['{x}, {y}.', '{x} and {y}.', 'Row {row}: {x} and {y}.', '{x}, alongside {y}.', 'Then {x} and {y}.', 'Row {row}, {x} with {y}.', '{x} in {ox}, {y} {oy}.', '{x}, then {y}.', 'In {ox}, {x}. {y} {oy}.', '{x} and {y} on row {row}.'],
-  gridRowMates: ['An all-{team} row {row}: {x} and {y}.', 'Both {team}s on row {row}, {x} ahead of {y}.', '{x} and {y}, the {team} team-mates, side by side.', 'Row {row}, {team} and {team}: {x}, {y}.'],
+  gridRowMates: ['An all-{team} row {row}: {x} and {y}.', 'Both {team} cars on row {row}, {x} ahead of {y}.', '{x} and {y}, the {team} team-mates, side by side.', 'Row {row}, {team} and {team}: {x}, {y}.'],
   gridOne: ['{x} (in {ox}|on row {row}).', 'Row {row}, {x}.'],
   gridSecond: ['(On the second row|Row two), {x} and {y}.', 'Third and fourth, {x} and {y}.', '{x} in third, {y} fourth.'],
   gridFront: ['(And on the front row|The front row), {y}... (and on pole|alongside the pole sitter), {x}!', '{y} second... and on pole, {x}!', 'And on pole position, {x}! {y} alongside.', 'Pole position: {x}! (With|And) {y} on the front row.'],
@@ -248,7 +250,8 @@ const CM_T = {
   outGfx: ['(And |)(news of a retirement|that is a retirement): {a} is out(.|, on lap {lap}.)', '{a} (is out of the race|has retired|is out)(.|, on lap {lap}.)', '(Bad news for|Heartbreak for) {ta}: {a} (is out|has retired).', '{a}: (out|retired), lap {lap}.'],
   outGfxEx: ['(Such a shame|A real shame|What a pity). {a} was running (well|in P{pos}|in the points), too.', '(That hurts|That is painful|That is a blow) for {ta}.', 'Nothing {a} can do now.'],
   outFoe: ['And that is a (big|huge) blow in the championship for {a}.', 'That (could|might) cost {a} the (title|championship).'],
-  champGfx: ['(If it finishes like this|As it stands|On the road), {a} would (lead|be ahead) by {pts} points (from|over) {b}.', '(As it stands|On the road), {a} would be {pts} points clear of {b}.', '(The championship as it stands|Live championship): {a} {pts} points ahead of {b}.'],
+  champGfxSame: ['(As it stands|On the road), (nothing changes at the top|the gap at the top stays the same): {a} {pts} points clear of {b}.', '{a} and {b} are both out of the points (as it stands|for now), so the gap stays at {pts}.', '(The championship as it stands|Live championship): no change. {a} still {pts} (ahead|clear).'],
+  champGfx: ['(As it stands|On the road), {a} would be {pts} points clear of {b}{?chg}, (from|instead of) {was} before the start.', '(If it finishes like this|As it stands|On the road), {a} would (lead|be ahead) by {pts} points (from|over) {b}.', '(As it stands|On the road), {a} would be {pts} points clear of {b}.', '(The championship as it stands|Live championship): {a} {pts} points ahead of {b}.'],
   champGfxEx: ['(A long way to go|Lots of laps left), but (that|it) (is|would be) (huge|big).', 'That is the picture (right now|for now).', 'It can change (in a lap|quickly).'],
   battleGfx: ['{gap} between them, and {b} is {trendb}.', 'The gap is {gap}(.|, and {b} is {trendb}.)', 'The gap: {gap}. {b} is {trendb}.'],
   /* ---- the race around it ---- */
@@ -394,7 +397,7 @@ for (const [k, v] of Object.entries({
   qTyreB: ['(It is|That is) a (long|decent|big) stint on {tyre}s (already|so far).', '(Those|The) {tyre}s (look|seem) (fine|good|healthy) (still|for now).', 'The degradation (here|today) (seems|looks) (manageable|quite high|low).', '(Somewhere around|About) half of the (life|stint) (gone|done), I would say.'],
   qAsk: ["How (do you see|are you seeing|would you rate) {a}'s (race|afternoon|pace|drive) (so far|today|at the moment)?", '(So, |)(what do you make of|how about|thoughts on) {a} (so far|today|right now)?'],
   battleGfx: ['<gapOpen>{gap}<gapTail>.'],
-  qMate: ['(The other|The sister) {ta}, {m}, is (running|in|up in|down in) P{mp}.', '{m}, the team-mate, is (running|in) P{mp}.'],
+  qMate: ['(The other|The sister) {ta}, {m}, is (running|in|up in|down in) P{mp}.', '{m}, (the team-mate of {a}|{a}\'s team-mate), is (running|in) P{mp}.'],
   qMateB: ['(Interesting|Very interesting) (comparison|to compare them).', 'The team (will|must) be (pleased|happy) with (that|both).', 'Not a lot (in it|between them) (today|this year).'],
   qChampA: ['{a} (is|sits) P{cpos} in the (championship|standings)(.|, on {cpts} points.)', '(Coming into today|Before the start), {a} was P{cpos} (overall|in the title race).'],
   qChampB: ['(Big|Valuable|Important) points (on offer|to play for) (here|today).', '(A|One) (good|strong) (result|finish) (here|today) (would|could) (change things|move things on).'],
@@ -452,6 +455,7 @@ function cmFacts(rp) {
   F.stuck = (i, t) => { const a = F.ahead(i, t); if (!a) return 0; let n = 0; for (let k = 1; k <= 30; k++) { const u = t - k * lapT; if (u < 0) break; const x = row(i, u), pa = F.ahead(i, u); if (!x || !pa || pa[0] !== a[0] || !(x[5] > 0 && x[5] < 1500)) break; n = k; } return n; };
   F.wetAt = (t) => { const P = F.wet; if (!P) return 0; return P.wet[Math.max(0, Math.min(P.n - 1, Math.floor(t - P.t0)))] || 0; };
   /** The points as they'd be if it finished as it is at t: [{ id, pts }] in order. */
+  F.champStart = () => st.map(x => ({ id: x.id, pts: x.pts || 0 })).sort((a, b) => b.pts - a.pts);
   F.liveChamp = (t) => { const pts = {}; for (const x of st) pts[x.id] = x.pts; for (const x of byPos(t)) { const d = idOf(x[0]); if (d) pts[d] = (pts[d] || 0) + (D.RACE_POINTS[x[1] - 1] || 0); } return Object.entries(pts).map(([id, p]) => ({ id, pts: p })).sort((a, b) => b.pts - a.pts); };
   F.histP = histP; try { F.mem = raceMemory(c, s, ri); } catch { F.mem = null; } try { F.riv = rivalsAt(c, s, ri - 1); } catch { F.riv = null; } try { F.duels = ri > 0 ? duelsAt(s, ri - 1) : []; } catch { F.duels = []; } try { F.date = roundDate(s, r); } catch { F.date = null; }
   rp.cmF = F; return F;
@@ -576,6 +580,7 @@ function cmLeadLore(F, X, i, done) {
   const can = [];
   if (L.wins === 0) can.push(L.rookie && X.rnd() < 0.5 ? 'llRook' : 'llFirst'); if (F.home(i)) can.push('llHome'); if (lo.nstWa) can.push('llStreak'); if (lo.drya) can.push('llDry');
   if (lo.hwa) can.push('llHere'); if (lo.mwa) can.push('llMile'); if (L.wins >= 1) can.push('llCount');
+  { const rc = cmRecChase(F, d); if (rc && Object.keys(rc).length) { Object.assign(lo, rc); can.unshift('llRec'); } }
   const fresh = can.filter(b => !done.has(d + ':' + b)); if (!fresh.length) return null;
   const b = X.rnd() < 0.75 ? fresh[0] : fresh[Math.floor(X.rnd() * fresh.length)]; return [b, lo, d + ':' + b];
 }
@@ -584,7 +589,7 @@ function cmWinLore(F, X, i, t) {
   const d = F.idOf(i), L = cmLore(F, d) || {}, lo = cmLoreSlots(F, i, 'a'), home = F.home(i);
   let title = false; try { if (!titleMath(F.s, 'driver', F.ri)?.decided) { const C = F.liveChamp(t + 1); if (C[0]?.id === d && C[1] && C[0].pts - C[1].pts > (F.left - 1) * 34) title = true; } } catch { /* no standings */ }
   const o = { ...lo, nstWa: L.sW >= 1 ? cmWord(L.sW + 1) : null, nhwa: L.hereW >= 1 ? cmTimes(L.hereW + 1) : null, cwnum: L.wins >= 1 ? String(L.wins + 1) : null, cwna: L.wins >= 1 ? cmOrd(L.wins + 1) : null, wgr: F.grid[i] >= 5 ? cmSay.grid(F.grid[i]) : null };
-  const ex = []; if (title) ex.push('wTitle'); if (L.wins === 0) ex.push(L.rookie && X.rnd() < 0.5 ? 'wRook' : 'wFirst'); if (home) ex.push('wHome'); if (L.sW >= 1) ex.push('wStreak'); if (L.dry >= 6) ex.push('wDry');
+  const rd = cmRecDay(F, d), ex = []; if (rd.win) { Object.assign(o, rd.win); ex.push('wRec'); } if (title) ex.push('wTitle'); if (L.wins === 0) ex.push(L.rookie && X.rnd() < 0.5 ? 'wRook' : 'wFirst'); if (home) ex.push('wHome'); if (L.sW >= 1) ex.push('wStreak'); if (L.dry >= 6) ex.push('wDry');
   if (L.defHere) ex.push('wDef'); else if (L.hereW >= 1) ex.push('wHere'); if (lo.mwa) ex.push('wMile'); if (o.wgr) ex.push('wGrid'); if (L.wins >= 1 && ex.length < 2) ex.push('wCount');
   const call = title ? 'winTitle' : L.wins === 0 && X.rnd() < 0.85 ? 'winFirst' : home && X.rnd() < 0.7 ? 'winHome' : 'win';
   if (ex.length > 2 && X.rnd() < 0.4) ex.splice(1, 1); /* (now and then, the second thing that's true, not the first two) */
@@ -597,6 +602,56 @@ function cmResLore(F, X, fins) {
   for (const x of fins.slice(1, 3)) { const L = cmLore(F, x.d); if (L && L.pods === 0) can.push(['resFirstPod', { pf: nm(x.d) }]); }
   { const L = fins[1] && cmLore(F, fins[1].d); if (L && L.sP >= 2) can.push(['resPodStreak', { np2: cmWord(L.sP + 1) }]); }
   return can.length ? can[Math.floor(X.rnd() * Math.min(2, can.length))] : null;
+}
+/**
+ * The record book at this round (Pitwall's own, the Records page's): what was set at it (records broken or equalled,
+ * milestones), only for the Grand Prix (a Sprint's replay mustn't know the race), and a record as it stood before it.
+ */
+function cmRecs(F) {
+  if (F.rec !== undefined) return F.rec; F.rec = null;
+  try {
+    const tl = careerTimeline(F.c), si = F.s.index, ri = F.ri, gp = (F.rp?.k || 'R') === 'R';
+    const here = gp ? tl.events.filter(e => e.seasonIdx === si && e.ri === ri) : [];
+    const before = (rid) => { let v = tl.recs[rid]?.start?.value ?? null, who = (tl.recs[rid]?.start?.holders || []).map(h => h.id); for (const e of tl.events) { if (e.seasonIdx > si || (e.seasonIdx === si && e.ri >= ri)) break; if (e.type === 'record' && e.rid === rid) { v = e.value; who = e.kind === 'equalled' ? [...who, e.id] : [e.id]; } } return { v, who }; };
+    F.rec = { tl, here, before, recs: tl.recs, nameOf: (id) => String(tl.nameOf(id)).replace(/^Andrea Kimi /, 'Kimi ') };
+  } catch (e) { console.warn('commentary records', e); }
+  return F.rec;
+}
+/* a record said: "the most wins in a season", its number said ("20", "512 points") */
+const cmRecLabel = (R) => R.group === 'age' ? R.label : 'the ' + R.label;
+const cmRecVal = (rid, v) => v == null ? null : /^(pts|seasonPts|titleMargin)$/.test(rid) ? `${fmtPts(v)} points` : rid === 'winless' ? `${v} starts` : String(v);
+/** A record as template slots under k: recb (to break), rece (to equal), recy (an age record), recn (its number), recw (who holds it). */
+function cmRecSlots(F, rid, kind, value, k, holders) {
+  const R = F.rec?.recs?.[rid]; if (!R || R.pct) return {}; const o = {};
+  if (R.group === 'age') o['recy' + k] = R.label; else if (kind === 'equalled') o['rece' + k] = cmRecLabel(R); else o['recb' + k] = cmRecLabel(R);
+  if (R.group !== 'age') o['recn' + k] = cmRecVal(rid, value);
+  const w = (holders || []).filter(Boolean).map(h => lastName(F.rec.nameOf(h))); if (w.length) o['recw' + k] = w.length > 2 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1] : w.join(' and ');
+  return o;
+}
+/** What the leader would set by winning: [bank, slots] or null. */
+function cmRecChase(F, d) {
+  const RB = cmRecs(F), L = cmLore(F, d); if (!RB || !L) return null; const out = [];
+  const tryMax = (rid, now) => { const b = RB.before(rid); if (b.v == null || now == null) return; if (now + 1 > b.v) out.push(cmRecSlots(F, rid, 'broken', now + 1, 'a', b.who)); else if (now + 1 === b.v) out.push(cmRecSlots(F, rid, 'equalled', now + 1, 'a', b.who)); };
+  tryMax('seasonWins', L.yW); tryMax('winStreak', L.sW); tryMax('wins', L.wins);
+  try { const a = ageParts(bornOf(F.c, d), F.date)?.days; if (a) { if (L.wins === 0) { const b = RB.before('youngWin'); if (b.v != null && a < b.v) out.push(cmRecSlots(F, 'youngWin', 'broken', a, 'a', b.who)); } const o = RB.before('oldWin'); if (o.v != null && a > o.v) out.push(cmRecSlots(F, 'oldWin', 'broken', a, 'a', o.who)); } } catch { /* no birthday */ }
+  return out[0] || null;
+}
+/** The records the winner set by winning (slots under a), and the rest of the day's records and milestones as sentences. */
+function cmRecDay(F, win) {
+  const RB = cmRecs(F); if (!RB) return { win: null, more: [] }; const WR = ['youngWin', 'oldWin', 'seasonWins', 'winStreak', 'wins'];
+  const nameOf = (id) => RB.nameOf(id), more = [], win1 = [];
+  for (const e of RB.here) {
+    if (e.type === 'record') { const R = RB.recs[e.rid]; if (!R || R.pct || e.team) continue; const prev = (e.prev?.holders || []).map(h => h.id).filter(x => x !== e.id);
+      if (e.id === win && WR.includes(e.rid)) { win1.push(cmRecSlots(F, e.rid, e.kind, e.value, 'a', prev)); continue; }
+      if (/^youngTitle|^oldTitle|^titles|^titleStreak/.test(e.rid)) continue; /* (the title is called as the title) */
+      const nm = nameOf(e.id), v = cmRecVal(e.rid, e.value);
+      more.push(R.group === 'age' ? `${nm} becomes the ${R.label} in Formula 1 history` : e.rid === 'winless' ? `a record nobody wants for ${nm}: the most starts without a win, now ${v}` : e.kind === 'equalled' ? `${nm} equals the record for ${cmRecLabel(R)}, ${v}` : `${nm} now holds the record for ${cmRecLabel(R)}, ${v}`);
+    } else if (e.type === 'milestones') for (const m of e.items) {
+      if (m.rank < 2 || /debut|first F1 point|podium for the first time|wins a Grand Prix for the first time|\bpole\b|world (title|champion)/.test(m.text)) continue; /* (pole is the opening's to say) */
+      if (m.id === win && /Grand Prix win$/.test(m.text)) continue; /* (the win call says it) */ more.push(m.text);
+    }
+  }
+  return { win: win1[0] || null, more: [...new Set(more)].slice(0, 3) };
 }
 /** One thing to say about the circuit that this race's opening and race haven't said (peek: don't keep it yet). */
 function cmBit(F, X, peek) { const L = (CM_TRACK[F.tid]?.bits || []).filter(b => !(F.bits ||= new Set()).has(b)); if (!L.length) return null; const b = L[Math.floor(X.rnd() * L.length)]; if (!peek) F.bits.add(b); return b; }
@@ -648,7 +703,8 @@ function cmOpenScript(rp, B) {
     const p = pairs - 1 - j, A0 = B.drivers[p * 2], B0 = B.drivers[p * 2 + 1], a = G0 + BC.pair * (j + 1) + 0.12, b = a + BC.pair - 0.1 + (p === 0 ? 2.2 : 0);
     const nm = (x) => x ? lastName(dName(F.s, x.d)) : null, tA = A0 && teamOf(F.s, A0.d), tB = B0 && teamOf(F.s, B0.d);
     const og = { x: nm(A0), y: nm(B0), row: CM_NUM[p + 1] || p + 1, ox: CM_ORD[p * 2 + 1], oy: CM_ORD[p * 2 + 2], team: cmTeamName(tA) };
-    put('lead', p === 0 ? 2 : 1, p === 0 ? 'gridFront' : !B0 ? 'gridOne' : p === 1 ? 'gridSecond' : tA && tB && tA.id === tB.id ? 'gridRowMates' : 'gridRow', og, a, b, 50);
+    const bk = p === 0 ? 'gridFront' : !B0 ? 'gridOne' : p === 1 ? 'gridSecond' : tA && tB && tA.id === tB.id ? 'gridRowMates' : 'gridRow'; /* (a row is never missed: if its line runs too long for the graphic, a shorter one) */
+    put('lead', p === 0 ? 2 : 1, bk, og, a, b, 50) || (B0 && bk !== 'gridRow' && put('lead', 1, 'gridRow', og, a, b, 50)) || put('lead', 1, B0 ? 'gridRowShort' : 'gridOneShort', og, a, b + (p === 0 ? 0 : 0.3), 60);
   }
   const out = { lines: lines.sort((x, y) => x.t - y.t), key }; cmMemSave(); CM.scripts.set(key, out); return out;
 }
@@ -755,7 +811,8 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
     const o2 = { ...base, ...cmCar(F, a, fin.t), winsay: n === 1 ? `That is the first win of the season for ${nm(a)}.` : `That is win number ${n} this season for ${nm(a)}.`, wins2: n > 1 ? `${n} wins this year for ${nm(a)}.` : null, pts: cs != null ? `${cs} points` : null };
     const wl = cmWinLore(F, X, a, fin.t), o3 = { ...o2, ...wl.o };
     add(fin.t - 1.6, 100, () => put(fin.t - 1.6, [['lead', 3, wl.call, o3], [X.has('col') ? 'col' : 'lead', 1, wl.ex[0] || 'winEx', o3, 0.9], ['third', 1, wl.ex[1] || 'winThird', o3, 0.6]], 100, 1.5));
-    const cool = shots.find(s => s.why === 'cool'); if (cool) { const t = cool.from + 2; add(t, 60, () => put(t, [['lead', 1, 'cool', o2], [ex(), 1, 'coolEx', o2, 0.9]], 60, 6, cool.lim ?? Infinity)); } }
+    const cool = shots.find(s => s.why === 'cool'); if (cool) { const t = cool.from + 2; add(t, 60, () => put(t, [['lead', 1, 'cool', o2], [ex(), 1, 'coolEx', o2, 0.9]], 60, 6, cool.lim ?? Infinity));
+      cmRecDay(F, d).more.slice(0, 2).forEach((m, j) => { const t2 = cool.from + 9 + j * 7; add(t2, 58 - j, () => put(t2, [[j ? 'lead' : X.ex() || 'lead', 1, 'recMile', { ...base, mtext: m }], [ex(), 1, 'recMileB', base, 0.5]], 58 - j, 6, cool.lim ?? Infinity)); }); } }
   /* the graphics, as they come up (only over what's shown) */
   const P = o.P; if (P) {
     for (const g of P.top || []) { const t = g.t + 0.4; if (!seen(t)) continue;
@@ -772,7 +829,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       else if (g.kind === 'uc') { const o2 = { ...base, a: nm(g.a), b: nm(g.b), ta: F.team(g.a), tb: F.team(g.b) }; add(t, 70, () => put(t, [['lead', 2, g.made ? 'ucMade' : 'ucCov', o2], [ex(), 1, g.made ? 'ucMadeEx' : 'ucCovEx', o2, 0.75]], 70, 3)); }
       else if (g.kind === 'bat') { const rb = F.row(g.b, g.t), tr = F.trend(g.b, g.t), o2 = { ...base, a: nm(g.a), b: nm(g.b), gap: rb ? cmSay.gap(rb[5]) : null, trendb: tr == null ? null : tr < -0.08 ? `closing by ${cmSay.gap(-tr * 1000)} a lap` : tr > 0.08 ? 'dropping back' : 'holding the gap' }; if (X.rnd() < 0.45) add(t + 1, 40, () => put(t + 1, [[ex() || 'lead', 1, 'battleGfx', o2]], 40, 3)); }
     }
-    for (const [a] of P.champ || []) { const t = a + 1; if (!seen(t)) continue; add(t, 46, () => { const L = F.liveChamp(t); if (L.length < 2 || L[0].pts <= L[1].pts) return; const o2 = { ...base, a: lastName(dName(F.s, L[0].id)), b: lastName(dName(F.s, L[1].id)), pts: L[0].pts - L[1].pts }; put(t, [['lead', 1, 'champGfx', o2], [ex(), 1, 'champGfxEx', o2, 0.4]], 46, 4); }); }
+    for (const [a] of P.champ || []) { const t = a + 1; if (!seen(t)) continue; add(t, 46, () => { const L = F.liveChamp(t); if (L.length < 2 || L[0].pts <= L[1].pts) return; const o2 = { ...base, a: lastName(dName(F.s, L[0].id)), b: lastName(dName(F.s, L[1].id)), pts: L[0].pts - L[1].pts }, S0 = F.champStart(), was = S0[0]?.id === L[0].id && S0[1]?.id === L[1].id ? S0[0].pts - S0[1].pts : null; /* (the same two, and the same gap as before the start: said as such) */ if (was === o2.pts) { put(t, [['lead', 1, 'champGfxSame', o2], [ex(), 1, 'champGfxEx', o2, 0.4]], 46, 4); return; } if (was != null) o2.chg = o2.pts > was ? 'up' : 'down', o2.was = was; put(t, [['lead', 1, 'champGfx', o2], [ex(), 1, 'champGfxEx', o2, 0.4]], 46, 4); }); }
   }
   items.sort((a, b) => b[1] - a[1] || a[0] - b[0]); for (const [, , fn] of items) try { fn(); } catch (e) { console.warn('commentary', e); }
   /* the quiet spells: the commentators among themselves (with no fight on screen, about the race elsewhere too) */
