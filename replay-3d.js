@@ -646,7 +646,7 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     driverClips: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'driverClips', game, year: +year || 2026, team: team === '*' ? '*' : okTeam(team) }) })),
     crewKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'crewKit', game, dir: dataDir(), year: +year || 2026, team: okTeam(team) }) })),
     crewClip: safe(async (game, year, name) => ({ ok: true, ...await ask({ kind: 'crewClip', game, year: +year || 2026, name: String(name) }) })),
-    car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: +year >= 2026 ? 2026 : 2025 }) })),
+    car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: team && +year >= 2010 && +year < 2025 ? +year : +year >= 2026 ? 2026 : 2025 }) })), // (an older season's car: from an add-on, by its team slot)
     number: safe(async (_game, team, n, year) => ({ ok: true, ...await ask({ kind: 'number', dir: dataDir(), team: okTeam(team), num: +n, year: +year >= 2026 ? 2026 : 2025 }) })),
     helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
   };

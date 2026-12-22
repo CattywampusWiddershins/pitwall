@@ -507,9 +507,18 @@ function r3Ease(a, b, c, d, u) {
   return (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * k0 + (3 * u2 - 2 * u3) * c + (u3 - u2) * k1;
 }
 /** Who a car is, for the view: its name, letters, colour and the game's car for its team. */
+/*
+  Older seasons' cars: F1 25 add-ons (SWOFTY's Classic Seasons, 2016–2024; 2014–2015 from others) hold each season's ten
+  cars in the game's own team slots. Which slots have a car, by year, asked once; a team of an older season races its
+  own car when there is one, and this year's when there isn't.
+*/
+const R3_SLOT = { mercedes: 'mercedes', redbull: 'redbull', ferrari: 'ferrari', williams: 'williams', mclaren: 'mclaren', haas: 'haas', forceindia: 'force_india', racingpoint: 'force_india', aston: 'force_india', renault: 'lotus', lotus: 'lotus', alpine: 'lotus', rb: 'toro_rosso', sauber: 'sauber', manor: 'x_sauber' };
+let r3Classic = null;
+async function r3ClassicLoad() { if (!r3Classic && window.api?.replay3d?.classic) try { r3Classic = await window.api.replay3d.classic() || {}; } catch { r3Classic = {}; } return r3Classic; }
 function r3Who(c, s, id, name = '?') {
   const t = id ? teamOf(s, id) : null, own = t?.id === MYTEAM, year = s.year >= 2026 ? 2026 : 2025; const root = !t || own ? null : TEAM_CAR_IDS.has(t.id) ? t.id : TEAM_CAR_IDS.has(teamRoot(t.id)) ? teamRoot(t.id) : null;
-  const team = root === 'audi' && year < 2026 ? 'sauber' : root === 'sauber' && year >= 2026 ? 'audi' : root; return { id, name: id ? dName(s, id) : name, abbr: id ? dAbbr(s, id) : name.slice(0, 3).toUpperCase(), full: id ? dmName(c, id) : name, num: id ? s.drivers[id]?.number : null, root: t?.id || null, season: s.year, tm: t, col: (id && teamColor(s, id)) || t?.color || '#8a8f98', team, year, design: own ? c.myTeam?.carDesign : null };
+  const slot = t && !own && s.year < 2025 && (R3_SLOT[t.id] || R3_SLOT[teamRoot(t.id)]), old = slot && r3Classic?.[s.year]?.includes(slot);
+  const team = old ? slot : root === 'audi' && year < 2026 ? 'sauber' : root === 'sauber' && year >= 2026 ? 'audi' : root; return { id, name: id ? dName(s, id) : name, abbr: id ? dAbbr(s, id) : name.slice(0, 3).toUpperCase(), full: id ? dmName(c, id) : name, num: id ? s.drivers[id]?.number : null, root: t?.id || null, season: s.year, tm: t, col: (id && teamColor(s, id)) || t?.color || '#8a8f98', team, year: old ? s.year : year, design: own ? c.myTeam?.carDesign : null };
 }
 /** The race being replayed. */
 function r3Race(c) {

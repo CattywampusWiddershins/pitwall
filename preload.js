@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
     track: (id, name, full) => ipcRenderer.invoke('r3d:track', id, name, full),
     engine: (name) => ipcRenderer.invoke('r3d:engine', name), // an engine's recordings (dev mode)
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
+    classic: () => ipcRenderer.invoke('r3d:classic'), // older seasons' cars from add-ons
     number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),
     helmet: (who, team, year) => ipcRenderer.invoke('r3d:helmet', who, team, year),
     crew: (year) => ipcRenderer.invoke('r3d:crew', year), // the pit crews: their model, a team's kit, a part of a stop

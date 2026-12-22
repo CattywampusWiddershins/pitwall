@@ -416,6 +416,7 @@ ipcMain.handle('r3d:ready', () => { try { return !!helmetEd.findGame(); } catch 
 ipcMain.handle('r3d:track', (_e, id, name, full) => trackModels.track(id, name, !!full)); // (full: with the scenery)
 ipcMain.handle('r3d:engine', (_e, name) => trackModels.engine(String(name)));
 ipcMain.handle('r3d:car', (_e, team, year) => trackModels.car(team, year));
+ipcMain.handle('r3d:classic', () => { try { return helmetEd.classicSlots(); } catch { return {}; } }); // older seasons' cars from add-ons: { year: [team slot] }
 ipcMain.handle('r3d:number', (_e, team, n, year) => trackModels.number(team, n, year));
 ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, team, year));
 ipcMain.handle('r3d:crew', (_e, year) => trackModels.crew(year));

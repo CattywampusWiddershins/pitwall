@@ -27,6 +27,7 @@
   for (const cc of state.careers) { try { renumbered = repairLappedGaps(cc) || renumbered; } catch (e) { console.error(e); } }
   render();
   try { realStart(); } catch (e) { console.error(e); }
+  setTimeout(() => r3ClassicLoad(), 5000); // (which older seasons have their own cars in the 3D replay)
   if (renumbered || store.dirty()) store.save(); // also saves an older career that just gained its real seasons
   window.api?.onRemote?.(applyRemote);
   // F1 25 telemetry: results that finished while the window was loading, then anything new

@@ -495,7 +495,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
     const h = fragOf(b, E, R.frags[0]); const code = h.readUInt32LE(8); const fmt = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 69: 'bc7', 70: 'bc7' }[code]; if (!fmt) return null;
     const bytes = (w, hh) => Math.max(1, w / 4) * Math.max(1, hh / 4) * (fmt === 'bc1' ? 8 : 16); const w0 = h.readUInt32LE(12), h0 = h.readUInt32LE(16);
     if (R.frags[2]) try { // the loose file's levels, the biggest first
-      const meta = fragOf(b, E, R.frags[2]); const m0 = 1 + meta[0]; const loose = meta.toString('latin1', 1, m0); const n = meta[m0 + 1]; const mm = fs.readFileSync(path.join(game, loose));
+      const meta = fragOf(b, E, R.frags[2]); const m0 = 1 + meta[0]; const loose = meta.toString('latin1', 1, m0); const n = meta[m0 + 1]; const mm = fs.readFileSync(typeof game === 'function' ? game(loose) : path.join(game, loose)); // (game: the install, or where an add-on's car keeps its loose files)
       for (let k = 0; k < n; k++) { const w = w0 << (n - k), hh = h0 << (n - k); if (w > most && k < n - 1) continue;
         const e = m0 + 6 + 26 * k, off = Number(meta.readBigUInt64LE(e + 1)), packed = Number(meta.readBigUInt64LE(e + 9)), size = Number(meta.readBigUInt64LE(e + 17)); if (size !== bytes(w, hh)) break;
         const raw = mm.subarray(off, off + packed); return { fmt, w, h: hh, data: Buffer.from(packed === size ? raw : lz4Block(raw, 0, size)[0]) }; }
@@ -510,18 +510,42 @@ module.exports = function createHelmetEditor({ dataDir }) {
     for (const y of [2025, 2026]) for (const [id, folder] of Object.entries(NUM_TEAMS)) if (id !== (y === 2026 ? 'sauber' : 'audi') && !(y === 2026 && STORY_TEAMS.has(folder)) && fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(y, folder)))) out[y].push(id);
     return out;
   }
-  /** A real team's car with its livery: carModel's parts, and the pictures on them. */
+  /*
+    Older seasons' cars, from add-ons for F1 25 installed with the SWOFTY launcher (Classic Seasons 2016–2024, and 2014–2015
+    from others): each add-on lists the files it puts in the game (assets/*.json, "file.put": its own file, and where in
+    the game it goes). A season's cars go to <xx>_<year>_vehicle_package/teams/<slot>/wep/<slot>.erp, in the game's own
+    team slots (lotus for Renault and Alpine, force_india for Racing Point and Aston Martin, toro_rosso…; cx_ or mc_ for a
+    team past the ten). Read where the add-on keeps them, never copied.
+  */
+  let classicIdx = null;
+  function classicCars() {
+    if (classicIdx) return classicIdx; const out = {}, game = findGame(), roots = new Set();
+    for (const d of 'CDEFGHIJ') roots.add(d + ':\\SWOFTY\\addons'); if (game) roots.add(path.join(path.parse(game).root, 'SWOFTY', 'addons'));
+    for (const v of ['LOCALAPPDATA', 'APPDATA', 'USERPROFILE']) if (process.env[v]) roots.add(path.join(process.env[v], 'SWOFTY', 'addons'));
+    for (const root of roots) { let A = []; try { A = fs.readdirSync(root, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name); } catch { continue; }
+      for (const a of A) { const dir = path.join(root, a), put = {}, cars = []; let L = []; try { L = fs.readdirSync(path.join(dir, 'assets')).filter(f => f.endsWith('.json')); } catch { continue; }
+        for (const f of L) { let j; try { j = JSON.parse(fs.readFileSync(path.join(dir, 'assets', f), 'utf8')); } catch { continue; }
+          for (const o of j.ops || []) { if (o.op !== 'file.put' || typeof o.source !== 'string' || typeof o.target !== 'string' || o.source.includes('..')) continue; put[o.target.replace(/\\/g, '/').toLowerCase()] = path.join(dir, o.source);
+            const m = /^2025_asset_groups\/(cs|ms|cx|mc)_(\d{4})_vehicle_package\/teams\/([a-z_]+)\/wep\/\3\.erp$/.exec(o.target); if (m) cars.push([+m[2], (/^(cx|mc)$/.test(m[1]) ? 'x_' : '') + m[3], path.join(dir, o.source)]); } }
+        const look = (loose) => put[loose.replace(/\\/g, '/').toLowerCase()] || put['2025_asset_groups/' + loose.replace(/\\/g, '/').toLowerCase()] || (game ? path.join(game, loose) : loose);
+        for (const [y, slot, f] of cars) if (fs.existsSync(f)) ((out[y] ||= {})[slot] ||= { f, look }); } }
+    return classicIdx = out;
+  }
+  /** Which team slots have an older season's car: { year: [slot] } (x_<slot> for a team past the ten). */
+  function classicSlots() { return Object.fromEntries(Object.entries(classicCars()).map(([y, S]) => [y, Object.keys(S)])); }
+  /** A real team's car with its livery: carModel's parts, and the pictures on them. (Before 2025, team is the season's team slot.) */
   function teamCar(team, year = 2026, full = false) {
+    if (year < 2025) { const src = classicCars()[year]?.[team]; if (!src) return { ok: false, error: `No ${year} car for this team.` }; return carModel(2025, [3, 0], team.replace(/^x_/, ''), full, src); }
     const folder = NUM_TEAMS[team]; const game = findGame(); if (!game) return { ok: false, needGame: true, error: 'F1 25 wasn’t found.' };
     if (!folder || !fs.existsSync(path.join(game, '2025_asset_groups', teamCarErp(year, folder)))) return { ok: false, error: `F1 25 has no ${year} car for this team.` };
     return carModel(STORY_TEAMS.has(folder) ? 2025 : year, [3, 0], folder, full);
   }
   // (full, for the 3D replay: with the steering wheel, the tyres' own pictures, and the places the car's number goes)
-  function carModel(year = 2026, uvSel = [3, 0], team = null, full = false) { // (uvSel: the stream and pair holding the livery's texture coordinates; the Hamilton livery's material reads the 4th stream's first pair, unique to each side, where the F1 75's read the 5th)
+  function carModel(year = 2026, uvSel = [3, 0], team = null, full = false, src = null) { // (uvSel: the stream and pair holding the livery's texture coordinates; the Hamilton livery's material reads the 4th stream's first pair, unique to each side, where the F1 75's read the 5th)
     const game = findGame(); if (!game) return { ok: false, error: 'F1 25 wasn’t found.' };
     const c = team && CAR3D[year] ? { ...CAR3D[year], erp: teamCarErp(year, team) } : CAR3D[year]; const idf = team ? `/${team}.idf` : 'fom_car.idf'; if (!c) return { ok: false, error: `The ${year} car can only be edited flat for now.` };
     try {
-      const b = fs.readFileSync(path.join(game, '2025_asset_groups', c.erp)); const E = readErp(b);
+      const b = fs.readFileSync(src ? src.f : path.join(game, '2025_asset_groups', c.erp)); const E = readErp(b); const gx = src ? src.look : game; // (src: an add-on's car for an older season)
       const res = (key) => { const r = E.res.find(x => x.id.endsWith(key)); if (!r) throw new Error('Missing ' + key); return r; };
       const vbs = {}; const vb = (k) => vbs[k] ||= (() => { const r = res(`${idf}?lod=all&vb=${k}`); const h = fragOf(b, E, r.frags[0]); return { st: h.readUInt32LE(4), d: fragOf(b, E, r.frags[1]) }; })();
       const ibR = res(`${idf}?lod=all&ib=0`), ib = fragOf(b, E, ibR.frags[1]), ib4 = fragOf(b, E, ibR.frags[0]).readUInt32LE(4) === 4; // (some teams' lists have four bytes a number)
@@ -578,12 +602,12 @@ module.exports = function createHelmetEditor({ dataDir }) {
         }
         if (full) more.tyre = gameTexture(game, tb, TE, 'sidewall_logo_surface', 2048, '.texarray'); // (what's printed on the wall: P ZERO in the red, Cinturato in the green)
       } catch { } // (no tyres: the rims alone, as before)
-      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(game, b, E, `${f}_steering_wheel_d`, 512); more.steerLogo = gameTexture(game, b, E, `${f}_steering_wheel_decals_da`, 512) || gameTexture(game, b, E, `${f}_steering_wheel_decal_da`, 512); /* (the writing on it: most teams' are "decals", Alpine's "decal") */ more.steerAt = place.steer_master || null;
+      if (full) { const f = team || 'fom_car'; more.steer = gameTexture(gx, b, E, `${f}_steering_wheel_d`, 512); more.steerLogo = gameTexture(gx, b, E, `${f}_steering_wheel_decals_da`, 512) || gameTexture(gx, b, E, `${f}_steering_wheel_decal_da`, 512); /* (the writing on it: most teams' are "decals", Alpine's "decal") */ more.steerAt = place.steer_master || null;
         // the wings that move, and the line each turns round: the rear flap on its back edge, the front flaps along the game's own two markers (or, in 2025, where they sit; those don't move)
         more.wings = { rear: place.rearwingmoving_top?.p || null, ...Object.fromEntries(['fl', 'fr'].map(k => [k, ['1', '2'].map(n => place[`x0_frontwingmoving${n}_fixed_${k}`]?.p)]).filter(([, q]) => q[0] && q[1])) }; }
       const out = (B) => ({ pos: f32(B.pos), idx: u32(B.idx), parts: B.parts, ...(B.uv.length ? { uv: f32(B.uv) } : {}), ...(B.uv2.length ? { uv2: f32(B.uv2) } : {}) });
       if (team) {
-        const tex = (name) => name ? gameTexture(game, b, E, name) : null;
+        const tex = (name) => name ? gameTexture(gx, b, E, name) : null;
         return { ok: true, year, team, liv: out(liv), ...Object.fromEntries(Object.entries(bare).map(([k, B]) => [k, out(B)])),
           tex: { paint: tex(materialMap(b, E, `${team}_paint`) || `${team}_paint_d`), decal: tex(`${team}_decal_da`), detail: tex(`${team}_details_d`), wheel: tex(`${team}_wheel_d`), ...more } };
       }
@@ -712,7 +736,7 @@ module.exports = function createHelmetEditor({ dataDir }) {
     for (const y of team ? [year, year === 2026 ? 2025 : 2026] : [year]) try { const f = path.join(game, '2025_asset_groups', team ? teamCarErp(y, folder) : CAR3D[y].erp); const b = fs.readFileSync(f), t = gameTexture(game, b, readErp(b), `${folder}_driver_${n}`, 512); if (t) return t; } catch { /* the other year's */ }
     return null;
   }
-  return { gameTexture, carNumberTex, load, carLoad, carModel, teamCar, teamCars, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
+  return { gameTexture, carNumberTex, load, carLoad, carModel, teamCar, teamCars, classicSlots, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
 };
 // (the archive reading, for driver-models.js)
 module.exports.lib = { readErp, fragOf, lz4Block, bc3Decode, half2float, NUM_TEAMS };
