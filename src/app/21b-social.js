@@ -558,10 +558,10 @@ function renderStories() {
     <div class="sp-app">
       <nav class="sp-rail">
         <div class="sp-brand">${cfg.logo ? `<img class="sp-logo" src="${esc(cfg.logo)}" alt="">` : `<span class="sp-logo def">${SOC_LOGO}</span>`}<b>${esc(cfg.name)}</b></div>
-        ${[['home', 'Home', '⌂'], ['prof:me', 'Your profile', '◉'], ['prof:f1', 'F1', '🏁']].map(([v, l, ic]) => `<button class="${(v === 'home' && !prof) || (v === 'prof:me' && prof === 'driver:' + PLAYER) || (v === 'prof:f1' && prof === 'f1:f1') ? 'on' : ''}" data-act="sp-nav" data-v="${v}"><i>${ic}</i><span>${l}</span></button>`).join('')}
-        <button class="sp-cta" data-act="rm-new">Start a rumour</button>
+        ${[['home', 'Home', '⌂'], ...(c.realSeason ? [] : [['prof:me', 'Your profile', '◉']]), ['prof:f1', 'F1', '🏁']].map(([v, l, ic]) => `<button class="${(v === 'home' && !prof) || (v === 'prof:me' && prof === 'driver:' + PLAYER) || (v === 'prof:f1' && prof === 'f1:f1') ? 'on' : ''}" data-act="sp-nav" data-v="${v}"><i>${ic}</i><span>${l}</span></button>`).join('')}
+        ${c.realSeason ? '' : `<button class="sp-cta" data-act="rm-new">Start a rumour</button>
         <button class="sp-cta ghost" data-act="rv-new">Start a rivalry</button>
-        <div class="sp-me" data-act="sp-nav" data-v="prof:me">${socFace(c, s, PLAYER, 40)}<div><b>${esc(socAcct(c, s, 'me').name)}</b><small>@${esc(me.handle)} · ${socNum(myF)}</small></div></div>
+        <div class="sp-me" data-act="sp-nav" data-v="prof:me">${socFace(c, s, PLAYER, 40)}<div><b>${esc(socAcct(c, s, 'me').name)}</b><small>@${esc(me.handle)} · ${socNum(myF)}</small></div></div>`}
         <button class="sp-classic" data-act="sp-classic">Classic view</button>
       </nav>
       <main class="sp-feed">
