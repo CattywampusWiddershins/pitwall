@@ -103,6 +103,7 @@ function cmEx(nodes, o, X) {
     else if (n.alt) s += cmEx(n.alt[cmChoose(X, n.keys)], o, X);
     else if (n.opt) { if (X.rnd() < 0.45) { const mk = X.cur.length; try { s += cmEx(n.opt, o, X); } catch (e) { if (e !== CM_SKIP) throw e; X.cur.length = mk; } } }
     else if (n.ref) { const W = CM_W[n.ref], L = typeof W === 'function' ? W(o) : W; if (!L?.length) throw CM_SKIP; const k = cmChoose(X, L.map(t => 'w' + cmHash(n.ref + t))); s += cmEx(cmParse(L[k]), o, X); }
+    else if (n.slot && n.slot[0] === '?') { const v = o[n.slot.slice(1)]; if (v == null || v === '' || v === false) throw CM_SKIP; }
     else if (n.slot) { const v = o[n.slot]; if (v == null || v === '' || v === false || Number.isNaN(v)) throw CM_SKIP; s += v; }
   }
   return s;
@@ -112,21 +113,33 @@ function cmTidy(t) {
   t = t.replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?=[A-Za-z])/g, '$1 ').replace(/,\s*([.!?])/g, '$1').replace(/\.{4,}/g, '...').replace(/([!?])\.(?!\.)/g, '$1').replace(/\b([aA]) (?=[aei]|o(?!ne)|u(?!ni|s)|8|11\b|18\b)/g, (m, a) => a === 'A' ? 'An ' : 'an ').trim();
   t = t.charAt(0).toUpperCase() + t.slice(1); if (!/[.!?]$/.test(t)) t += '.'; return t.replace(/(?<!\.)([.!?]) ([a-z])/g, (m, a, b) => `${a} ${b.toUpperCase()}`);
 }
+/*
+  Every sentence said (four words or more) is kept, as a short hash, so it isn't heard again: a line with one is passed
+  over while there's another to say (the oldest go first once there are too many).
+*/
+const CM_HEARD = { s: null, list: null, dirty: false, max: 60000 };
+const cmSentences = (t) => t.split(/(?<=[.!?])\s+/).map(x => x.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => x.split(' ').length >= 4);
+function cmHeard() { if (!CM_HEARD.s) { let L = []; try { L = JSON.parse(localStorage.getItem('pw-cm-heard') || '[]'); } catch { /* none yet */ } CM_HEARD.list = Array.isArray(L) ? L : []; CM_HEARD.s = new Set(CM_HEARD.list); } return CM_HEARD.s; }
+function cmHear(text) { const S = cmHeard(); for (const x of cmSentences(text)) { const h = cmHash(x); if (S.has(h)) continue; S.add(h); CM_HEARD.list.push(h); } if (CM_HEARD.list.length > CM_HEARD.max) { for (const h of CM_HEARD.list.splice(0, CM_HEARD.list.length - CM_HEARD.max)) S.delete(h); } if (!CM_HEARD.dirty) { CM_HEARD.dirty = true; setTimeout(cmHeardSave, 4000); } }
+function cmHeardSave() { CM_HEARD.dirty = false; try { localStorage.setItem('pw-cm-heard', JSON.stringify(CM_HEARD.list || [])); } catch { /* full */ } }
+/** Whether a line can be said: no sentence of it said in this script, nor (unless `old`) heard before. */
+function cmFresh(X, text, old) { const H = cmHeard(); for (const x of cmSentences(text)) { const h = cmHash(x); if (X.saidS.has(h) || (!old && H.has(h))) return false; } return !X.said.has(text.toLowerCase()); }
 /** A line from a bank of templates (CM_T's name, or a list): { text, uses } or null. */
 function cmLine(X, bank, o) {
   const L = typeof bank === 'string' ? CM_T[bank] : bank; if (!L?.length) return null; const keys = L.map(t => 't' + cmHash(t)), no = new Set();
-  for (let n = 0; n < Math.min(10, L.length + 2); n++) {
-    X.cur = []; const k = cmChoose(X, keys, no); if (k < 0) return null; if (L[k].includes('<')) X.cur[0] += '~';
-    try { const text = cmTidy(cmEx(cmParse(L[k]), o, X)); if (X.said.has(text.toLowerCase())) { no.add(keys[k]); continue; } return { text, uses: X.cur }; }
+  const miss = {}; let old = null;
+  for (let n = 0; n < Math.min(48, L.length * 3 + 4); n++) {
+    X.cur = []; const k = cmChoose(X, keys, no); if (k < 0) break; if (L[k].includes('<')) X.cur[0] += '~';
+    try { const text = cmTidy(cmEx(cmParse(L[k]), o, X)); if (cmFresh(X, text)) return { text, uses: X.cur }; if (!old && cmFresh(X, text, true)) old = { text, uses: X.cur }; if ((miss[k] = (miss[k] || 0) + 1) >= 3) no.add(keys[k]); }
     catch (e) { if (e !== CM_SKIP) throw e; no.add(keys[k]); }
   }
-  return null;
+  return old && { ...old, old: true };
 }
-function cmCommit(X, ln) { const m = cmMem(); for (const k of ln.uses) { if (k.endsWith('~')) m.set(k.slice(0, -1), ++CM_MEM.n - 900); else m.set(k, ++CM_MEM.n); } X.said.add(ln.text.toLowerCase()); }
+function cmCommit(X, ln) { const m = cmMem(); for (const k of ln.uses) { if (k.endsWith('~')) m.set(k.slice(0, -1), ++CM_MEM.n - 900); else m.set(k, ++CM_MEM.n); } X.said.add(ln.text.toLowerCase()); for (const x of cmSentences(ln.text)) X.saidS.add(cmHash(x)); }
 /** How long a line takes to say (s), roughly, before it's been said. */
 function cmEst(text, lvl) { const w = text.split(/\s+/).length, p = (text.match(/\.\.\.|[.!?,;:]/g) || []).length; return (0.2 + w * 0.29 + p * 0.1) * CM_LVL[lvl].ls / CM_LVL[lvl].rate; }
 /** A script's maker: its random numbers, what it's said, which commentators there are. */
-function cmMaker(seed) { const seats = cmSeats(); return { rnd: seeded(seed + ':' + CM_MEM.n), said: new Set(), cur: [], seats, has: (w) => seats.includes(w), ex() { const e = seats.filter(x => x !== 'lead'); return e.length ? e[Math.floor(this.rnd() * e.length)] : null; } }; }
+function cmMaker(seed) { const seats = cmSeats(); return { rnd: seeded(seed + ':' + CM_MEM.n), said: new Set(), saidS: new Set(), cur: [], seats, has: (w) => seats.includes(w), ex() { const e = seats.filter(x => x !== 'lead'); return e.length ? e[Math.floor(this.rnd() * e.length)] : null; } }; }
 
 /* the shared pieces */
 const CM_W = {
@@ -149,7 +162,7 @@ const CM_W = {
 /* the templates, by what's being said ("lead" lines call it; "ex" lines are the experts' reflections) */
 const CM_T = {
   /* ---- the opening ---- */
-  welcome: ['(Hello, and|Hello again, and|Hello everyone, and) welcome to the {year} {gp}.', 'Welcome (along |)to {city}, (and|for) the {gp}.', 'It is race day (here |)(in|at) {circuit}. (Welcome to the {gp}.|This is the {gp}.)', '(Hello and welcome.|Welcome, everyone.) (Round {round} of {rounds}|It is the {gp}), (and we are|live) (from|in) {city}.', 'Good to have you with us for the {gp}.', 'This is the {gp}, (and you join us|and welcome) (live |)(from|at) {circuit}.', 'Welcome to {city}! (The {gp} is about to begin.|It is time for the {gp}.)'],
+  welcome: ['(Hello, and|Hello again, and|Hello everyone, and) welcome to the {year} {gp}.', 'Welcome (along |)to {city}, (and|for) the {gp}.', 'It is race day (here |)(in|at) {circuit}. (Welcome to the {gp}.|This is the {gp}.)', '(Hello and welcome.|Welcome, everyone.) (Round {round} of {rounds}|It is the {gp}), (and we are in|live from) {city}.', 'Good to have you with us for the {gp}.', 'This is the {gp}, and you join us (live |)(from|at) {circuit}.', 'Welcome to {city}! (The {gp} is about to begin.|It is time for the {gp}.)'],
   welcomeEx: ['(And what a place to be|Great to be here|Always a special one, this).', "I've been looking forward to this one (all week|for a while).", '(It is a lovely day for it|The atmosphere is building already|The grandstands are filling up nicely).', 'One of my favourite weekends of the year.', 'There is a real buzz around the place today.'],
   place: ['(Round {round} of {rounds}|Round {round}) (brings us|takes us|and we are) to {country}(.|, and {city}.)', 'We are in {city}, {country}, for round {round} (of {rounds}|).', '(From the {prev} last time out|After the {prev}), (we head to|it is on to|the circus moves to) {country}.', '{country} hosts round {round} (of the championship|of the season|of {rounds}).'],
   champIn: ['{l1} (comes into this one|arrives here|goes into the weekend) (leading the championship|top of the standings), {pts} points (clear of|ahead of) {l2}.', '{l1} leads the (championship|title race|standings) by {pts} (points |)over {l2} (going into this one|coming into today|before the start).', 'In the championship, it is {l1} (ahead|in front|on top), {pts} points clear of {l2}.', '{pts} points is the gap at the top: {l1} ahead of {l2}.'],
@@ -157,14 +170,14 @@ const CM_T = {
   champInEx: ['With {left} races left, (every point|every position) (counts|matters) from here.', '{left} races to go, and (that gap can swing|anything can happen) (in a hurry|quickly).', 'A big day for both of them.', 'It is all to play for.', "That is not a big gap. A bad day for {l1} and it's gone.", 'Momentum matters at this stage of the year.'],
   champInFirst: ['(It is|And it is) the (first|opening) race of the season. (Everyone starts on zero.|A clean sheet for everyone.)', 'Round one. (Nobody knows who has the quickest car yet.|This is where we find out who has done the best job over the winter.)'],
   decider: ['(And|Today,) the championship (will be decided|is decided) here. (It is the final race.|One race left.)', 'This is it. The final round, and the title (is on the line|goes to the wire).', 'Everything comes down to this race.'],
-  trackStats: ['{laps} laps of {circuit} today, (a|each lap) {km} kilometres(.|, a race distance of {dist} kilometres.)', '{circuit}: {km} kilometres (a lap|around), {laps} laps, {dist} kilometres in all.', 'The lap is {km} kilometres long, and there are {laps} of them to do today.', '(Here is|This is) {circuit}. {km} kilometres, {laps} laps.', '{laps} laps (to go|lie ahead), (over|around) {km} kilometres of {circuit}.'],
+  trackStats: ['{laps} laps of {circuit} today, (each one|each lap) {km} kilometres(.|, a race distance of {dist} kilometres.)', '{circuit}: {km} kilometres (a lap|around), {laps} laps, {dist} kilometres in all.', 'The lap is {km} kilometres long, and there are {laps} of them to do today.', '(Here is|This is) {circuit}. {km} kilometres, {laps} laps.', '{laps} laps (to go|lie ahead), (over|around) {km} kilometres of {circuit}.'],
   trackShape: ['{corners} corners, (run|and it runs) {dir}(.|, with {up}.)', 'It runs {dir}, {corners} corners in all(.|, and {up}.)', 'There are {corners} corners, and {up}.', '{corners} (corners|turns) in a lap, {dir}.', '(Around|Over) {corners} corners, and {up}.'],
   trackShapeNoDir: ['{corners} corners, and {up}.', 'There are {corners} corners to a lap here.'],
   trackBit: ['{bit}'],
   trackRecord: ['The lap record is a {rec}, set by {recBy} (back |)in {recYear}.', '{recBy} holds the lap record here, (a|with a) {rec} from {recYear}.', '(That lap record|The record) still belongs to {recBy}: {rec}, in {recYear}.'],
   lastWin: ['(Last time out here|The last time we were here|Last year), {w1} (won|took the win|was the winner).', '{w1} (won here last time|is the most recent winner here|won the last race here).', 'The last winner here? {w1}.'],
   winners: ['(Recent winners here|The last few winners here|The recent roll of honour): {wl}.', '{wl}. (Those are|That is) the last few winners here.'],
-  most: ['{mw} has won here {mn} times in the last {mm} visits. (Nobody has done better.|The most of anyone on the grid.)', '(The most successful driver here lately|Nobody has won here more often lately) is {mw}, with {mn} wins in the last {mm} (races|visits).', '{mw} loves this place: {mn} wins in the last {mm} (races|years).'],
+  most: ['{mw} has won here {mn} times in the last {mm} visits. (Nobody has done better.|The most of anyone on the grid.)', '(The most successful driver here lately is {mw}|Nobody has won here more often lately than {mw}), with {mn} wins in the last {mm} (races|visits).', '{mw} loves this place: {mn} wins in the last {mm} (races|years).'],
   mostEx: ['(A good record to bring here|That will give {mw} some confidence).', 'Some drivers just click with a circuit.', 'Form like that counts for something.'],
   tyres: ['(The tyres|The compounds) this weekend: the C{c1} is the hard, the C{c2} the medium, and the C{c3} the soft.', '(We have|They have brought|The selection is) the C{c1}, C{c2} and C{c3} (this weekend|for this race|here).', 'Hard, medium and soft this weekend are the C{c1}, the C{c2} and the C{c3}.', 'The (selected|nominated) compounds: C{c1}, C{c2} and C{c3}.'],
   tyresSoft: ['The softest tyres in the range here.', 'Soft tyres all round for this one, and that means plenty of degradation.', 'That is an aggressive choice. Expect the softs to struggle over a long run.'],
@@ -206,7 +219,7 @@ const CM_T = {
   /* ---- moves: the experts look deeper ---- */
   passLeadEx: ["I don't think {b} (expected that|saw that coming|was ready for that). {a} was so late on the brakes. <craft>!", "<hmm> that has been coming for a few laps. {a} has been (quicker|faster) (everywhere|in every sector), and {b} (just|simply) ran out of (answers|options).", "That is (huge|massive|the big one). Clean air for {a} now, and that is worth (a lot|so much) here.", "(Now|And now) {a} has to (pull away|make it stick|manage the gap). {b} won't (give up|go away) (easily|quietly).", "{a} set that up (beautifully|perfectly) out of the corner before. It is all about the exit.", "Look at the tyres. {a} is on {tyrea}s, {agea} laps old, and {b} has {ageb} laps on those {tyreb}s. That is the difference.", "That could be the moment that decides the race. (Committed, decisive, and fair.|Brave, and totally fair.)"],
   passTopEx: ["I don't think {b} (expected that|saw that coming|was ready for that). {a} was so late on the brakes. <craft>!", "{b} tried to cover it, but {a} was (already|) committed by then. Nothing {b} could do.", "(That had been coming|You could see that coming) for a while. {a} has (real|serious) pace (today|right now).", "{b} left the door open, just a fraction, and {a} (pounced|was straight in there). <craft>.", "Look at the tyres. {a} on {tyrea}s, {agea} laps old, {b} {ageb} laps into a stint on {tyreb}s.", "With {drs}, {b} was always going to be vulnerable on that straight.", "{a} (judged|placed) that (perfectly|beautifully). Not too early, not too late.", "Big points for {ta}, that. (They needed it.|Every place counts.)", "(Now|And now), can {a} pull away? {b} will be (right there|looking for the switchback)."],
-  passEx: ['(Neat|Tidy|Clean|Simple) (enough|stuff).', '{b} could not (fight it|hold on|resist).', 'That was coming.', '{a} has the pace, no question.', 'Points on the line there.', '{b} will be (disappointed|frustrated) with that.'],
+  passEx: ['(Neat|Tidy|Clean|Simple) (enough|stuff).', '{b} could not (fight it|hold on|hold on to it).', 'That was coming.', '{a} has the pace, no question.', 'Points on the line there.', '{b} will be (disappointed|frustrated) with that.'],
   passThird: ["From a strategy point of view, (that is|it is) (huge|important) for {ta}.", 'And that puts {a} into clean air, (which is|and that is) where the tyres work best.', '{b} might want to think about the strategy now.', 'The {ta} pit wall will be (happy|delighted) with that.'],
   passBackEx: ['(What a fight|They are not giving an inch|This is brilliant racing)! Neither (of them|one) is backing down.', '(Back and forth|Ding dong)! (I love it.|This is great.) Proper wheel to wheel racing.', "{b} thought that was done. Not a chance! <craft>."],
   contact: ['(Oh|Oh no), contact! {a} and {b} (have touched|touch|have made contact)!', '(They have made contact!|Contact!) {a} and {b}!', '(Oh! |)(Wheel to wheel|Side by side), and {a} and {b} (touch|make contact)!', 'Contact between {a} and {b}! (That could be costly!|Is there damage?)'],
@@ -295,7 +308,7 @@ const CM_T = {
   qTyreA: ['{tyresay}', 'The {tyre}s are {age} laps old (now|on that car).', '{a} has (done|run) {age} laps on (this set|these {tyre}s).'],
   qTyreB: ['They (must|will) be (starting to go off|getting tired|past their best) (now|by now).', 'Tyre management is going to be key.', 'The question is how long (they|those tyres) can last.', 'Plenty of (life|grip) left, I think.', 'They seem to be (holding up|lasting) (well|nicely).'],
   qRaceA: ['{a} started {sta}, (now|and is now) P{pos}.', 'From {gridp} on the grid to P{pos} now.', 'P{pos} now, from {gridp} at the start.'],
-  qRaceB: ['(That is|A) (good|great|solid|decent) (recovery|progress|work).', '(Not|Hardly) the race {a} (wanted|hoped for).', 'Steady stuff.', 'Exactly where {a} (needs to be|wanted to be).'],
+  qRaceB: ['(That is|A) (good|great|solid|decent) (recovery|progress|work){?gw}.', '(Not|Hardly) the race {a} (wanted|hoped for){?lw}.', 'Steady stuff{?gw}.', 'Exactly where {a} (needs to be|wanted to be){?gw}.'],
   qChampA: ['{a} (came into this|arrived) P{cpos} in the championship(.|, {cpts} points.)', 'In the standings, {a} is P{cpos} before today.'],
   qChampB: ['(A good result here|Points here) (would|could) (help|make a difference).', 'Every point counts.', 'This is about consistency now.'],
   qMate: ["{a}'s team-mate {m} is P{mp}.", 'And the other {ta}, {m}, is (running|in) P{mp}.', '{m}, in the sister car, is P{mp}.'],
@@ -330,7 +343,7 @@ const CM_T_MORE = {
   passTop: ['{a} (is alongside|draws alongside)... (and|yes,) {a} (has it|is ahead|gets the place)! <place>!', '{a}! (Brilliant|Superb|Lovely) move (on {b}|to take <place>)!', '(And|Now) {a} <passv> {b}! <place> (for|goes to) {a}!', '<excl> {a} (makes the move|gets it done|completes the pass)! <place>!', '{b} (defends|tries to defend)... but {a} (goes around the outside|goes the other way|switches back)! <place> for {a}!', '{a} (outbrakes|out-brakes) {b}! (Up to|Into) <place>!', '{a}, side by side with {b}... (and|and now) {a} (edges ahead|nudges in front)! <place>!'],
   passTopEx: ['{b} (defended|covered) the inside, but {a} (just|simply) had the better exit. <craft>.', 'The switchback from {a} was (perfect|perfectly timed). {b} left the room.', 'It was all about the exit out of the corner before. {a} (got it right|nailed it).', 'That was always going to happen. {a} has had the (pace|tyres|speed) for (laps|a while).', 'Brave from {a}. (Get that wrong and it is in the gravel.|One mistake there and it is over.)', '{b} tried (everything|to hang on), but {a} (wanted it more|was just quicker).', '(Watch|Look at) the (traction|exit) {a} (got|had) there. (That is the move.|That made it.)', '{a} (picked|chose) the moment (perfectly|so well). {b} (could do nothing|had nowhere to go).'],
   passLead: ['{a} (has taken|takes) the lead of the {gp}! <excl>', '{a} (alongside|goes alongside)... (into the braking zone|side by side)... and {a} (has the lead|takes it|leads)!', '{a} (makes the move|goes for the lead)... and (it works|gets it done)! {a} leads!', '{a}, <closing>... (and|now) {a} (goes around the outside|goes the other way)! {a} (leads|is in front)!'],
-  passLeadEx: ['The lead has changed hands! {b} will have to (respond|regroup) (now|quickly).', '{a} was (lining that up|waiting for that) for (a while|a few laps). (Perfectly timed.|Patience pays.)', 'That is (what|why) {a} (is|has been) so (good|strong) today.', 'Clean air is (worth so much|massive) here. {a} can (push|look after the tyres) now.', "{b} won't (like|enjoy) that one bit. Now the hunter becomes the hunted."],
+  passLeadEx: ['The lead has changed hands! {b} will have to (respond|regroup) (now|quickly).', '{a} was (lining that up|waiting for that) for (a while|a few laps). (Perfectly timed.|Patience pays.)', 'That shows why {a} has been so (good|strong) today.', 'Clean air is (worth so much|massive) here. {a} can (push|look after the tyres) now.', "{b} won't (like|enjoy) that one bit. Now the hunter becomes the hunted."],
   frameMates: ['{ta} will want a clean fight here.', 'Nobody wants to lose to their team-mate. (Nobody.|Ever.)'],
   pitIn: ['{a} is (called|brought) in (by the team|for fresh tyres).', '(Into the pit lane|Pit lane) (goes|for) {a}.', '{a} (stops|pits) (at the end of lap {lap}|now).', '{a} (heads into|turns into) the pit lane (from|in) P{pos}.'],
   pitInEx: ['Those {tyre}s were (done|finished|past their best), I think.', 'Will {a} (rejoin|come out) in (clean air|traffic)? That is the question.', '(A|The) (big|key) (moment|stop) for {a}.', 'Let us see (what|which tyres) {a} (goes for|gets).'],
@@ -339,10 +352,10 @@ const CM_T_MORE = {
   flGfx: ['Fastest lap: {a}, {lapt}.', '{a} (has|takes) the fastest lap (now|of the race), {lapt}.', '(Purple|A purple lap) for {a}! {lapt}.'],
   flGfxEx: ['The tyres seem to be (working|in the window) for {a} (now|right now).', '(Quick|Fast) lap, that.', '{a} is (pushing|on a charge|attacking) (now|here).'],
   battleGfx: ['(The gap|Between them): {gap}(.|, and {b} is {trendb}.)', '{b} is {gap} (back|behind) and {trendb}.'],
-  qAsk: ['What (is|has been) (impressing you|catching your eye) about {a} (today|so far)?', 'Has {a} got the pace (for more|to go further) today, do you think?', 'Where (does|can) {a} (go|end up) from here?', '{a} has been (busy|working hard) out there. (Your thoughts?|What do you see?)', "How are {a}'s tyres (holding up|looking), do you think?", '(What|How) would you (do|play it) from here with {a}?'],
+  qAsk: ['What (is|has been) (impressing you|catching your eye) about {a} (today|so far)?', 'Has {a} got the pace (for more|to go further) today, do you think?', 'Where (does|can) {a} (go|end up) from here?', '{a} has been (busy|working hard) out there. (Your thoughts?|What do you see?)', "How are {a}'s tyres (holding up|looking), do you think?", '(What would you do|How would you play it) from here with {a}?'],
   qGapA: ['{a} is {gapa} (behind|off) {c}. {d} is {gapb} (back|behind).', '(The gaps|Gaps) around {a}: {gapa} to {c}, {gapb} to {d}.'],
   qTyreA: ['{a} is on {tyre}s, {age} laps (in|into the stint|old).', '{age} laps on these {tyre}s for {a} (now|).'],
-  qTyreB: ['The {tyre} (should|can) (go|last) (a lot|quite a bit|a few more laps) longer.', 'The (rears|fronts) might start to (go|fade) before long.', 'Managing the tyres is (everything|the key) (now|here).'],
+  qTyreB: ['The {tyre} (should|can) (go|last) (a lot|quite a bit) longer.', 'The (rears|fronts) might start to (go|fade) before long.', 'Managing the tyres is (everything|the key) (now|here).'],
   qRaceA: ['{a} has (gained|made up) {gw} places since the start.', '{a} (has lost|is down) {lw} places since the start.'],
   qLeader: ['(Meanwhile|Elsewhere), {l} (still leads|is still in front), {gap} ahead of {l2}.', '(At the head of the race|Leading), {l}, with {l2} {gap} (behind|back).', '(A quick look at|A word on) the leader: {l}, {gap} (clear|in front).'],
   qCatch: ['(Further back|Elsewhere|Meanwhile), {a} (is closing on|is catching|is chasing down) {b}: {gap} (now|the gap), (down|coming down) {rate} a lap.', '(Watch out|Look out) for {a}, (closing in on|catching) {b} (fast|quickly).'],
@@ -374,7 +387,7 @@ Object.assign(CM_T, { frameFightAgain: ['Still {b} (on the back of|right behind|
   passThirdMore: [] });
 for (const [k, v] of Object.entries({
   frameFight: ['<ffOpen><ffB><ffFor>.', '<ffB><ffFor>.', '<ffOpen><ffA><ffFor>.', '<ffA><ffFor>.'],
-  pass: ['{a} <passv> {b}<passFor>.', '(And|There goes|So) {a}, <passv> {b}<passFor>.'],
+  pass: ['{a} <passv> {b}<passFor>.', '(There goes {a}, past|And so {a} is past|So {a} gets past) {b}<passFor>.'],
   passTop: ['(<excl> |){a} <passv> {b}<passFor2>!', '{a} <lunge>... <makes>! {a} <passv> {b}<passFor2>!'],
   frameRun: ['<watch> {a}<runTail>.', '(Here is|There is|Over to) {a}<runTail>.'],
   qTyreA: ['{a} (is on|has|is running) {tyre}s, <ageTail>.', 'The {tyre}s on the car of {a}: <ageTail>.'],
@@ -387,7 +400,7 @@ for (const [k, v] of Object.entries({
   qChampB: ['(Big|Valuable|Important) points (on offer|to play for) (here|today).', '(A|One) (good|strong) (result|finish) (here|today) (would|could) (change things|move things on).'],
   qGapA: ['{gapsay} (And|With) {d} {gapb} (behind|back).', '(Ahead|In front) of {a}, {c}, {gapa} (up the road|away). (Behind|Back), {d}, {gapb}.'],
   qRaceA: ['{a} (has climbed|is up|has risen) {gw} places (since the start|from {sta}).', '(From|Starting) {sta}, {a} is (now|) P{pos}.'],
-  qRaceB: ['(Good|Solid|Steady) (work|stuff|progress) (from {a}|so far).', '(That is|It is) about (right|where {a} should be), (I think|for the car).'],
+  qRaceB: ['(Good|Solid|Steady) (work|stuff|progress) (from {a}|so far){?gw}.', '(That is|It is) about (right|where {a} should be), (I think|for the car){?gw}.'],
   pitIn: ['(And|So) {a} (is in|pits|stops), (from|in) P{pos}.'],
   passThird: ['That (could|might) (shape|decide) the (strategy|race) for {ta}.', 'The pit wall (will be|is) (watching|recalculating) (now|after that).', '{b} (needs|will need) to (regroup|reset) (now|quickly).', 'Every place (matters|counts) for {ta} (today|right now).'],
   frameRunEx: ['(It is|This is) {a}, {inpts}, (on|with) {tyre}s, {age} laps old.', '{a} (is|has been) (lapping|running) (consistently|steadily) (today|this afternoon).'],
@@ -422,8 +435,8 @@ function cmFacts(rp) {
   const mate = (i) => { const t = tm(i)?.id; if (!t) return null; for (const x of smp[0].f) if (x[0] !== i && tm(x[0])?.id === t) return x[0]; return null; };
   const cc = A.country?.[T.country]; const home = (i) => { try { return !!cc && natCode(gfxNat(c, idOf(i))) === cc; } catch { return false; } };
   /* the circuit's winners before this race, newest first (never this one, nor any after it) */
-  const hist = []; try { const nm = (d, s0) => s0?.drivers?.[d] ? lastName(dName(s0, d)) : s.drivers[d] ? lastName(dName(s, d)) : HIST_DRIVERS?.[d] ? lastName(HIST_DRIVERS[d]) : d; const si = c.seasons.indexOf(s);
-    for (const e of trackEditions(c, tid)) { if (e.career) { const sj = c.seasons.indexOf(e.s); if (sj > si || (sj === si && activeRounds(e.s).findIndex(x => x.id === e.r.id) >= ri)) continue; } else if (e.year >= s.year) continue; const w = e.podium?.[0]; if (w) hist.push({ year: e.year, d: w, name: nm(w, e.s) }); } } catch (e) { console.warn('commentary history', e); }
+  const hist = [], histP = []; try { const nm = (d, s0) => s0?.drivers?.[d] ? lastName(dName(s0, d)) : s.drivers[d] ? lastName(dName(s, d)) : HIST_DRIVERS?.[d] ? lastName(HIST_DRIVERS[d]) : d; const si = c.seasons.indexOf(s);
+    for (const e of trackEditions(c, tid)) { if (e.career) { const sj = c.seasons.indexOf(e.s); if (sj > si || (sj === si && activeRounds(e.s).findIndex(x => x.id === e.r.id) >= ri)) continue; } else if (e.year >= s.year) continue; const w = e.podium?.[0]; if (w) { hist.push({ year: e.year, d: w, name: nm(w, e.s) }); histP.push({ year: e.year, pod: (e.podium || []).slice(0, 3) }); } } } catch (e) { console.warn('commentary history', e); }
   let wet = null; try { wet = rnPlan(RD) || null; } catch { /* no weather */ }
   const F = { rp, s, c, RD, smp, r, tid, T, ri, round: ri + 1, rounds: rounds.length, left, name, team, tm, at, row, byPos, total, lapT, lap, grid, idx, laps, st, stats, foes, mate, home, hist, wet, idOf,
     gp: gpTitle(r) || r.name, circuit: CM_CIRCUIT[tid] || T.circuit || r.name, city: T.city || r.venue || r.name, country: T.country || r.venue || '', year: s.year, drs: s.year >= 2026 ? 'overtake mode' : 'DRS', player: idx[PLAYER_ID] ?? null };
@@ -440,8 +453,153 @@ function cmFacts(rp) {
   F.wetAt = (t) => { const P = F.wet; if (!P) return 0; return P.wet[Math.max(0, Math.min(P.n - 1, Math.floor(t - P.t0)))] || 0; };
   /** The points as they'd be if it finished as it is at t: [{ id, pts }] in order. */
   F.liveChamp = (t) => { const pts = {}; for (const x of st) pts[x.id] = x.pts; for (const x of byPos(t)) { const d = idOf(x[0]); if (d) pts[d] = (pts[d] || 0) + (D.RACE_POINTS[x[1] - 1] || 0); } return Object.entries(pts).map(([id, p]) => ({ id, pts: p })).sort((a, b) => b.pts - a.pts); };
+  F.histP = histP; try { F.mem = raceMemory(c, s, ri); } catch { F.mem = null; } try { F.riv = rivalsAt(c, s, ri - 1); } catch { F.riv = null; } try { F.duels = ri > 0 ? duelsAt(s, ri - 1) : []; } catch { F.duels = []; } try { F.date = roundDate(s, r); } catch { F.date = null; }
   rp.cmF = F; return F;
 }
+/* ---- what they know before the race: careers, form, streaks, this circuit, rivalries ---- */
+const cmWord = (n) => n == null ? null : CM_NUM[n] || String(n);
+const cmTimes = (n) => n === 1 ? 'once' : n === 2 ? 'twice' : n > 2 ? `${cmWord(n)} times` : null;
+const cmOrd = (n) => { if (n == null) return null; if (n < 21 && CM_ORD[n]) return CM_ORD[n]; const t = n % 100, u = n % 10; return `${n}${t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`; };
+/** A round's place, as they'd say it: "Mexico City". */
+const CM_PLACE = { aus: 'Melbourne', chn: 'Shanghai', jpn: 'Suzuka', bhr: 'Bahrain', sau: 'Jeddah', mia: 'Miami', emi: 'Imola', mon: 'Monaco', esp: 'Barcelona', can: 'Montreal', aut: 'Austria', gbr: 'Silverstone', bel: 'Spa', hun: 'Hungary', ned: 'Zandvoort', ita: 'Monza', aze: 'Baku', sgp: 'Singapore', usa: 'Austin', mex: 'Mexico City', bra: 'Brazil', lvg: 'Las Vegas', qat: 'Qatar', abu: 'Abu Dhabi', mad: 'Madrid', por: 'Portugal', tur: 'Turkey', fra: 'France', ger: 'Germany', rus: 'Sochi', mal: 'Malaysia', kor: 'Korea', ind: 'India', vie: 'Vietnam' };
+const cmPlaceOf = (r) => { const id = trackOf(r), T = D.TRACKS?.[id]; return CM_PLACE[id] || T?.city || (r?.name || '').replace(/ Grand Prix$/, '') || null; };
+/** A driver's teams from the reference ("Renault (2003–06, 2008–09)"): [{ team, y0, y1 }]. */
+function cmTeamsOf(str) {
+  const out = [];
+  for (const m of String(str || '').matchAll(/([^,(]+?)\s*\(([^)]*)\)/g)) {
+    const team = m[1].replace(/^[\s,]+/, '').trim();
+    for (const sp of m[2].split(',')) { const y = sp.match(/(\d{4})(?:\s*[–-]\s*(\d{2,4})?)?/); if (!y) continue; const y0 = +y[1]; let y1 = y[2] ? +y[2] : /[–-]/.test(sp) ? 2025 : y0; if (y1 < 100) y1 += Math.floor(y0 / 100) * 100; out.push({ team, y0, y1 }); }
+  }
+  return out;
+}
+/** When two drivers were team-mates before (real careers, then this career's past seasons): { team, y0, y1 } or null. */
+function cmExMates(F, a, b) {
+  const k = a < b ? a + '|' + b : b + '|' + a; F.exm ||= {}; if (k in F.exm) return F.exm[k]; let got = null;
+  const base = (t) => t.split('/')[0].trim().toLowerCase(), A = cmTeamsOf(D.DRIVER_BIO?.[a]?.teams), B = cmTeamsOf(D.DRIVER_BIO?.[b]?.teams);
+  for (const x of A) for (const y of B) if (base(x.team) === base(y.team) && x.y0 <= y.y1 && y.y0 <= x.y1 && !/stand-in/.test(x.team + y.team)) { const y0 = Math.max(x.y0, y.y0), y1 = Math.min(x.y1, y.y1); if (!got || y1 > got.y1) got = { team: x.team.split('/').pop().trim(), y0, y1 }; }
+  for (const s0 of F.c.seasons) { if (s0.index >= F.s.index) break; if (isHist(s0)) continue; for (const t of s0.teams || []) if (t.drivers?.includes(a) && t.drivers.includes(b)) { const nmT = cmTeamName(t); got = { team: nmT, y0: got && got.team === nmT ? Math.min(got.y0, s0.year) : s0.year, y1: s0.year }; } }
+  if (got && (got.y1 >= F.s.year || (F.idx[a] != null && F.tm(F.idx[a])?.id && F.tm(F.idx[a])?.id === F.tm(F.idx[b])?.id))) got = null;
+  return F.exm[k] = got;
+}
+/** Famous rivalries from the real world, and something they'd say about each (facts from before 2025 only). */
+const CM_RIVALS = {
+  'HAM|VER': ['Twenty twenty-one went down to the very last lap in Abu Dhabi between these two.', 'Silverstone, Monza, Jeddah, Abu Dhabi. These two have history.', 'There has been no rivalry quite like this one in the modern era.', 'Every time these two go wheel to wheel, you think of twenty twenty-one.'],
+  'LEC|VER': ['These two have been racing each other since they were children in karts.', 'Leclerc and Verstappen go all the way back to karting. Some things never change.', 'Austria, twenty nineteen. These two have never given each other an inch.'],
+  'GAS|OCO': ['Gasly and Ocon grew up racing each other in Normandy. Not always the best of friends.', 'Childhood friends, then rivals, then team-mates at Alpine. Quite a story, these two.', 'These two have known each other since they were kids, and they still do not like losing to each other.'],
+  'ALO|HAM': ['Twenty oh seven. Team-mates at McLaren, level on points at the end of the year. They both remember it.', 'These two have been fighting each other since Hamilton\'s rookie year.', 'Two of the greatest of all time, and their story goes back to McLaren in twenty oh seven.'],
+  'NOR|VER': ['Good friends off the track, but on it? Austria in twenty twenty-four says otherwise.', 'Verstappen and Norris. Friends, until the lights go out.', 'They play games together online, but there are no favours out here.'],
+  'NOR|PIA': ['Team-mates, and both want the same thing. McLaren have had to manage this one carefully.', 'The papaya rules get tested every time these two meet.', 'Two McLaren drivers, one piece of tarmac. The team will be watching this closely.'],
+  'HAM|RUS': ['Team-mates at Mercedes for three years. Russell learned plenty from Hamilton in that time.', 'The old master and the man who took over the lead at Mercedes.'],
+  'LEC|SAI': ['Four years together at Ferrari. They know each other inside out.', 'Leclerc and Sainz. There was plenty of friendly fire at Ferrari over the years.'],
+  'BOT|HAM': ['Five years as team-mates at Mercedes, and five titles in that time.'],
+  'PER|VER': ['Four years side by side at Red Bull, these two.'],
+  'ALO|STR': ['Alonso has been showing Stroll the ropes at Aston Martin for a while now.'],
+  'ALB|VER': ['Albon and Verstappen were karting rivals long before Red Bull put them together.'],
+  'HAM|LEC': ['Team-mates at Ferrari now, and both of them want to be the one who brings the title back to Maranello.'],
+  'ALB|NOR': ['Albon and Norris go back a long way, to their karting days in Britain.'],
+  'ALB|RUS': ['Albon and Russell came through the junior ranks together. They know each other very well.'],
+  'NOR|RUS': ['Russell and Norris came up through the junior categories together. Plenty of history there.'],
+  'HUL|PER': ['Team-mates at Force India for three seasons. Two of the most underrated drivers of their era.'],
+};
+const cmRival = (a, b) => CM_RIVALS[a < b ? a + '|' + b : b + '|' + a] || null;
+/** What's known about one driver before this race (cached). */
+function cmLore(F, d) {
+  if (!d) return null; F.lore ||= {}; if (F.lore[d]) return F.lore[d];
+  const c = F.c, s = F.s, o = { d }, bio = d === PLAYER_ID ? null : D.DRIVER_BIO?.[d] || null, st = F.stats[d] || {};
+  let R = null; try { F.ctx ||= careerCtxTo(c, s, F.ri); R = driverRecord(c, d, F.ctx).tot; } catch { /* none */ }
+  o.wins = R?.wins || 0; o.pods = R?.podiums || 0; o.poles = R?.poles || 0; o.starts = R?.starts || 0; o.titles = (R?.titles || []).filter(y => y < s.year); o.pts = R?.pts || 0;
+  const run = F.mem?.run?.(d) || {}; o.sW = run.wins || 0; o.sP = run.podiums || 0; o.sPt = run.points || 0; o.sPole = run.poles || 0;
+  o.yW = st.wins || 0; o.yP = st.podiums || 0; o.yPole = st.poles || 0; o.yDnf = st.dnfs || 0; o.yStarts = st.starts || 0; o.yBest = st.best ?? null;
+  /* the races since the last win, back through this career's seasons */
+  { let n = 0, found = null; const seasons = c.seasons.filter(x => x.index <= s.index).reverse();
+    outer: for (const x of seasons) { const rs = activeRounds(x), upto = x === s ? F.ri : rs.length; let S2 = st; if (x !== s) { try { S2 = seasonStatsCache(x)[d] || {}; } catch { S2 = {}; } } for (let k = upto - 1; k >= 0; k--) { const v = S2.byRound?.[rs[k].id]?.r; if (v == null) continue; if (v === 1) { found = { s: x, r: rs[k] }; break outer; } if (++n > 80) break outer; } }
+    o.dry = found ? n : null; o.lastWin = found ? { place: cmPlaceOf(found.r), year: found.s.year, same: found.s === s } : null; }
+  { const pr = activeRounds(s)[F.ri - 1], v = pr ? st.byRound?.[pr.id]?.r : null; o.prev = v ?? null; o.prevPlace = pr ? cmPlaceOf(pr) : null; }
+  { const P = F.histP || []; o.hereW = P.filter(e => e.pod[0] === d).length; o.hereP = P.filter(e => e.pod.includes(d)).length; const L = P.find(e => e.pod.includes(d)); o.hereLast = L ? { year: L.year, pos: L.pod.indexOf(d) + 1 } : null; o.defHere = P[0]?.pod?.[0] === d; }
+  o.nat = bio?.nat || null; o.note = bio?.note && !/\b(he|she|his|her|him|himself|herself)\b/i.test(bio.note) && !/Fictional|Rookie|your career/.test(bio.note) ? bio.note.replace(/\.$/, '').replace(/\s*\((\d{4})\)/g, ' in $1').replace(/\(([^)]*)\)/g, '$1').replace(/^(?!Red |F\d)([A-Z])(?=[a-z])/, (m) => m.toLowerCase()) : null;
+  o.firstWin = bio?.firstWin ? bio.firstWin.replace(/ GP$/, ' Grand Prix') : null;
+  try { o.age = ageParts(bornOf(c, d), F.date)?.y ?? null; } catch { o.age = null; }
+  o.rookie = !(bio?.starts > 0) && o.starts - (st.starts || 0) <= 0;
+  o.defending = F.mem?.defending === d; o.arch = F.riv?.arch?.driver?.[d] || null;
+  return F.lore[d] = o;
+}
+/** A driver's lore as template facts, each named with k on the end ("a": cwa, stWa…). */
+function cmLoreSlots(F, i, k = 'a') {
+  const d = F.idOf(i), L = cmLore(F, d); if (!L) return {}; const o = {}, set = (n, v) => { if (v != null && v !== '' && v !== false) o[n + k] = v; };
+  set('cw', L.wins > 1 ? String(L.wins) : null); set('cwt', L.wins > 1 ? cmTimes(L.wins) : null); set('many', L.wins >= 5 ? 'yes' : null); set('cw1', L.wins === 1 ? 'yes' : null); set('cwn', cmOrd(L.wins + 1)); set('cp', L.pods > 1 ? String(L.pods) : null); set('cpn', cmOrd(L.pods + 1)); set('cpole', L.poles >= 5 ? String(L.poles) : null); set('cpolen', cmOrd(L.poles + 1)); set('cst', L.starts >= 20 ? String(L.starts) : null);
+  { const n = L.starts + 1; set('mst', n >= 50 && n % 50 === 0 ? cmOrd(n) : null); } set('mw', L.wins >= 4 && (L.wins + 1) % 5 === 0 ? cmOrd(L.wins + 1) : null); set('mp', L.pods >= 9 && (L.pods + 1) % 10 === 0 ? cmOrd(L.pods + 1) : null);
+  set('tit', L.titles.length ? (L.titles.length === 1 ? 'a world champion' : `a ${cmWord(L.titles.length)}-time world champion`) : null); set('titY', L.titles.length ? String(L.titles[L.titles.length - 1]) : null); set('titN', L.titles.length > 1 ? cmWord(L.titles.length) : null);
+  set('stW', L.sW >= 2 ? cmWord(L.sW) : null); set('stP', L.sP >= 3 ? cmWord(L.sP) : null); set('stPt', L.sPt >= 5 ? cmWord(L.sPt) : null); set('stPole', L.sPole >= 2 ? cmWord(L.sPole) : null);
+  set('yw', L.yW >= 2 ? cmWord(L.yW) : null); set('yw1', L.yW === 1 ? 'yes' : null); set('yp', L.yP >= 2 ? cmWord(L.yP) : null); set('ypole', L.yPole >= 2 ? cmWord(L.yPole) : null); set('ydnf', L.yDnf >= 2 ? cmWord(L.yDnf) : null); set('yno', F.round >= 4 && L.yW === 0 && L.yP === 0 && L.wins > 0 ? 'yes' : null);
+  set('dry', L.dry != null && L.dry >= 6 ? cmWord(L.dry) : null); set('lwp', L.lastWin ? L.lastWin.place : null); set('lwy', L.lastWin && !L.lastWin.same ? String(L.lastWin.year) : null); set('nowin', L.wins === 0 && L.starts >= 3 ? 'yes' : null); set('nopod', L.pods === 0 && L.starts >= 3 ? 'yes' : null);
+  set('prev', L.prev == null ? null : L.prev === 1 ? `won in ${L.prevPlace}` : typeof L.prev === 'number' ? `finished ${cmOrd(L.prev)} in ${L.prevPlace}` : `retired in ${L.prevPlace}`); set('prevWon', L.prev === 1 ? L.prevPlace : null); set('prevOut', typeof L.prev === 'string' ? L.prevPlace : null); set('prevPod', typeof L.prev === 'number' && L.prev <= 3 && L.prev > 1 ? L.prevPlace : null);
+  set('hw', L.hereW ? cmTimes(L.hereW) : null); set('hp', L.hereP >= 2 ? cmWord(L.hereP) : null); set('hl', L.hereLast ? (L.hereLast.pos === 1 ? `won here in ${L.hereLast.year}` : `finished ${cmOrd(L.hereLast.pos)} here in ${L.hereLast.year}`) : null); set('defh', L.defHere ? 'yes' : null);
+  set('age', L.age ? cmWord(L.age) : null); set('young', L.age && L.age <= 21 ? cmWord(L.age) : null); set('old', L.age && L.age >= 38 ? cmWord(L.age) : null); set('nat', L.nat); set('note', L.note); set('fw', L.firstWin); set('rook', L.rookie ? 'yes' : null); set('defc', L.defending ? 'yes' : null);
+  if (L.arch) { set('arch', lastName(dName(F.s, L.arch.rival) || '') || null); set('archY', String(L.arch.year)); }
+  return o;
+}
+/** Two drivers together (a and b): a rivalry, their past as team-mates, how they stand. */
+function cmPairSlots(F, ia, ib) {
+  const a = F.idOf(ia), b = F.idOf(ib), o = {}; if (!a || !b) return o; const nm = (x) => lastName(dName(F.s, x) || x);
+  const ex = cmExMates(F, a, b); if (ex) { o.exT = ex.team; o.exY = ex.y0 === ex.y1 ? `in ${ex.y0}` : `from ${ex.y0} to ${ex.y1}`; o.exN = ex.y1 > ex.y0 ? cmWord(ex.y1 - ex.y0 + 1) : null; }
+  const tr = (F.riv?.active || []).find(x => x.kind === 'driver' && ((x.a === a && x.b === b) || (x.a === b && x.b === a))); if (tr) { o.rivG = `${tr.gap} point${tr.gap === 1 ? '' : 's'}`; o.rivL = nm(tr.a); o.rivC = nm(tr.a === a ? b : a); }
+  if (F.riv?.arch?.driver?.[a]?.rival === b) o.archY = String(F.riv.arch.driver[a].year);
+  const du = (F.duels || []).find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a)); if (du && du.battles.length >= 2) { const sc = duelScore(du); o.duN = cmWord(du.battles.length); o.duA = cmWord(sc[a] || 0); o.duB = cmWord(sc[b] || 0); }
+  const ca = F.st.find(x => x.id === a), cb = F.st.find(x => x.id === b); if (ca && cb && Math.abs(ca.pos - cb.pos) === 1 && Math.min(ca.pos, cb.pos) <= 10 && Math.abs(ca.pts - cb.pts) <= 15 && F.round > 2) { const g = Math.abs(ca.pts - cb.pts); o.nbG = g === 0 ? null : `${cmWord(g)} point${g === 1 ? '' : 's'}`; o.nbLv = g === 0 ? 'yes' : null; o.nbP = cmOrd(Math.min(ca.pos, cb.pos)); o.nbA = nm(ca.pos < cb.pos ? a : b); }
+  const fl = cmRival(a, b); if (fl) o.flav = fl[Math.floor(seeded(a + b + F.r.id)() * fl.length)];
+  if (F.tm(ia)?.id && F.tm(ia)?.id === F.tm(ib)?.id && F.ri >= 3) {
+    const h = [0, 0]; try { const rs = activeRounds(F.s); for (let k = 0; k < F.ri; k++) { const A1 = F.stats[a]?.byRound?.[rs[k].id]?.r, B1 = F.stats[b]?.byRound?.[rs[k].id]?.r; if (A1 == null || B1 == null) continue; const na = typeof A1 === 'number' ? A1 : 99, nb = typeof B1 === 'number' ? B1 : 99; if (na < nb) h[0]++; else if (nb < na) h[1]++; } } catch { /* none */ }
+    if (h[0] + h[1] >= 3) { o.h2hL = h[0] >= h[1] ? nm(a) : nm(b); o.h2hT = h[0] >= h[1] ? nm(b) : nm(a); o.h2hM = cmWord(Math.max(...h)); o.h2hm = cmWord(Math.min(...h)); }
+  }
+  return o;
+}
+/** The quiet-spell stories about one driver: [bank, the fact it needs (or any of a list), weight, group (said once a race)]. */
+const CM_LORE_Q = [
+  ['lStreakW', 'stWa', 2.2], ['lStreakP', 'stPa', 1.5], ['lStreakPt', 'stPta', 0.8], ['lCareer', ['cwa', 'cpa'], 1, 'career'], ['lCareer1', 'cw1a', 1.1, 'career'],
+  ['lTitles', 'tita', 1], ['lDefC', 'defca', 1.2], ['lNoWin', 'nowina', 0.9, 'career'], ['lNoPod', 'nopoda', 0.8, 'career'], ['lDry', 'drya', 1.3],
+  ['lHere', ['hwa', 'hpa', 'hla'], 1.4, 'here'], ['lDefH', 'defha', 1.6, 'here'], ['lPrev', 'preva', 0.7, 'prev'], ['lPrevWon', 'prevWona', 1.2, 'prev'], ['lPrevOut', 'prevOuta', 1.1, 'prev'],
+  ['lYoung', 'younga', 0.8, 'age'], ['lOld', 'olda', 0.9, 'age'], ['lNote', 'notea', 0.7], ['lFirstWin', 'fwa', 0.5], ['lRook', 'rooka', 0.9],
+  ['lYear', ['ywa', 'yw1a', 'ypa'], 0.8, 'year'], ['lYearDnf', 'ydnfa', 0.8, 'year'], ['lYearNo', 'ynoa', 1, 'year'], ['lMile', ['msta', 'mwa', 'mpa'], 1.5], ['lArch', 'archa', 1.2], ['lPoles', 'cpolea', 0.5], ['lH2H', 'h2hL', 0.9],
+];
+/** What links two cars, for a fight (kind 'f') or a pass ('p'): [bank, facts, done key] or null. Each link once a race. */
+function cmPairPick(F, X, ia, ib, kind, mates, done) {
+  const k = ia < ib ? ia + '|' + ib : ib + '|' + ia, P = cmPairSlots(F, ia, ib), L = [], w = [];
+  const may = (n, wt, ok) => { if (ok && !done.has(k + ':' + n)) { L.push(n); w.push(wt); } };
+  may('Title', 3, !!P.rivG); may('Arch', 2, !!P.archY); may('Flav', 2, !!P.flav); may('ExMates', 2, !!P.exT); may('Nb', 1, !!P.nbG); may('Duel', 1, !!P.duN); may('H2H', 1.5, mates && (kind === 'p' || !!P.h2hL));
+  if (!L.length) return null; let r = X.rnd() * w.reduce((a, b) => a + b, 0), j = 0; for (; j < L.length - 1; j++) { r -= w[j]; if (r <= 0) break; }
+  return [kind + L[j], P, k + ':' + L[j]];
+}
+/** The leader, late on: what a win would mean. [bank, facts] or null. */
+function cmLeadLore(F, X, i, done) {
+  const d = F.idOf(i), L = cmLore(F, d); if (!L) return null; const lo = cmLoreSlots(F, i, 'a'), n = [...done].filter(x => x.startsWith(d + ':')).length; if (n >= 2) return null;
+  Object.assign(lo, { nstWa: L.sW >= 2 ? cmWord(L.sW + 1) : null, nstWo: L.sW >= 2 ? cmOrd(L.sW + 1) : null, cwnum: L.wins >= 1 ? String(L.wins + 1) : null, nowina: L.wins === 0 ? 'yes' : null });
+  const can = [];
+  if (L.wins === 0) can.push(L.rookie && X.rnd() < 0.5 ? 'llRook' : 'llFirst'); if (F.home(i)) can.push('llHome'); if (lo.nstWa) can.push('llStreak'); if (lo.drya) can.push('llDry');
+  if (lo.hwa) can.push('llHere'); if (lo.mwa) can.push('llMile'); if (L.wins >= 1) can.push('llCount');
+  const fresh = can.filter(b => !done.has(d + ':' + b)); if (!fresh.length) return null;
+  const b = X.rnd() < 0.75 ? fresh[0] : fresh[Math.floor(X.rnd() * fresh.length)]; return [b, lo, d + ':' + b];
+}
+/** The win: the call, and what it means (up to two banks for the experts). */
+function cmWinLore(F, X, i, t) {
+  const d = F.idOf(i), L = cmLore(F, d) || {}, lo = cmLoreSlots(F, i, 'a'), home = F.home(i);
+  let title = false; try { if (!titleMath(F.s, 'driver', F.ri)?.decided) { const C = F.liveChamp(t + 1); if (C[0]?.id === d && C[1] && C[0].pts - C[1].pts > (F.left - 1) * 34) title = true; } } catch { /* no standings */ }
+  const o = { ...lo, nstWa: L.sW >= 1 ? cmWord(L.sW + 1) : null, nhwa: L.hereW >= 1 ? cmTimes(L.hereW + 1) : null, cwnum: L.wins >= 1 ? String(L.wins + 1) : null, cwna: L.wins >= 1 ? cmOrd(L.wins + 1) : null, wgr: F.grid[i] >= 5 ? cmSay.grid(F.grid[i]) : null };
+  const ex = []; if (title) ex.push('wTitle'); if (L.wins === 0) ex.push(L.rookie && X.rnd() < 0.5 ? 'wRook' : 'wFirst'); if (home) ex.push('wHome'); if (L.sW >= 1) ex.push('wStreak'); if (L.dry >= 6) ex.push('wDry');
+  if (L.defHere) ex.push('wDef'); else if (L.hereW >= 1) ex.push('wHere'); if (lo.mwa) ex.push('wMile'); if (o.wgr) ex.push('wGrid'); if (L.wins >= 1 && ex.length < 2) ex.push('wCount');
+  const call = title ? 'winTitle' : L.wins === 0 && X.rnd() < 0.85 ? 'winFirst' : home && X.rnd() < 0.7 ? 'winHome' : 'win';
+  if (ex.length > 2 && X.rnd() < 0.4) ex.splice(1, 1); /* (now and then, the second thing that's true, not the first two) */
+  return { call, ex, o };
+}
+/** The results: a streak that goes on, a first win or podium. [bank, facts] or null. */
+function cmResLore(F, X, fins) {
+  const nm = (d) => lastName(dName(F.s, d)), W = fins[0] && cmLore(F, fins[0].d); if (!W) return null;
+  const can = []; if (W.wins === 0) can.push(['resFirst', {}]); if (W.sW >= 1) can.push(['resStreak', { nstWa: cmWord(W.sW + 1) }]);
+  for (const x of fins.slice(1, 3)) { const L = cmLore(F, x.d); if (L && L.pods === 0) can.push(['resFirstPod', { pf: nm(x.d) }]); }
+  { const L = fins[1] && cmLore(F, fins[1].d); if (L && L.sP >= 2) can.push(['resPodStreak', { np2: cmWord(L.sP + 1) }]); }
+  return can.length ? can[Math.floor(X.rnd() * Math.min(2, can.length))] : null;
+}
+/** One thing to say about the circuit that this race's opening and race haven't said (peek: don't keep it yet). */
+function cmBit(F, X, peek) { const L = (CM_TRACK[F.tid]?.bits || []).filter(b => !(F.bits ||= new Set()).has(b)); if (!L.length) return null; const b = L[Math.floor(X.rnd() * L.length)]; if (!peek) F.bits.add(b); return b; }
 /** The facts about one car at t for the templates, under k ("a": a, ta, posa, tyrea, agea…). */
 function cmCar(F, i, t, k = 'a') {
   const x = F.row(i, t); if (!x) return {}; const o = {}, d = F.idOf(i), sn = F.stats[d] || {}, cs = F.st.find(y => y.id === d);
@@ -456,7 +614,7 @@ function cmOpenScript(rp, B) {
   const X = cmMaker('cmo:' + rp?.data?.meta?.key), key = `open:${rp?.data?.meta?.key}:${B?.drivers?.length}:${X.seats.join()}`; const have = CM.scripts.get(key); if (have) return have;
   const F = cmFacts(rp), lines = [], fits = (a, b) => !lines.some(l => a < l.end + 0.3 && b > l.t - 0.3);
   /** A line put between a and b (as soon after a as there's room), or none (nor where that commentator isn't there). */
-  const put = (who, lvl, bank, o, a, b, pri = 50) => { if (!who || !X.has(who) || a == null) return null; const ln = cmLine(X, bank, o); if (!ln) return null; const d = cmEst(ln.text, lvl); for (let t = a; t + d <= b; t += 0.25) if (fits(t, t + d)) { cmCommit(X, ln); const l = { t, end: t + d, who, text: ln.text, lvl, pri, bank }; lines.push(l); return l; } return null; };
+  const put = (who, lvl, bank, o, a, b, pri = 50) => { if (!who || !X.has(who) || a == null) return null; const ln = cmLine(X, bank, o); if (!ln || (ln.old && pri < 60)) return null; const d = cmEst(ln.text, lvl); for (let t = a; t + d <= b; t += 0.25) if (fits(t, t + d)) { cmCommit(X, ln); const l = { t, end: t + d, who, text: ln.text, lvl, pri, bank }; lines.push(l); return l; } return null; };
   const after = (l, gap = 0.45) => l ? l.end + gap + X.rnd() * 0.4 : null, ex = () => X.ex(), exOr = () => X.ex() || 'lead';
   const T = F.T, tk = CM_TRACK[F.tid] || {}, prev = activeRounds(F.s)[F.ri - 1], ld = F.st[0], l2 = F.st[1];
   const o = { year: F.year, gp: F.gp, city: F.city, country: F.country, circuit: F.circuit, round: F.round, rounds: F.rounds, prev: prev ? (gpTitle(prev) || prev.name) : null, left: F.left };
@@ -466,21 +624,25 @@ function cmOpenScript(rp, B) {
   if (B?.decider) l = put('lead', 2, 'decider', o, after(l) ?? 9, 17.2, 80) || l;
   if (F.round === 1) put(exOr(), 1, 'champInFirst', o, after(l) ?? 10, 17.2, 60);
   else if (ld && l2) { const oc = { ...o, l1: lastName(dName(F.s, ld.id)), l2: lastName(dName(F.s, l2.id)), pts: ld.pts - l2.pts }; const w1 = exOr(), c1 = put(w1, 1, ld.pts === l2.pts ? 'champInLevel' : 'champIn', oc, after(l) ?? 10, 17.2, 60); if (c1) put(X.seats.find(x => x !== w1 && x !== 'lead') || null, 1, 'champInEx', oc, after(c1), 17.3, 30); }
+  { const pr = activeRounds(F.s)[F.ri - 1], pw = pr && Object.entries(F.stats).find(([, v]) => v.byRound?.[pr.id]?.r === 1)?.[0]; if (pw) { const L = cmLore(F, pw) || {}, op = { ...o, pw: lastName(dName(F.s, pw)), pplace: cmPlaceOf(pr), pst: L.sW >= 2 ? cmWord(L.sW) : null, pfirstw: L.wins === 1 && L.sW === 1 ? 'yes' : null };
+    const end = lines.reduce((m, x) => Math.max(m, x.end), 0), p1 = put(X.rnd() < 0.6 ? 'lead' : exOr(), 1, 'prevRace', op, Math.max(end + 0.4, 9), 17.2, 45); if (p1 && (op.pst || op.pfirstw)) put(exOr(), 1, 'prevRaceEx', op, after(p1), 17.2, 30); } }
   /* the circuit: its numbers (along the bottom), its sectors, its corners; then its history */
   const ot = { ...o, laps: B?.laps || T.laps, km: T.km ? String(T.km) : null, dist: B?.laps && T.km ? Math.round(B.laps * T.km) : null, corners: T.corners, dir: tk.dir, up: tk.up, rec: T.record?.[0] ? cmSay.lap(lapMsOf(T.record[0])) : null, recBy: T.record?.[1], recYear: T.record?.[2] };
   l = put('lead', 1, 'trackStats', ot, 17.9, 23, 70);
-  { const bit = tk.bits?.[Math.floor(X.rnd() * tk.bits.length)]; if (bit) put(exOr(), 1, 'trackBit', { bit }, after(l) ?? 23, 29.4, 40); }
+  { const bit = cmBit(F, X); if (bit) put(exOr(), 1, 'trackBit', { bit }, after(l) ?? 23, 29.4, 40); }
   const sh = put(X.rnd() < 0.5 ? exOr() : 'lead', 1, tk.dir ? 'trackShape' : 'trackShapeNoDir', ot, Math.max(after(l) ?? 22, 29.6), 35, 55);
   if (ot.rec && ot.recBy) put('lead', 1, 'trackRecord', ot, after(sh) ?? 31, 37.5, 45);
   { const H = F.hist, w1 = H[0]?.name, recent = [...new Set(H.slice(0, 4).map(h => h.name))], cnt = {}; for (const h of H.slice(0, 8)) cnt[h.d] = (cnt[h.d] || 0) + 1; const top = Object.entries(cnt).filter(([d]) => F.idx[d] != null).sort((a, b) => b[1] - a[1])[0];
     const late = lines.filter(x => x.t > 29).reduce((m, x) => Math.max(m, x.end), 30), oh = { ...o, w1, wl: recent.length >= 3 ? recent.slice(0, -1).join(', ') + ' and ' + recent[recent.length - 1] : null, mw: top && top[1] >= 2 ? lastName(dName(F.s, top[0])) : null, mn: top ? CM_NUM[top[1]] || top[1] : null, mm: CM_NUM[Math.min(8, H.length)] || null };
-    const w = exOr(), h = put(w, 1, oh.mw ? 'most' : (oh.wl && X.rnd() < 0.5 ? 'winners' : 'lastWin'), oh, late + 0.5, 39.3, 40); if (h && oh.mw) put(w === 'lead' ? ex() : 'lead', 1, 'mostEx', oh, after(h), 39.3, 20); }
+    const w = exOr(), hb = oh.mw ? 'most' : (oh.wl && X.rnd() < 0.5 ? 'winners' : 'lastWin'), h = put(w, 1, hb, oh, late + 0.5, 39.3, 40), wi = H[0] ? F.idx[H[0].d] : null;
+    if (h && hb === 'lastWin' && wi != null && F.grid[wi]) put(w === 'lead' ? ex() || 'lead' : 'lead', 1, 'lastWinGrid', { ...oh, wgrid: cmSay.grid(F.grid[wi]) }, after(h), 39.3, 20); if (h && oh.mw) put(w === 'lead' ? ex() : 'lead', 1, 'mostEx', oh, after(h), 39.3, 20); }
   /* the tyres, as their graphic comes up */
   if (B?.tyres?.length === 3) { const [c3, c2, c1] = B.tyres, oy = { ...o, c1, c2, c3 }, ty = put('lead', 1, 'tyres', oy, 39.5 + 3.8, 48, 60), pc = B.tyPace || [];
     if (pc[1] != null && pc[1] > 0.05) { const tn = (v) => v == null ? null : v < 0.95 ? `${CM_NUM[Math.max(1, Math.round(v * 10))]} tenths` : `${v.toFixed(1)} seconds`; const w = exOr(), p = put(w, 1, 'tyrePace', { ...oy, mp: tn(pc[1]), hp: tn(pc[2]) }, after(ty) ?? 46, 53.4, 45); if (p) put(w === 'lead' ? ex() : 'lead', 1, 'tyrePaceEx', oy, after(p), 53.6, 20); }
     else put(exOr(), 1, c3 >= 5 ? 'tyresSoft' : c1 <= 1 ? 'tyresHard' : 'tyresMid', oy, after(ty) ?? 46, 53.6, 40); }
   /* high over the grid, then the grid called up a row at a time, from the back */
-  const pole = B?.drivers?.[0]; if (pole) { const op = { ...o, pole: lastName(dName(F.s, pole.d)), tpole: cmTeamName(teamOf(F.s, pole.d)) }; const a1 = put('lead', 1, 'air', op, 54.1, 58.5, 60); put(ex(), 1, F.wetAt(0) > 0.3 ? 'airWet' : 'airEx', op, after(a1) ?? 57, 62.8, 35); }
+  const pole = B?.drivers?.[0]; if (pole) { const op = { ...o, pole: lastName(dName(F.s, pole.d)), tpole: cmTeamName(teamOf(F.s, pole.d)) }; const a1 = put('lead', 1, 'air', op, 54.1, 58.5, 60); const Lp = cmLore(F, pole.d) || {}, opl = { ...op, cpolen: Lp.poles >= 1 ? cmOrd(Lp.poles + 1) : null, cpolenum: Lp.poles >= 1 ? String(Lp.poles + 1) : null, cpolebig: Lp.poles >= 9 ? String(Lp.poles + 1) : null, pfirst: Lp.poles === 0 ? 'yes' : null, stPole: Lp.sPole >= 1 ? cmWord(Lp.sPole + 1) : null };
+    put(ex() || (X.rnd() < 0.5 ? 'lead' : null), 1, F.wetAt(0) > 0.3 ? 'airWet' : X.rnd() < 0.6 ? 'poleLore' : 'airEx', opl, after(a1) ?? 57, 62.8, 35); }
   const G0 = BCI.len, N = B?.drivers?.length || 0, pairs = Math.ceil(N / 2); put('lead', 1, 'gridIn', o, G0 + 0.25, G0 + BC.pair, 50);
   for (let j = 0; j < pairs; j++) {
     const p = pairs - 1 - j, A0 = B.drivers[p * 2], B0 = B.drivers[p * 2 + 1], a = G0 + BC.pair * (j + 1) + 0.12, b = a + BC.pair - 0.1 + (p === 0 ? 2.2 : 0);
@@ -509,16 +671,18 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
    */
   const put = (t, turns, pri, slack = 2.5, lim = Infinity, back = 0) => {
     let at = t, first = null, prev = null;
-    for (let [who, lvl, bank, f, chance = 1] of turns) {
+    const n0 = lines.length; let fail = false;
+    for (let [who, lvl, bank, f, chance = 1, must] of turns) {
       if (!bank || !who || !X.has(who)) continue; if (first && X.rnd() > chance) break; if (who !== 'lead' && who === prev) who = X.seats.find(z => z !== 'lead' && z !== who) || who; prev = who;
-      const ln = cmLine(X, bank, f); if (!ln) { if (!first) return null; continue; } const d = cmEst(ln.text, lvl), a0 = first ? at : at - d * back, sl = first ? 2 : slack; let got = null;
+      const ln = cmLine(X, bank, f); if (!ln || (ln.old && (first || pri < 60))) { if (!first) return null; fail = must; break; } const d = cmEst(ln.text, lvl), a0 = first ? at : at - d * back, sl = first ? 2 : slack; let got = null;
       for (let k = 0; k <= sl * 4; k++) { const a = Math.max(0, a0 + k / 4); if (a + d > lim) break; if (ok(a, a + d)) { got = a; break; } }
-      if (got == null) { if (!first) return null; break; }
+      if (got == null) { if (!first) return null; fail = must; break; }
       cmCommit(X, ln); const l = { t: got, end: got + d, who, text: ln.text, lvl, pri, bank: typeof bank === 'string' ? bank : '' }; lines.push(l); first ||= l; at = got + d + 0.3 + X.rnd() * 0.5;
     }
+    if (fail) { lines.length = n0; return null; }
     return first;
   };
-  const framed = new Map(), items = [], add = (t, pri, fn) => { const it = [t, pri, fn]; items.push(it); return it; }, ex = () => X.ex(), base = { gp: F.gp, circuit: F.circuit, city: F.city, drs: F.drs, total: F.total };
+  const framed = new Map(), pairDone = new Set(), leadDone = new Set(), items = [], add = (t, pri, fn) => { const it = [t, pri, fn]; items.push(it); return it; }, ex = () => X.ex(), base = { gp: F.gp, circuit: F.circuit, city: F.city, drs: F.drs, total: F.total };
   let M = { start: 0, list: [], finish: [] }; try { M = reelWith(rp, () => reelMoments(rp)); } catch (e) { console.warn('commentary', e); }
   let RM = []; try { RM = reelWith(rp, () => replayMoments()); } catch (e) { console.warn('commentary', e); }
   const start = M.start || 0, fin = (M.finish || []).find(f => f.pos === 1), finT = fin?.t ?? Infinity, seen = (t) => !!shotAt(t) && !excl.some(([x, y]) => t >= x && t < y);
@@ -537,12 +701,14 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       const gA = A && x[5] > 0 && x[5] < 1200, gB = Bh && Bh[5] > 0 && Bh[5] < 1200;
       if (gA || gB) { /* a fight: a is in front, b chasing */
         const [a, b] = gA ? [A[0], i] : [i, Bh[0]], ra = F.row(a, t), rb = F.row(b, t), tr = F.trend(b, t), was = rb && tr != null ? rb[5] / 1000 - tr : null;
-        const fo = { ...base, ...cmCar(F, a, t, 'a'), ...cmCar(F, b, t, 'b'), pos: ra[1], gap: cmSay.gap(rb[5]), rate: tr != null && tr < -0.08 ? cmSay.gap(-tr * 1000) : null, was: was != null && tr < -0.1 ? cmSay.gap(was * 1000) : null, agb: rb[10] >= 0 && ra[10] >= 0 && rb[10] < ra[10] - 3 ? rb[10] : null, aga: ra[10] };
+        const fo = { ...base, ...cmCar(F, a, t, 'a'), ...cmCar(F, b, t, 'b'), pos: ra[1], gap: cmSay.gap(rb[5]), rate: tr != null && tr < -0.08 ? cmSay.gap(-tr * 1000) : null, was: was != null && tr < -0.1 ? cmSay.gap(was * 1000) : null, agb: rb[10] >= 1 && ra[10] >= 0 && rb[10] < ra[10] - 3 ? rb[10] : null, aga: ra[10] };
         const pk = a + '|' + b, again = framed.has(pk) && t - framed.get(pk) < 150; framed.set(pk, t); if (again && X.rnd() < 0.45) return; if (ra[9] !== rb[9]) { fo.ta2 = CM_TYRE[ra[9]]; fo.tb2 = CM_TYRE[rb[9]]; } if (rb[5] >= 1000 || F.lap(t) < 3) fo.drs = null; { const sk = F.stuck(b, t), la = F.lastLap(a, t), lb = F.lastLap(b, t); fo.stuck = sk >= 2 ? CM_NUM[sk] || sk : null; fo.quick = la?.[4] && lb?.[4] && la[3] - lb[3] >= 100 ? cmSay.gap(la[3] - lb[3]) : null; fo.lap = F.lap(t); } const mates = !!F.tm(a)?.id && F.tm(a)?.id === F.tm(b)?.id;
         if (again) { put(t, [['lead', 1, 'frameFightAgain', fo], [ex(), 1, X.rnd() < 0.5 ? 'frameFightAgainEx' : 'frameFightEx', fo, 0.5]], 42, 3, lim); return; }
+        { const pl = X.rnd() < 0.75 ? cmPairPick(F, X, a, b, 'f', mates, pairDone) : null; if (pl) { const o3 = { ...fo, ...pl[1] }; put(t, [['lead', 1, 'frameFight', fo], [ex() || 'lead', 1, pl[0], o3, 0.9], [ex(), 1, pl[0] + 'B', o3, 0.4]], 45, 3, lim); if (lines.some(l => l.bank === pl[0] && l.t >= t)) pairDone.add(pl[2]); return; } }
         put(t, [['lead', 1, 'frameFight', fo], [ex(), 1, mates && X.rnd() < 0.6 ? 'frameMates' : 'frameFightEx', fo, 0.8], [ex(), 1, 'frameFightEx', fo, 0.3]], 45, 3, lim); return;
       }
       if (x[1] === 1) { const b = Bh, tr = b ? F.trend(b[0], t) : null, fo = { ...base, ...me, b: b ? nm(b[0]) : null, gap: b ? cmSay.gap(b[5]) : null, lap: F.lap(t), left: F.total - F.lap(t) + 1, trendw: tr == null ? null : tr < -0.15 ? 'coming down' : tr > 0.15 ? 'growing' : 'holding steady', tyre: me.tyrea, age: me.agea, lapt: (l => l?.[4] ? cmSay.lap(l[3]) : null)(F.lastLap(i, t)) };
+        { const ll = fo.left <= 12 && t > start + 60 ? cmLeadLore(F, X, i, leadDone) : null; if (ll) { const o3 = { ...fo, ...ll[1] }; put(t, [['lead', 1, 'frameLead', fo], [ex() || 'lead', 1, ll[0], o3, 0.95], [ex(), 1, ll[0] + 'B', o3, 0.4]], 40, 3, lim); if (lines.some(l => l.bank === ll[0] && l.t >= t)) leadDone.add(ll[2]); return; } }
         put(t, [['lead', 1, 'frameLead', fo], [ex(), 1, 'frameLeadEx', fo, 0.7]], 40, 3, lim); return; }
       const gn = F.grid[i] ? F.grid[i] - x[1] : 0, fo = { ...base, ...me, pos: x[1], c: A ? nm(A[0]) : null, d: Bh ? nm(Bh[0]) : null, gapa: A ? cmSay.gap(x[5]) : null, gapb: Bh ? cmSay.gap(Bh[5]) : null, tyre: me.tyrea, age: me.agea, gridp: me.grida, sta: me.sta, gainw: gn > 1 ? `${CM_NUM[gn] || gn} places gained` : gn < -1 ? `${CM_NUM[-gn] || -gn} places lost` : 'about where it started', lap: F.lap(t), lapt: (l => l?.[4] ? cmSay.lap(l[3]) : null)(F.lastLap(i, t)), inpts: x[1] <= 10 ? 'in the points' : null };
       { const tr = F.trend(i, t); fo.trendw = tr == null ? null : tr < -0.15 ? 'coming down' : tr > 0.15 ? 'growing' : 'holding steady'; if (!(Bh && Bh[5] > 2000)) fo.d = null; }
@@ -567,7 +733,8 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
               const it = add(t, pos === 1 ? 92 : pos <= 3 ? 85 : pos <= 10 ? 72 : 60, () => { if (ev.cancel) return; const pr = F.row(b, t - 5), o2 = { ...base, ...cmCar(F, a, t, 'a'), ...cmCar(F, b, t, 'b'), pos, posb: pos + 1 }; if (!(pr && pr[5] > 0 && pr[5] < 1000 && F.lap(t) >= 3)) o2.drs = null; if (!(o2.ageb > (o2.agea ?? 99) + 4)) { o2.ageb = null; }
                 if (back) { put(t - 0.6, [['lead', 2, 'passBack', o2], [ex(), 1, 'passBackEx', o2, 0.8]], 88, 2, lim); return; }
                 const k3 = pos === 1 ? ['passLead', 'passLeadEx', 3] : pos <= 6 ? ['passTop', 'passTopEx', 2] : ['pass', 'passEx', 1];
-                put(t, [['lead', k3[2], up || X.rnd() < 0.6 ? k3[0] : 'lost', o2], [ex(), 1, k3[1], o2, pos <= 6 ? 0.85 : 0.35], [ex(), 1, pos <= 10 ? 'passThird' : null, o2, 0.22]], 80, 2.2, lim, pos <= 6 ? 0.5 : 0.3); });
+                const mt = !!F.tm(a)?.id && F.tm(a)?.id === F.tm(b)?.id, pl = X.rnd() < 0.7 ? cmPairPick(F, X, a, b, 'p', mt, pairDone) : null, o3 = pl ? { ...o2, ...pl[1] } : o2;
+                put(t, [['lead', k3[2], up || X.rnd() < 0.6 ? k3[0] : 'lost', o2], [pl ? ex() || 'lead' : ex(), 1, pl ? pl[0] : k3[1], o3, pl ? 0.9 : pos <= 6 ? 0.85 : 0.35], [ex(), 1, pos <= 10 ? 'passThird' : null, o2, 0.22]], 80, 2.2, lim, pos <= 6 ? 0.5 : 0.3); if (pl && lines.some(l => l.bank === pl[0] && l.t >= t - 1)) pairDone.add(pl[2]); });
               it.pass = ev;
             }
           }
@@ -586,7 +753,8 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
     const b = F.byPos(t)[1], o2 = { ...base, a: nm(x[0]), b: b ? nm(b[0]) : null, gap: b ? cmSay.gap(b[5]) : null }; add(t, k === 'lapLast' ? 83 : 45, () => put(t, [['lead', k === 'lapLast' ? 2 : 1, k, o2]], 45, 8)); } }
   if (fin && seen(fin.t - 1)) { const a = fin.i, d = F.idOf(a), n = (F.stats[d]?.wins || 0) + 1, cs = (() => { try { const L = F.liveChamp(fin.t + 1); return L[0]?.id === d && L[1] ? L[0].pts - L[1].pts : null; } catch { return null; } })();
     const o2 = { ...base, ...cmCar(F, a, fin.t), winsay: n === 1 ? `That is the first win of the season for ${nm(a)}.` : `That is win number ${n} this season for ${nm(a)}.`, wins2: n > 1 ? `${n} wins this year for ${nm(a)}.` : null, pts: cs != null ? `${cs} points` : null };
-    add(fin.t - 1.6, 100, () => put(fin.t - 1.6, [['lead', 3, 'win', o2], ['col', 1, 'winEx', o2, 0.9], ['third', 1, 'winThird', o2, 0.6]], 100, 1.5));
+    const wl = cmWinLore(F, X, a, fin.t), o3 = { ...o2, ...wl.o };
+    add(fin.t - 1.6, 100, () => put(fin.t - 1.6, [['lead', 3, wl.call, o3], [X.has('col') ? 'col' : 'lead', 1, wl.ex[0] || 'winEx', o3, 0.9], ['third', 1, wl.ex[1] || 'winThird', o3, 0.6]], 100, 1.5));
     const cool = shots.find(s => s.why === 'cool'); if (cool) { const t = cool.from + 2; add(t, 60, () => put(t, [['lead', 1, 'cool', o2], [ex(), 1, 'coolEx', o2, 0.9]], 60, 6, cool.lim ?? Infinity)); } }
   /* the graphics, as they come up (only over what's shown) */
   const P = o.P; if (P) {
@@ -600,7 +768,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
         if (bank) add(t, bank === 'drs' ? 42 : 58, () => put(t, [['lead', 1, bank, o2], [ex(), 1, bank === 'rcPen' ? 'rcPenEx' : null, o2, 0.6]], 55, 3)); }
     }
     for (const g of P.low || []) { const t = g.t + 0.4; if (!seen(t)) continue;
-      if (g.kind === 'pit') { const o2 = { ...base, a: nm(g.i), lane: g.lane ? g.lane.toFixed(1) : null, tyre: CM_TYRE[g.c], pos: g.pos }; add(t, 48, () => put(t, [[ex() || 'lead', 1, 'pitGfx', o2], [ex(), 1, 'pitGfxEx', o2, 0.4]], 48, 3)); }
+      if (g.kind === 'pit') { const o2 = { ...base, a: nm(g.i), lane: g.lane ? g.lane.toFixed(1).replace(/\.0$/, '') : null, tyre: CM_TYRE[g.c], pos: g.pos }; add(t, 48, () => put(t, [[ex() || 'lead', 1, 'pitGfx', o2], [ex(), 1, 'pitGfxEx', o2, 0.4]], 48, 3)); }
       else if (g.kind === 'uc') { const o2 = { ...base, a: nm(g.a), b: nm(g.b), ta: F.team(g.a), tb: F.team(g.b) }; add(t, 70, () => put(t, [['lead', 2, g.made ? 'ucMade' : 'ucCov', o2], [ex(), 1, g.made ? 'ucMadeEx' : 'ucCovEx', o2, 0.75]], 70, 3)); }
       else if (g.kind === 'bat') { const rb = F.row(g.b, g.t), tr = F.trend(g.b, g.t), o2 = { ...base, a: nm(g.a), b: nm(g.b), gap: rb ? cmSay.gap(rb[5]) : null, trendb: tr == null ? null : tr < -0.08 ? `closing by ${cmSay.gap(-tr * 1000)} a lap` : tr > 0.08 ? 'dropping back' : 'holding the gap' }; if (X.rnd() < 0.45) add(t + 1, 40, () => put(t + 1, [[ex() || 'lead', 1, 'battleGfx', o2]], 40, 3)); }
     }
@@ -608,7 +776,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
   }
   items.sort((a, b) => b[1] - a[1] || a[0] - b[0]); for (const [, , fn] of items) try { fn(); } catch (e) { console.warn('commentary', e); }
   /* the quiet spells: the commentators among themselves (with no fight on screen, about the race elsewhere too) */
-  const QGAP = { qTyre: 150, qRace: 240, qChamp: 700, qMate: 600, qForm: 900, qHome: 900, qAsk: 200, qFast: 120, qLeader: 180, qCatch: 90, qLap: 300, qWet: 240, qTrack: 500, qBanter: 400, qMover: 600, qPits: 420, qMemory: 1200 }, last = {}, two = X.seats.length > 1;
+  const QGAP = { qTyre: 150, qRace: 240, qChamp: 700, qMate: 600, qForm: 900, qHome: 900, qAsk: 200, qFast: 120, qLeader: 180, qCatch: 90, qLap: 300, qWet: 240, qTrack: 500, qBanter: 400, qMover: 600, qPits: 420, qMemory: 1200 }, last = {}, two = X.seats.length > 1; const loreDone = new Set(), loreN = {}; let loreT = -1e9;
   const quiet = (t, lim) => {
     const S = shotAt(t); if (!S) return false; const i = S.i, x = F.row(i, t), Bh = F.behind(i, t), A = F.ahead(i, t), busy = !!x && ((x[5] > 0 && x[5] < 1500) || (Bh?.[5] > 0 && Bh[5] < 1500));
     const me = x ? cmCar(F, i, t, 'a') : {}, L = F.byPos(t), sc = F.at(t)?.sc, opts = [], tw = (k, turns, w) => { if (w > 0) opts.push([k, turns, w]); };
@@ -621,8 +789,10 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       const m = F.mate(i), mr = m != null && F.row(m, t); if (mr && mr[7] === 2) tw('qMate', [[ex() || 'lead', 1, 'qMate', { ...fo, m: nm(m), mp: mr[1] }], [ex(), 1, 'qMateB', fo, 0.5]], 0.8);
       if (me.winsa >= 2) tw('qForm', [['lead', 1, 'qForm', { ...fo, n: me.winsa }], [ex(), 1, 'qFormB', fo, 0.7]], 0.8);
       if (F.home(i)) tw('qHome', [['lead', 1, 'qHome', fo]], 1.2);
-      if (two) tw('qAsk', [['lead', 1, 'qAsk', fo], [ex(), 1, Math.abs(gn) >= 2 && X.rnd() < 0.5 ? 'qRaceA' : 'qGapA', fo], [ex(), 1, fo.age >= 3 ? 'qTyreB' : null, fo, 0.5]], 1);
+      if (two) tw('qAsk', [['lead', 1, 'qAsk', fo], [ex(), 1, Math.abs(gn) >= 2 && X.rnd() < 0.5 ? 'qRaceA' : 'qGapA', fo, 1, true], [ex(), 1, fo.age >= 3 ? 'qTyreB' : null, fo, 0.5]], 1);
       const fl = F.fastest(t); if (fl && fl[1] === i && fl[3]) tw('qFast', [['lead', 1, 'qFast', { ...fo, lapt: cmSay.lap(fl[3]) }], [ex(), 1, 'qFastB', fo, 0.7]], 1.6);
+      { const d = F.idOf(i), lo = { ...fo, ...cmLoreSlots(F, i, 'a') }, mt = F.mate(i); if (mt != null) Object.assign(lo, cmPairSlots(F, i, mt));
+        if (t - loreT > 40 && t > start + 60) for (const [bk, need, w, grp] of CM_LORE_Q) { const who = bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || d) : d; if (loreDone.has(who + ':' + (grp || bk)) || (loreN[bk] || 0) >= (bk === 'lPoles' || bk === 'lH2H' ? 2 : 3) || !(Array.isArray(need) ? need.some(n => lo[n]) : lo[need])) continue; const w1 = X.rnd() < 0.45 ? 'lead' : ex() || 'lead'; tw('lore:' + (grp || bk) + ':' + bk, [[w1, 1, bk, lo], [w1 === 'lead' ? ex() : (X.rnd() < 0.5 ? 'lead' : ex()), 1, bk + 'B', lo, 0.7]], w); } }
     }
     if (!busy) {
       if (L[1] && !sc && (x?.[1] || 0) !== 1) tw('qLeader', [['lead', 1, 'qLeader', { ...base, l: nm(L[0][0]), l2: nm(L[1][0]), gap: cmSay.gap(L[1][5]) }], [ex(), 1, 'qLeaderB', { ...base, l: nm(L[0][0]) }, 0.6]], 0.9);
@@ -632,12 +802,12 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       { const cars = (F.at(t)?.f || []).filter(y => y[7] === 2), n = cars.filter(y => y[8] > 0).length; if (n >= 3 && n <= cars.length - 3 && !sc) tw('qPits', [['lead', 1, 'qPits', { ...base, n: CM_NUM[n] || n, yet: CM_NUM[cars.length - n] || cars.length - n }], [ex(), 1, 'qPitsB', base, 0.6]], 0.7); }
       if (F.lap(t) >= 3) tw('qLap', [['lead', 1, 'qLap', { ...base, lap: F.lap(t), left: F.total - F.lap(t) + 1 }]], 0.5);
       if (F.wetAt(t) > 0.3) tw('qWet', [['lead', 1, 'qWet', base], [ex(), 1, 'qWetB', base, 0.7]], 1);
-      const tk = CM_TRACK[F.tid]; if (two && tk?.bits?.length) tw('qTrack', [[ex(), 1, 'qTrack', { bit: tk.bits[Math.floor(X.rnd() * tk.bits.length)] }]], 0.5);
+      { const bit = two && cmBit(F, X, true); if (bit) tw('qTrack', [[ex(), 1, 'qTrack', { bit, trackBit: bit }]], 0.5); }
       if (two) { const w1 = X.rnd() < 0.5 ? ex() : 'lead', w2 = w1 === 'lead' ? ex() : X.seats.find(z => z !== w1 && z !== 'lead') || 'lead'; tw('qBanter', [[w1, 1, 'qBanter', base], [w2, 1, 'qBanterB', base, 0.85]], 0.5); tw('qMemory', [[ex(), 1, 'qMemory', base], ['lead', 1, 'qMemoryB', base, 0.8]], 0.3); }
     }
-    const fresh = opts.filter(([k]) => !(last[k] != null && t - last[k] < (QGAP[k] || 200))); if (!fresh.length) return false;
+    const dk = (k) => k + '@' + i, fresh = opts.filter(([k]) => !(last[k] != null && t - last[k] < (QGAP[k] || 200)) && !(last[dk(k)] != null && t - last[dk(k)] < (QGAP[k] || 200) * 2.5 + 200)); if (!fresh.length) return false;
     let r = X.rnd() * fresh.reduce((q, z) => q + z[2], 0), ch = fresh[0]; for (const z of fresh) { r -= z[2]; if (r <= 0) { ch = z; break; } }
-    if (put(t, ch[1], 10, 1, lim)) { last[ch[0]] = t; return true; } last[ch[0]] = t - (QGAP[ch[0]] || 200) + 30; return false;
+    if (put(t, ch[1], 10, 1, lim)) { last[ch[0]] = t; last[dk(ch[0])] = t; if (ch[0] === 'qTrack') (F.bits ||= new Set()).add(ch[1][0][3].bit); if (ch[0].startsWith('lore:')) { const [, g, bk] = ch[0].split(':'); loreDone.add((bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || F.idOf(i)) : F.idOf(i)) + ':' + g); loreN[bk] = (loreN[bk] || 0) + 1; loreT = t; } return true; } last[ch[0]] = t - (QGAP[ch[0]] || 200) + 30; return false;
   };
   lines.sort((a, b) => a.t - b.t);
   for (const S of shots) {
@@ -667,18 +837,18 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
 function cmPfScript(rp) {
   const F = cmFacts(rp), X = cmMaker('cmp:' + rp.data.meta.key), out = []; let fin = []; try { fin = reelWith(rp, () => reelMoments(rp)).finish || []; } catch { /* none */ }
   const w = fin.find(f => f.pos === 1); if (!w) return out; const p2 = fin.find(f => f.pos === 2), p3 = fin.find(f => f.pos === 3), o = { gp: F.gp, a: F.name(w.i), ta: F.team(w.i), p2: p2 ? F.name(p2.i) : null, p3: p3 ? F.name(p3.i) : null };
-  let u = 1.0; for (const [who, lvl, bank, at] of [['lead', 1, 'pf', 1.0], [X.ex(), 1, 'pfEx', 6.9], [X.ex() || 'lead', 1, 'pfThird', 10.4]]) { if (!who) continue; const ln = cmLine(X, bank, o); if (!ln) continue; u = Math.max(u, at); const d = cmEst(ln.text, lvl); cmCommit(X, ln); out.push({ t: u, end: u + d, who, text: ln.text, lvl, pri: 50 }); u += d + 0.5; }
+  let u = 1.0; for (const [who, lvl, bank, at] of [['lead', 1, 'pf', 1.0], [X.ex(), 1, 'pfEx', 6.9], [X.ex() || 'lead', 1, 'pfThird', 10.4]]) { if (!who) continue; const ln = cmLine(X, bank, o); if (!ln || (ln.old && bank !== 'pf')) continue; u = Math.max(u, at); const d = cmEst(ln.text, lvl); cmCommit(X, ln); out.push({ t: u, end: u + d, who, text: ln.text, lvl, pri: 50 }); u += d + 0.5; }
   return out;
 }
 /** Over the results pages (E: reelEndPrep's), from their start. */
 function cmResScript(rp, E) {
   const out = []; if (!E?.secs?.length) return out; const F = cmFacts(rp), s = F.s, k = rp.k || 'R', res = s.weekends[F.r.id]?.sessions?.[k]?.results || []; if (!res.length) return out;
   const X = cmMaker('cmx:' + rp.data.meta.key), ln = (d) => lastName(dName(s, d)), exOr = () => X.ex() || 'lead';
-  const put = (who, lvl, bank, o, a, b) => { if (!who || !X.has(who)) return null; const L = cmLine(X, bank, o); if (!L) return null; const d = cmEst(L.text, lvl), t = Math.max(a, (out[out.length - 1]?.end ?? -1) + 0.4); if (t + d > b) return null; cmCommit(X, L); const l = { t, end: t + d, who, text: L.text, lvl, pri: 50 }; out.push(l); return l; };
+  const put = (who, lvl, bank, o, a, b) => { if (!who || !X.has(who)) return null; const L = cmLine(X, bank, o); if (!L || (L.old && !/^res(Race|Drv|Team)/.test(bank))) return null; const d = cmEst(L.text, lvl), t = Math.max(a, (out[out.length - 1]?.end ?? -1) + 0.4); if (t + d > b) return null; cmCommit(X, L); const l = { t, end: t + d, who, text: L.text, lvl, pri: 50 }; out.push(l); return l; };
   const fins = res.filter(x => !OUT.includes(x.st)), me = res.findIndex(x => x.d === PLAYER_ID);
   const o = { gp: F.gp, a: ln(res[0].d), p2: fins[1] && ln(fins[1].d), p3: fins[2] && ln(fins[2].d), p4: fins[3] && ln(fins[3].d), p5: fins[4] && ln(fins[4].d), p6: fins[5] && ln(fins[5].d), p10: fins[9] && ln(fins[9].d), me: me >= 0 ? ln(PLAYER_ID) : null, pos: me + 1 };
   for (const x of E.secs) {
-    if (x.kind === 'race') { put('lead', 1, 'resRace', o, x.t0 + 0.4, x.t0 + 4.4); put('lead', 1, 'resRace2', o, x.t0 + 4.6, x.t1); put(exOr(), 1, me > 3 ? 'resMe' : 'resPts', o, x.t0 + 6, x.t1 + 0.3); }
+    if (x.kind === 'race') { put('lead', 1, 'resRace', o, x.t0 + 0.4, x.t0 + 4.4); put('lead', 1, 'resRace2', o, x.t0 + 4.6, x.t1); { const rl = cmResLore(F, X, fins); if (rl) put(exOr(), 1, rl[0], { ...o, ...rl[1] }, x.t0 + 6, x.t1 + 0.3); } put(exOr(), 1, me > 3 ? 'resMe' : 'resPts', o, x.t0 + 6, x.t1 + 0.3); }
     else if (x.kind === 'drv') { let st = [], dec = false; try { st = driverStandings(s, seasonStats(s, F.ri + 1)); dec = !!titleMath(s, 'driver', F.ri + 1).decided; } catch { /* none */ } if (st.length < 2) continue; const ob = F.st.find(y => y.id === st[0].id), b2 = F.st.find(y => y.id === st[1].id);
       const pl = (n) => n > 0 ? `${n} point${n === 1 ? '' : 's'}` : null, od = { l1: ln(st[0].id), l2: ln(st[1].id), pts: pl(st[0].pts - st[1].pts), left: F.left - 1 > 0 ? CM_NUM[F.left - 1] || F.left - 1 : null, was: ob && b2 && ob.pts - b2.pts !== st[0].pts - st[1].pts ? pl(ob.pts - b2.pts) : null };
       put('lead', dec ? 3 : 1, dec ? 'resDrvChamp' : 'resDrv', od, x.t0 + 0.4, x.t1); put(X.ex(), 1, 'resDrvEx', od, x.t0 + 4, x.t1 + 0.4); }
@@ -717,7 +887,7 @@ function cmPlay(l, a) {
   if (!CM.ctx) { CM.ctx = new AudioContext(); CM.out = CM.ctx.createGain(); CM.out.connect(CM.ctx.destination); }
   const C = CM.ctx; if (C.state === 'suspended') C.resume(); cmStop(); const L = CM_LVL[l.lvl], b = C.createBuffer(1, a.pcm.length, a.rate); b.copyToChannel(a.pcm, 0);
   const src = C.createBufferSource(), g = C.createGain(); src.buffer = b; src.playbackRate.value = L.rate; g.gain.value = L.g * cmCfg().vol; src.connect(g).connect(CM.out); src.start();
-  CM.cur = { src, l, end: C.currentTime + cmDur(l, a) }; src.onended = () => { if (CM.cur?.src === src) CM.cur = null; };
+  cmHear(l.text); CM.cur = { src, l, end: C.currentTime + cmDur(l, a) }; src.onended = () => { if (CM.cur?.src === src) CM.cur = null; };
 }
 /**
  * The lines L (in order of t) on a clock (dom names it: the opening, the race, a replay), now at `now`: the one due is
@@ -775,6 +945,7 @@ async function cmMix(C, B, say = () => { }) {
   for (let k = 0; k < L.length; k += 3) { say(`Making the commentary… ${Math.round(k / L.length * 100)}%`); got.push(...await Promise.all(L.slice(k, k + 3).map(x => cmSynth(x.l)))); }
   /* never two at once: a line that would start over the one before waits for it (a little), or is left out */
   const keep = []; let free = 0; L.forEach((x, k) => { const a = got[k]; if (!a) return; const d = cmDur(x.l, a); let at = x.at; if (at < free + 0.25) { if (free + 0.25 - at > (x.l.pri >= 60 ? 2.5 : 1.5) || free + 0.25 + d > x.lim) return; at = free + 0.25; } keep.push({ at, d, l: x.l, a }); free = at + d; });
+  for (const x of keep) cmHear(x.l.text);
   const duck = new Float32Array(n).fill(1); for (const x of keep) { const a = Math.max(0, Math.floor((x.at - 0.2) * R)), b = Math.min(n, Math.ceil((x.at + x.d + 0.35) * R)); for (let i = a; i < b; i++) duck[i] = 0.45; }
   { let v = 1; const k = 1 - Math.exp(-1 / (0.06 * R)); for (let i = 0; i < n; i++) { v += (duck[i] - v) * k; duck[i] = v; } } /* (eased in and out) */
   for (let c = 0; c < B.numberOfChannels; c++) { const d = B.getChannelData(c); for (let i = 0; i < n; i++) d[i] *= duck[i]; }
