@@ -108,9 +108,11 @@ function cmEx(nodes, o, X) {
   }
   return s;
 }
+const cmNumWord = (n) => { const o = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'], t = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']; return n < 20 ? o[n] : t[n / 10 | 0] + (n % 10 ? '-' + o[n % 10] : ''); };
 /** The words tidied: spaces, stops, capitals. */
 function cmTidy(t) {
   t = t.replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?=[A-Za-z])/g, '$1 ').replace(/,\s*([.!?])/g, '$1').replace(/\.{4,}/g, '...').replace(/([!?])\.(?!\.)/g, '$1').replace(/\b([aA]) (?=[aei]|o(?!ne)|u(?!ni|s)|8|11\b|18\b)/g, (m, a) => a === 'A' ? 'An ' : 'an ').trim();
+  t = t.replace(/(^|[.!?:] )(\d{1,2})(?= [a-z])/g, (m, a, n) => a + cmNumWord(+n)); /* (a number starting a sentence written as words: "Two wins", not "2 wins") */
   t = t.charAt(0).toUpperCase() + t.slice(1); if (!/[.!?]$/.test(t)) t += '.'; return t.replace(/(?<!\.)([.!?]) ([a-z])/g, (m, a, b) => `${a} ${b.toUpperCase()}`);
 }
 /*
@@ -191,7 +193,7 @@ const CM_T = {
   gridIn: ['(Here is how they line up.|Here is the starting grid.|Let us run through the grid.|The starting order, then.|This is how they will start.)', 'The grid for the {gp}.', '(Let us go through the grid|Here is the grid), from the back.'],
   gridRowShort: ['{x}, {y}.', '{x} and {y}.', '{x}, then {y}.'],
   gridOneShort: ['{x}.', 'And {x}.'],
-  gridRow: ['{x}, {y}.', '{x} and {y}.', 'Row {row}: {x} and {y}.', '{x}, alongside {y}.', 'Then {x} and {y}.', 'Row {row}, {x} with {y}.', '{x} in {ox}, {y} {oy}.', '{x}, then {y}.', 'In {ox}, {x}. {y} {oy}.', '{x} and {y} on row {row}.'],
+  gridRow: ['{x}, {y}.', '{x} and {y}.', 'Row {row}: {x} and {y}.', '{x}, alongside {y}.', '{?later}Then {x} and {y}.', 'Row {row}, {x} with {y}.', '{x} in {ox}, {y} {oy}.', '{x}, then {y}.', 'In {ox}, {x}. {y} {oy}.', '{x} and {y} on row {row}.'],
   gridRowMates: ['An all-{team} row {row}: {x} and {y}.', 'Both {team} cars on row {row}, {x} ahead of {y}.', '{x} and {y}, the {team} team-mates, side by side.', 'Row {row}, {team} and {team}: {x}, {y}.'],
   gridOne: ['{x} (in {ox}|on row {row}).', 'Row {row}, {x}.'],
   gridSecond: ['(On the second row|Row two), {x} and {y}.', 'Third and fourth, {x} and {y}.', '{x} in third, {y} fourth.'],
@@ -702,7 +704,7 @@ function cmOpenScript(rp, B) {
   for (let j = 0; j < pairs; j++) {
     const p = pairs - 1 - j, A0 = B.drivers[p * 2], B0 = B.drivers[p * 2 + 1], a = G0 + BC.pair * (j + 1) + 0.12, b = a + BC.pair - 0.1 + (p === 0 ? 2.2 : 0);
     const nm = (x) => x ? lastName(dName(F.s, x.d)) : null, tA = A0 && teamOf(F.s, A0.d), tB = B0 && teamOf(F.s, B0.d);
-    const og = { x: nm(A0), y: nm(B0), row: CM_NUM[p + 1] || p + 1, ox: CM_ORD[p * 2 + 1], oy: CM_ORD[p * 2 + 2], team: cmTeamName(tA) };
+    const og = { later: j > 0 ? 1 : null, x: nm(A0), y: nm(B0), row: CM_NUM[p + 1] || p + 1, ox: CM_ORD[p * 2 + 1], oy: CM_ORD[p * 2 + 2], team: cmTeamName(tA) };
     const bk = p === 0 ? 'gridFront' : !B0 ? 'gridOne' : p === 1 ? 'gridSecond' : tA && tB && tA.id === tB.id ? 'gridRowMates' : 'gridRow'; /* (a row is never missed: if its line runs too long for the graphic, a shorter one) */
     put('lead', p === 0 ? 2 : 1, bk, og, a, b, 50) || (B0 && bk !== 'gridRow' && put('lead', 1, 'gridRow', og, a, b, 50)) || put('lead', 1, B0 ? 'gridRowShort' : 'gridOneShort', og, a, b + (p === 0 ? 0 : 0.3), 60);
   }
