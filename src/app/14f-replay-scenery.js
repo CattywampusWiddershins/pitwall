@@ -10,9 +10,9 @@ const scnOn = () => localStorage.getItem('pw.r3scenery') === '1';
 
 /** The sky: sunlight through the air worked out, with the game's own high cloud over it. (The game works its sky out too: there's no picture of it.) */
 function scnSky(cloud, night) {
-  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: new THREE.Vector3(...R3_SUN).normalize() }, uCloud: { value: cloud }, uHas: { value: cloud ? 1 : 0 }, uNight: { value: night ? 1 : 0 } },
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: new THREE.Vector3(...R3_SUN).normalize() }, uCloud: { value: cloud }, uHas: { value: cloud ? 1 : 0 }, uNight: { value: night ? 1 : 0 }, uOv: rnU().uOv },
     vertexShader: 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform vec3 uSun; uniform sampler2D uCloud; uniform float uHas, uNight;
+    fragmentShader: `varying vec3 vD; uniform vec3 uSun; uniform sampler2D uCloud; uniform float uHas, uNight, uOv;
       const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6); const float BM = 12e-6;
       void main() { vec3 d = normalize(vD); float y = max(d.y, 0.0), mu = dot(d, uSun);
         float path = 1.0 / (y + 0.09 * pow(y + 0.035, 0.35) + 0.018); vec3 tR = BR * 8000.0 * path; float tM = BM * 1200.0 * path; float sp = 1.0 / (max(uSun.y, 0.0) + 0.1);
@@ -20,7 +20,8 @@ function scnSky(cloud, night) {
         vec3 c = 17.0 * sunC * (tR * pR + tM * pM) / (tR + tM) * (1.0 - ext) + vec3(0.02, 0.045, 0.09) * ext + sunC * 60.0 * smoothstep(0.99985, 0.99993, mu);
         if (uHas > 0.5 && d.y > 0.01) { vec2 p = d.xz / (d.y + 0.16) * 0.21 + vec2(0.31, 0.12); vec4 q = texture2D(uCloud, p * vec2(0.5, 1.0)); float a = q.r * smoothstep(0.015, 0.2, d.y); c = mix(c, vec3(0.55 + 0.45 * q.a) * sunC * (1.05 + 2.2 * pow(max(mu, 0.0), 8.0)) + vec3(0.06, 0.08, 0.11), a * 0.75); }
         if (d.y < 0.0) c = mix(c, vec3(0.16, 0.17, 0.16), smoothstep(0.0, -0.06, d.y));
-        if (uNight > 0.5) c = mix(vec3(0.0075, 0.010, 0.018), vec3(0.0018, 0.0028, 0.0065), pow(y, 0.5));
+        if (uOv > 0.0) { float cv = uHas > 0.5 ? texture2D(uCloud, (d.xz / (abs(d.y) + 0.16) * 0.21 + vec2(0.31, 0.12)) * vec2(0.5, 1.0)).r : 0.5; vec3 gc = mix(vec3(0.20, 0.215, 0.235), vec3(0.42, 0.44, 0.47), smoothstep(-0.02, 0.6, d.y)) * (0.8 + 0.4 * cv); c = mix(c, gc, uOv * (1.0 - uNight)); } /* (clouded over, for the rain) */
+        if (uNight > 0.5) c = mix(vec3(0.0075, 0.010, 0.018), vec3(0.0018, 0.0028, 0.0065), pow(y, 0.5)) * (1.0 + 0.6 * uOv);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <encodings_fragment>
