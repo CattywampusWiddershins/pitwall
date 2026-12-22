@@ -2,6 +2,21 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.35.0
+
+- Parc fermé after the race, in Broadcast mode and in the highlights, extended highlights and full race videos. It's F1 25's own scene, at the place the game uses at each track: the top three's cars and drivers (in their own helmets, your editor helmet included), the 1-2-3 boards and the railings, the next four cars rolling in, the team staff in their team kit, the officials, the marshals and the photographers, all through the game's own cameras. The red bars wipe into it and out to the results. The timing tower, the driver names and the engine sound are off meanwhile. A track the game gives no parc fermé place (Jeddah) skips it.
+- The race winner's card over the parc fermé, as the broadcast has it: small and upright in the bottom right corner, the driver dropping in over their own number, their name, then a RACE WINNER header with the picture closer.
+- Broadcast mode pre-renders the parc fermé with the opening (about a minute the first time for each race; kept on this PC), so it plays without a hitch. Turned on mid-race, it puts the scene together live instead.
+- Broadcast mode after the winner's flag: the camera shows only real fights (two cars within a second, anywhere on the lap). After the last of them it cuts to the winner's cool-down lap and stays there until every car is home, then the parc fermé.
+- Replays: every car crosses the line. F1 25 stops recording just after the winner's flag, so the cars still on their last lap are brought home: those on the winner's lap on their gap in the result, lapped cars at their own pace. Cars already home slow down on their cool-down lap.
+- Broadcast globe: the boards stay pinned to their races, even where they overlap. Each comes in the way the real broadcast's do (the line shoots out, the board grows from a sliver with the red bars, then the names slide in) and is gone for good once the globe has passed in front of it. How far the globe turns and how it tilts are worked out for each race so that every board passes behind it, and none is left at the end.
+- Broadcast: the race-name card uses the branding's red bars (upright, their inner ends cut at 45 degrees) instead of the slanted stripe.
+- Reconstructions of real races follow the real race lap by lap: the real lap times and places, pit stops, tyres and safety cars.
+- Follow the Real Season rolls on into the next season, with Race Replay and Stories. A new career started after a finished real season gets that season as its real history instead of a simulated one.
+- 3D replay: older seasons race their own cars, in their whole livery, from F1 25 add-ons installed with the SWOFTY launcher.
+- 3D replay: the pit crews' skins hold together.
+- Race Prediction: Jeddah gets its own safety car odds.
+
 ## 8.34.3
 
 - Fixed: Broadcast mode on a title decider (such as Abu Dhabi) could stall Pitwall with a black window while it got the title showdown ready, and exporting a long race video could do the same. While it waited for each track to load (or for the video encoder), Pitwall checked whether it was ready flat out, without a pause. That left Chromium no quiet moment to clear away what reading a track leaves behind, so memory grew by gigabytes with every race until the app stalled or crashed. Now it waits for the track (or the encoder) itself, with a short rest in between. The title showdown for Abu Dhabi 2025 now gets ready with Pitwall at 1 to 3 GB, where before it passed 11 GB and crashed. The rests still run at full speed when Pitwall is minimised, so a render you leave running isn't slowed down.
