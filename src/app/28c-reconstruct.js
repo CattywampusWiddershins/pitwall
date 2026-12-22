@@ -12,9 +12,10 @@ const REC = { tries: 48, step: 70, seeds: [1, 2, 3], cache: new Map() };
 /** A result's time or gap as ms ('42:36.886', '+1:00.680', '+49.669'), or null. */
 function recMs(v) { const m = /^\+?(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(String(v || '').trim()); if (!m) return null; const [a, b, c] = [m[1], m[2], m[3]]; const h = b != null ? +a : 0, mi = b != null ? +b : a != null ? +a : 0; return Math.round(((h * 60 + mi) * 60 + +c) * 1000); }
 
-/** The steered race: { B, sc, sim, err (places out, summed), real, dnf, gaps } or null (no result to steer to). */
-function recSteer(c, s, r, k = 'R') {
+/** The steered race: { B, sc, sim, err (places out, summed), real, dnf, gaps } or null (no result to steer to). X: the real race lap by lap, where there is one (recRealOf). */
+function recSteer(c, s, r, k = 'R', X = null) {
   const R = s.weekends[r.id]?.sessions?.[k]; if (!R?.done || !R.results?.length) return null;
+  if (X?.ok) { try { const o = recFromReal(c, s, r, X); if (o) return o; } catch (e) { console.warn('reconstruct from the real laps', e); } }
   const B = prBase(c, s, r); { const g17 = B.G?.[17]?.base; if (!g17 || g17 === 90000) { const ms = recLapGuess(c, B); if (ms) { const f = ms / (g17 || 90000); B.G = JSON.parse(JSON.stringify(B.G || {})); for (const q of Object.values(B.G)) if (q?.base) q.base = Math.round(q.base * f); for (const dr of Object.values(B.drivers)) for (const q of Object.values(dr.runs || {})) if (q?.base) q.base = Math.round(q.base * f); B.lapMs = ms; } } } /* (the strategy page's own figures copied, not changed) */ /* (no practice to go by, as in an old season: the track's own pace, not a guess for every track) */ const ids = new Set(B.ids), real = R.results.filter(x => x.st === 'FIN' && ids.has(x.d)).map(x => x.d), dnf = R.results.filter(x => x.st !== 'FIN' && ids.has(x.d)).map(x => x.d);
   if (real.length < 2) return null;
   // the real gaps to the winner, where the result has them (a lapped car's '+1 Lap' has none)
@@ -121,7 +122,7 @@ function recRestMake(c, s, r, k, D, idOf) {
 /** A reconstructed race as a replay (as a recording would be read): the race state, marked rec, or null. Kept for the last few. */
 async function recRace(s, r, k = 'R') {
   const key = `rec:${s.index}:${r.id}:${k}`; let D = REC.cache.get(key)?.D;
-  if (!D) { const c = career(); let st = null; try { st = recSteer(c, s, r, k); } catch (e) { console.warn('reconstruct', e); } if (!st) return null;
+  if (!D) { const c = career(), X = await recRealOf(s, r, k); let st = null; try { st = recSteer(c, s, r, k, X); } catch (e) { console.warn('reconstruct', e); } if (!st) return null;
     const geo = prGeo(c, st.B); D = recBuild(st, geo, key); REC.cache.set(key, { D, st, geo3d: geo.from3d }); if (REC.cache.size > 3) REC.cache.delete(REC.cache.keys().next().value); } /* (st kept: the race is worked out again on the track once it's read, see recGeoFix) */
   const rp = replayStateOf({ x: { key, recon: true, rebuilt: true }, s, r, k }, D, (i) => D.meta.ids[i]); rp.rec = D.meta.rec; return rp; /* (a fresh state each time: the race is kept, not where it was left) */
 }
@@ -138,7 +139,7 @@ function recGeoFix(tid) {
   const keep = { T: rp.T, playing: rp.playing, speed: rp.speed }; delete rp.tbPlan; Object.assign(rp, replayStateOf({ x: rp.x, s: rp.s, r: rp.r, k: rp.k }, E.D, (i) => E.D.meta.ids[i]), keep); rp.rec = E.D.meta.rec; /* (the same race state, changed in place: a video or the highlights' list may hold it) */
   if (R3.src) R3.src = R3.clip ? clipSource(c) : r3Race(c); /* (the 3D reads the new one: same cars) */
 }
-function recBuild(st, geo, key) { const D = prRecording(st.B, st.sim, geo); D.meta.key = key; D.meta.rec = { err: st.err, seed: st.seed, gaps: st.gaps, geo3d: !!geo.from3d }; return D; }
+function recBuild(st, geo, key) { const D = prRecording(st.B, st.sim, geo); D.meta.key = key; D.meta.rec = { err: st.err, seed: st.seed, gaps: st.gaps, geo3d: !!geo.from3d, ...(st.realLaps ? { real: st.realLaps } : {}) }; return D; }
 /*
   A lap's pace where no lap of this track was ever recorded: worked out from the track's corners, as a car of today
   drives them. Each bend's tightness gives its speed (more grip the faster it goes, from the wings); it brakes as late as
@@ -160,4 +161,111 @@ function prPaceGuess(W) {
 function recLapGuess(c, B) {
   let best = null; for (const q of c.seasons) for (const y of q.calendar || []) { if (trackOf(y) !== B.tid) continue; for (const t of Object.values(q.weekends?.[y.id]?.traces || {})) if (t?.ms > 30000 && (!best || t.ms < best)) best = t.ms; }
   if (best) return Math.round(best * 1.04); const rec = recMs(D.TRACKS[B.tid]?.record?.[0]); return rec && rec > 30000 ? Math.round(rec * 1.045) : null;
+}
+
+/*
+  A real race from its real laps (real-laps.js: Jolpica's lap times and places for every driver, its pit stops, and from
+  2023 OpenF1's tyres and race control). Nothing is simulated: each car does each lap in the time it really did, so it's
+  where it really was at the end of every lap, and passes where it really passed. What the data doesn't say is worked
+  out from the lap times:
+    - safety cars and VSCs before 2023: laps where the whole field slowed; a safety car if the gaps closed up behind it,
+      a VSC if they held. A red flag: a lap many minutes long for everyone (the cars wait in the pit lane);
+    - pit stops before 2012: an in-lap and out-lap together a pit stop's time slower than the driver's pace;
+    - tyres before 2023: a stint between stops; the long ones hards, the short ones softs, two compounds in a dry race;
+      intermediates or wets where the whole field was far off its dry pace.
+  Only for real races (a real season's, or the real history before a career): a career's own races are the user's.
+*/
+/** The real race lap by lap (fetched once, then kept), or null: only a real season's race. */
+async function recRealOf(s, r, k) {
+  if (k !== 'R' || !isHist(s) || s.historic === 'sim' || !window.api?.real?.race) return null;
+  const round = (s.calendar || []).filter(x => !x.off).findIndex(x => x.id === r.id) + 1; if (round < 1) return null;
+  try { const X = await window.api.real.race(s.year, round, r.date || null); return X?.ok ? X : null; } catch { return null; }
+}
+const REC_TYRE = { SOFT: 16, MEDIUM: 17, HARD: 18, INTERMEDIATE: 7, WET: 8, HYPERSOFT: 16, ULTRASOFT: 16, SUPERSOFT: 16 };
+function recFromReal(c, s, r, X) {
+  const B0 = prBase(c, s, r), n = X.laps || B0.n; if (n < 2) return null;
+  const B = { ...B0, n, fuel0: B0.fuelBurn * n + 1.5 };
+  // the real race's drivers as this season's (by their three letters)
+  const idOf = {}; for (const d of B.ids) { const a = s.drivers?.[d]?.abbr || d; idOf[a] = d; idOf[d] ||= d; }
+  const cars = Object.entries(X.times).map(([code, T]) => ({ code, d: idOf[code], T: [...T], P: X.pos[code] || [], info: X.drivers[code] || {} })).filter(q => q.d && B.drivers[q.d] && q.T.length);
+  if (cars.length < 2) return null;
+  const med = (a) => { const b = a.filter(v => v > 0).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+  for (const q of cars) { const m = med(q.T); for (let j = 0; j < q.T.length; j++) if (!(q.T[j] > 0)) q.T[j] = m; } // (a lap the timing missed)
+  // each driver's pace: their median lap, leaving out the first and the slow ones
+  for (const q of cars) { const m = med(q.T.slice(1)); q.pace = med(q.T.slice(1).filter(v => v < m * 1.05)) || m; }
+  // the field's pace on each lap, against their own: a slowed field is a safety car, a VSC or a red flag
+  const ratio = []; for (let j = 0; j < n; j++) { const v = cars.filter(q => q.T[j] > 0 && j < q.T.length && q.P[j] > 0 && q.P[j] <= 8).map(q => q.T[j] / q.pace); ratio[j] = v.length >= 3 ? med(v) : 1; } /* (the cars near the front: a lapped car's lap of that number was driven a lap later) */
+  const flag = new Array(n + 2).fill(0); // (by lap, 1..n: 1 safety car, 2 VSC, 3 red flag)
+  const fromRc = !!X.rc?.some(x => /SAFETY CAR|RED/.test(x.msg) || x.flag === 'RED');
+  if (fromRc) {
+    let on = 0, at = 0; const put = (a, b, k) => { for (let l = Math.max(1, a); l <= Math.min(n, b); l++) if (!flag[l] || k === 3) flag[l] = k; };
+    for (const x of X.rc) { const l = x.lap || 1, m = x.msg;
+      if (x.flag === 'RED' || /RED FLAG/.test(m)) { put(l, l, 3); continue; }
+      if (/VIRTUAL SAFETY CAR DEPLOYED/.test(m)) { if (!on) { on = 2; at = l; } }
+      else if (/VIRTUAL SAFETY CAR ENDING/.test(m)) { if (on === 2) { put(at, l, 2); on = 0; } }
+      else if (/SAFETY CAR DEPLOYED/.test(m)) { if (on === 2) put(at, l - 1, 2); on = 1; at = l; }
+      else if (/SAFETY CAR IN THIS LAP/.test(m)) { if (on === 1) { put(at, l, 1); on = 0; } } }
+    if (on) put(at, n, on);
+  } else {
+    // worked out: laps at least 12% off the field's pace, in a run with one at least 25% off (or a red flag's minutes)
+    const slow = ratio.map(v => v >= 1.12);
+    for (let j = 0; j < n; j++) { if (!slow[j]) continue; let e = j; while (e + 1 < n && slow[e + 1]) e++;
+      const peak = Math.max(...ratio.slice(j, e + 1)); if (peak >= 1.25 && j > 0) {
+        if (peak >= 3) { for (let l = j; l <= e; l++) if (ratio[l] >= 3) flag[l + 1] = 3; }
+        else {
+          // did the gaps close up? the 2nd to the 10th car behind the leader, before and after
+          const spread = (l) => { const ts = cars.filter(q => q.T.length > l).map(q => q.T.slice(0, l + 1).reduce((a, v) => a + v, 0)).sort((a, b) => a - b); return ts.length > 3 ? ts[Math.min(ts.length - 1, 9)] - ts[0] : 0; };
+          const k = spread(e) < spread(Math.max(0, j - 1)) * 0.6 || peak >= 1.45 ? 1 : 2; for (let l = j; l <= e; l++) flag[l + 1] = k;
+        }
+      }
+      j = e; }
+  }
+  // the stops: the real ones, else worked out (an in-lap and out-lap a stop's time slower, not with the field)
+  const PLg = B.PL?.green || 21000;
+  for (const q of cars) {
+    let st = (X.pits?.[q.code] || []).map(p => p.lap).filter(l => l >= 1 && l < q.T.length);
+    if (!X.pits || !Object.keys(X.pits).length) { st = []; for (let j = 1; j + 1 < q.T.length; j++) { if (flag[j + 1] || flag[j + 2]) continue; const lost = q.T[j] + q.T[j + 1] - 2 * q.pace; if (lost > PLg * 0.6 && lost < PLg * 3 && !st.includes(j)) { st.push(j + 1); j++; } } }
+    q.stopLaps = [...new Set(st)].sort((a, b) => a - b);
+  }
+  // the tyres: the real stints, else worked out
+  const wetLap = []; { const dryRef = med(cars.map(q => q.pace)); const fast = med(cars.map(q => Math.min(...q.T.slice(1)))); for (let l = 1; l <= n; l++) { if (flag[l]) { wetLap[l] = wetLap[l - 1] || 0; continue; } const v = med(cars.filter(q => q.T.length >= l).map(q => q.T[l - 1])); wetLap[l] = v > fast * 1.3 ? 8 : v > fast * 1.14 ? 7 : 0; } void dryRef; }
+  for (const q of cars) {
+    const S = X.stints?.[q.code]; const c = new Array(q.T.length + 1).fill(17);
+    if (S?.length) { for (const [a, b, k] of S) for (let l = a; l <= Math.min(b || q.T.length, q.T.length); l++) c[l] = REC_TYRE[k] || 17; for (let l = 1; l <= q.T.length; l++) if (!REC_TYRE[(S.find(x => l >= x[0] && l <= (x[1] || 1e9)) || [])[2]]) c[l] = c[l - 1] || 17; }
+    else {
+      const cut = [0, ...q.stopLaps, q.T.length]; const st = []; for (let i = 0; i + 1 < cut.length; i++) st.push([cut[i] + 1, cut[i + 1]]);
+      const kind = st.map(([a, b]) => { const w = []; for (let l = a; l <= b; l++) w.push(wetLap[l] || 0); const m = med(w.map(v => v + 1)) - 1; return m > 0 ? m : null; });
+      const dry = st.map((x, i) => kind[i] == null ? i : -1).filter(i => i >= 0);
+      const life = (k) => B.drivers[q.d]?.runs?.[k]?.life || { 16: 18, 17: 30, 18: 45 }[k];
+      for (const i of dry) { const len = st[i][1] - st[i][0] + 1; kind[i] = i === st.length - 1 && i > 0 && len <= n * 0.15 ? 16 : [16, 17, 18].find(k => life(k) * 0.8 >= len) || 18; } /* (the softest that lasts the stint, with a little to spare; a short last one on softs) */
+      if (dry.length > 1 && new Set(dry.map(i => kind[i])).size < 2) { const i = dry.reduce((a, b) => (st[b][1] - st[b][0] > st[a][1] - st[a][0] ? b : a)); kind[i] = kind[i] === 18 ? 17 : 18; }
+      st.forEach(([a, b], i) => { for (let l = a; l <= b; l++) c[l] = kind[i]; });
+    }
+    q.c = c;
+  }
+  // a red flag: every car waits in the pit lane through it (a stop of those minutes), on new tyres after
+  // each car's laps and stops, as the simulation keeps them
+  const grid = cars.slice().sort((a, b) => (a.info.grid || 99) - (b.info.grid || 99)); const start = new Map(grid.map((q, k) => [q.d, k]));
+  const fin = (q) => q.info.pos > 0 && /Finished|Lap/i.test(q.info.status || '');
+  const simCars = {};
+  for (const q of cars) {
+    const laps = [], stops = []; let t = 0, age = 0, fuel = B.fuel0;
+    for (let j = 0; j < q.T.length; j++) { const l = j + 1, ms = q.T[j]; t += ms; const ck = q.c[l] || 17;
+      laps.push({ ms, t, c: ck, age, wear: Math.min(100, age * 2.4), fuel, pos: q.P[j] || 0, flag: flag[l] || 0 });
+      const red = flag[l] === 3, pit = q.stopLaps.includes(l);
+      if ((pit || red) && l < q.T.length) { const nx = q.c[l + 1] || ck, loss = red ? Math.max(0, ms - q.pace * 1.4) : Math.max(3000, Math.min(ms - q.pace * 0.6, ms - q.pace + PLg * 0.45));
+        stops.push({ lap: l, c: nx, from: ck, work: red ? Math.round(Math.max(2400, ms - q.pace * 1.6)) : 2400, pen: 0, kind: red ? 'red' : 'stop', loss: Math.round(loss) }); age = 0; }
+      else age++;
+      fuel = Math.max(0, fuel - B.fuelBurn * (flag[l] ? 0.55 : 1)); }
+    simCars[q.d] = { d: q.d, laps, stops, out: fin(q) ? 0 : q.T.length + 1, outAt: 0.3 + 0.4 * prRand(5, 'out', s.year, r.id, q.d), start: start.get(q.d), calls: [] };
+  }
+  // the order at the flag: the real one
+  const order = cars.slice().sort((a, b) => (fin(b) - fin(a)) || (a.info.pos || 99) - (b.info.pos || 99) || b.T.length - a.T.length).map(q => q.d);
+  const periods = []; for (let l = 1; l <= n; l++) if (flag[l] && flag[l] !== flag[l - 1]) periods.push({ kind: ['', 'sc', 'vsc', 'red'][flag[l]], from: l, to: l }); else if (flag[l]) periods[periods.length - 1].to = l;
+  const wet = new Array(n + 2).fill(0); for (let l = 1; l <= n; l++) wet[l] = wetLap[l] === 8 ? 4 : wetLap[l] === 7 ? 3 : 0; wet[n + 1] = wet[n];
+  // the passes: each change of place at the line between two cars running
+  const passes = []; for (let j = 1; j < n; j++) for (const a of cars) { if (a.P[j] && a.P[j - 1] && a.P[j] < a.P[j - 1]) for (const b of cars) if (b !== a && b.P[j] && b.P[j - 1] && b.P[j - 1] < a.P[j - 1] && b.P[j] > a.P[j] && !a.stopLaps.includes(j) && !b.stopLaps.includes(j + 1) && !b.stopLaps.includes(j)) passes.push({ lap: j + 1, d: a.d, by: b.d }); }
+  const win = simCars[order[0]]; const sim = { seed: 0, n, periods, wet, passes, order, cars: simCars, flagT: win?.laps[win.laps.length - 1]?.t || 0, real: true };
+  const sc = prScenario(B); sc.grid = grid.map(q => q.d); sc.hidden = B.ids.filter(d => !simCars[d]);
+  return { B, sc, seed: 0, sim, err: 0, real: order.filter(d => !simCars[d].out), dnf: order.filter(d => simCars[d].out), gaps: true, realLaps: { from: X.stints ? 'openf1' : 'jolpica', sc: fromRc ? 'race control' : 'lap times', tyres: X.stints ? 'real' : 'worked out', pits: X.pits && Object.keys(X.pits).length ? 'real' : 'worked out', periods } };
 }

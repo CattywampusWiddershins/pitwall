@@ -212,6 +212,9 @@ ipcMain.handle('update:check', () => checkUpdate());
 // The real season's results, from the Jolpica F1 API (the page itself may only talk to Pitwall): a path under
 // /ergast/f1/ only, the JSON text back; a refusal (too many requests, say) as { __status, retry } so it isn't taken for
 // "no results yet"; null when it can't be reached
+// a real race lap by lap, for its reconstruction (real-laps.js: kept on disk once it's in)
+const realLaps = require('./real-laps')({ dataDir });
+ipcMain.handle('real:race', (_e, year, round, date) => realLaps.race(year, round, date));
 ipcMain.handle('real:get', async (_e, p) => {
   if (typeof p !== 'string' || !/^[\w/.-]+\.json(\?[\w=&]+)?$/.test(p) || p.includes('..')) return null;
   try { const res = await fetch(`https://api.jolpi.ca/ergast/f1/${p}`, { headers: { 'User-Agent': 'Pitwall' } }); return res.ok ? await res.text() : JSON.stringify({ __status: res.status, retry: +res.headers.get('retry-after') || 0 }); } catch { return null; }

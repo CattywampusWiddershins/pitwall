@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   ai: (req) => ipcRenderer.invoke('ai:generate', req),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('image:save', { dataUrl, name }),
   // the real season's results (the Jolpica F1 API, fetched by the main process)
-  real: { get: (path) => ipcRenderer.invoke('real:get', path) },
+  real: { get: (path) => ipcRenderer.invoke('real:get', path), race: (year, round, date) => ipcRenderer.invoke('real:race', year, round, date) },
   // new versions, from the GitHub releases
   updates: {
     check: () => ipcRenderer.invoke('update:check'),
