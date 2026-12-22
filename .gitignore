@@ -10,3 +10,8 @@ android/*.keystore
 
 # test data copied in while checking the interface (never shipped)
 src/_test*
+
+# the face trial's own runs (they hold game files)
+scripts/face-trial/out/
+scripts/face-trial/stand.*
+scripts/face-trial/*.png
