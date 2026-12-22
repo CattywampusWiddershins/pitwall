@@ -181,9 +181,9 @@ function op3Earth() {
   The globe's 12 seconds for this race, w × h (made for each race, kept while Pitwall's open): it turns west at a steady
   speed, more than once round, then slows onto this race and tilts to it. Each region has its board, the names of its
   races, pinned to the middle of them (never moved to make room: boards may overlap). A board comes in, as the
-  broadcast's do, the first time its region is round in front (this race's own only on the last approach); once the
-  globe has fully covered it, it's gone for good. How far the globe turns and how it tilts on the way are planned for
-  each race, so that every other board passes fully behind it once.
+  broadcast's do, the first time its region is round in front; once the globe has fully covered it, it's gone for
+  good, so none is left at the end. How far the globe turns and how it tilts on the way are planned for each race, so
+  that every board passes fully behind it once.
 */
 async function op3Globe(B, w, h, say) {
   const L = op3Races(B), cur = L.find(x => x.r === B.r || x.r.id === B.r?.id); if (!cur) return null; const tex = op3Earth(); if (!tex) return null;
@@ -219,19 +219,19 @@ async function op3Globe(B, w, h, say) {
     const tiltBy = (u) => { if (u <= keys[0][0]) return keys[0][1]; for (let i = 1; i < keys.length; i++) if (u <= keys[i][0]) { const [a, ta] = keys[i - 1], [b, tb] = keys[i], e = b > a ? (u - a) / (b - a) : 1; return ta + (tb - ta) * e * e * (3 - 2 * e); } return keys[keys.length - 1][1]; };
     const tiltAt = (u) => { const t0 = tiltBy(Math.min(u, RT)), fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin); return t0 + (cur.at[1] - t0) * fe; };
     // a moment of the turn: where everything is, and the boards: one comes in the first time it's round in front (one at a
-    // time, a third of a second apart; this race's own only on the last approach to it, as soon as it is round in front), and once the globe has fully
-    // covered it, it's gone for good
+    // time, a third of a second apart, and only while the globe turns), and once the globe has fully covered it, it's gone
+    // for good: none is left at the end
     let slot = 0.5; const reset = () => { slot = 0.5; for (const b of boards) { b.at = null; b.gone = false; b.back = null; } };
-    const step = (u) => { pose(u, tiltAt(u)); const D = disc(); for (const b of boards) { spot(b); if (b.at == null && (b.xs !== boards[0].xs ? b.sv > 0.3 : b.sv > 0.05 && face(u) - fl < 110)) { b.at = Math.max(u, slot); slot = b.at + 0.35; }
+    const step = (u) => { pose(u, tiltAt(u)); const D = disc(); for (const b of boards) { spot(b); if (b.at == null && b.sv > 0.3 && u < RT) { b.at = Math.max(u, slot); slot = b.at + 0.35; }
       b.r = b.at == null ? 0 : u - b.at; if (b.r > 1 && !b.gone && b.sv < 0 && covered(b, D)) b.gone = true; if (b.r > 1 && u < RT && b.sv < (b.back ? b.back.sv : 0)) b.back = { u, sv: b.sv }; } return D; };
-    const run = () => { reset(); for (let f = 0; f < nF; f++) step(f / fps); return boards.filter((b, i) => i ? b.at != null && b.gone : b.at != null).length; };
+    const run = () => { reset(); for (let f = 0; f < nF; f++) step(f / fps); return boards.filter(b => b.at != null && b.gone).length; };
     // the plan: the shortest turn (from once round and a bit, up to half as much again) where the globe, tilted for each
-    // board as it passes behind (as little as it takes, and never in a hurry), covers every other board once
+    // board as it passes behind (as little as it takes, and never in a hurry), covers every board once
     const tls = []; for (let d = 0; d <= 76; d += 4) for (const sg of d ? [1, -1] : [1]) { const tl = TILT + sg * d; if (tl >= -60 && tl <= 75) tls.push(tl); }
     let best = null;
     for (const TH of [390, 420, 450, 480, 510, 540]) {
       turn(TH); keys = [[0, TILT]]; run(); const holds = [];
-      for (const b of boards.slice(1)) { if (!b.back) continue; let hit = null; for (const tl of tls) { for (let u = Math.max(b.at + 1, b.back.u - 0.6); u <= Math.min(RT, b.back.u + 0.6) && !hit; u += 1 / 15) { pose(u, tl); const D = disc(); spot(b); if (b.sv < 0 && covered(b, D)) hit = { u, tl }; } if (hit) break; } if (hit) holds.push(hit); }
+      for (const b of boards) { if (!b.back) continue; let hit = null; for (const tl of tls) { for (let u = Math.max(b.at + 1, b.back.u - 0.6); u <= Math.min(RT, b.back.u + 0.6) && !hit; u += 1 / 15) { pose(u, tl); const D = disc(); spot(b); if (b.sv < 0 && covered(b, D)) hit = { u, tl }; } if (hit) break; } if (hit) holds.push(hit); }
       keys = [[0, TILT]]; for (const hd of holds.sort((a, b) => a.u - b.u)) { const k0 = keys[keys.length - 1]; if (hd.tl === k0[1] && keys.length === 1) continue; const a = Math.max(hd.u - 0.25, k0[0] + Math.max(0.6, Math.abs(hd.tl - k0[1]) / 30)); if (a > hd.u) continue; /* (tilting no faster than 30 degrees a second) */ keys.push([a, hd.tl], [Math.max(a, hd.u + 0.25), hd.tl]); }
       const n = run(); if (!best || n > best.n) best = { n, TH, keys: keys.map(k => k.slice()) }; if (n === boards.length) break;
     }
