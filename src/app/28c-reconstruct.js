@@ -53,6 +53,49 @@ function recRestNeeded(D, s, r, k) {
   const S = D.samples[D.samples.length - 1], n = D.meta.totalLaps; if (!S || !n || S.f.some(x => x[7] === 3)) return false;
   const run = S.f.filter(x => x[7] === 2 && x[1] > 0); return run.length >= 2 && Math.min(...run.map(x => x[2])) >= 2 && Math.max(...run.map(x => x[2])) <= n;
 }
+/*
+  The race's end in F1 25's feed: when the winner takes the flag, every car still running is marked as finished at once
+  (status 3), and the lap counts stop. Each car's own finish is the next time it crosses the line, and the feed stops a
+  few seconds later, with most of the field still on its last lap. recFinish brings them home.
+*/
+/** The lap's length, as the game measured it (the furthest any car got round a lap). */
+const recLapLen = (S) => { let L = 0; for (const T of S) for (const x of T.f) if (x[3] > L && x[3] < 20000) L = x[3]; return L; };
+/** When the winner took the flag (the feed's index and time), and which cars have crossed the line since: { j, t, home: Set }. */
+function recFlag(S, L) {
+  let j = -1; for (let i = 1; i < S.length; i++) if (S[i].f.some(x => x[7] === 3) && !S[i - 1].f.some(x => x[7] === 3)) { j = i; break; } if (j < 0) return null;
+  const home = new Set(), was = new Map(S[j - 1].f.map(x => [x[0], x[3]]));
+  for (let i = j; i < S.length; i++) for (const x of S[i].f) { const p = was.get(x[0]); if (p != null && x[3] < p - L / 2) home.add(x[0]); was.set(x[0], x[3]); }
+  return { j, t: S[j].t, home };
+}
+/** Whether the feed stops with cars still on their last lap after the winner's flag. */
+function recFinishNeeded(D, s, r, k) {
+  const R = s?.weekends?.[r?.id]?.sessions?.[k]; if (!R?.done || D.meta.sim || D.meta.lapByLap || D.meta.home || !(k === 'R' || k === 'SPR')) return false;
+  const S = D.samples, L = recLapLen(S), F = L > 1000 && recFlag(S, L); if (!F) return false;
+  return S[S.length - 1].f.some(x => x[7] === 3 && x[1] > 0 && !F.home.has(x[0]));
+}
+/**
+ * Every car still on its last lap brought over the line: a car on the winner's lap crosses its gap in the result after
+ * the winner, a lapped one when it gets there at its own speed (its gap to the leader on the road); then a slower lap
+ * after the flag, like the cars already home. Samples a second apart, added to the recording D (in place).
+ */
+function recFinish(D, s, r, k, idOf) {
+  const S = D.samples, last = S[S.length - 1], prev = S[Math.max(0, S.length - 4)], dt0 = Math.max(1, last.t - prev.t), L = recLapLen(S); if (L < 1000) return false;
+  const F = recFlag(S, L); if (!F) return false;
+  const was = new Map(prev.f.map(x => [x[0], x])), lapMs = (x) => { const A = D.laps?.[x[0]]; for (let j = x[2] - 1; j >= Math.max(0, x[2] - 4); j--) if (A?.[j]?.[0] > 30000) return A[j][0]; return 0; };
+  const cars = last.f.map(x => { const p = was.get(x[0]); let v = p && x[3] > p[3] ? (x[3] - p[3]) / dt0 : 0; const ms = lapMs(x); if (!(v > 25 && v < 110)) v = ms ? L / (ms / 1000) : 60; const fin = x[7] === 3 && x[1] > 0; return { row: [...x], v, v0: v, run: fin && !F.home.has(x[0]), home: fin && F.home.has(x[0]) }; });
+  const gap = {}; for (const [p, x] of (s?.weekends?.[r?.id]?.sessions?.[k]?.results || []).entries()) { if (x.st !== 'FIN') continue; const g = p === 0 ? 0 : recMs(x.gap); if (g != null && g < 600000) gap[x.d] = g / 1000; }
+  for (const c of cars) { if (!c.run) continue; const g = gap[idOf?.(c.row[0])]; if (g == null) continue; const due = F.t + g - last.t, left = L - c.row[3]; if (due > 0.5) { const v = left / due; if (v > c.v * 0.6 && v < c.v * 1.4) c.v = v; } }
+  const tail = []; let t = last.t, after = 0;
+  for (let n = 0; n < 600 && after < 6; n++) {
+    t += 1; const f = [];
+    for (const c of cars) { const x = c.row;
+      if (c.run) { x[3] += c.v; if (x[3] >= L) { x[3] -= L; c.run = false; c.home = true; } }
+      else if (c.home) { c.v = Math.max(c.v0 * 0.4, c.v * 0.9); x[3] = (x[3] + c.v) % L; } /* (the cool-down lap after the flag: easing to about 40% of race pace) */
+      f.push([...x]); }
+    const T = { ...last, t, f }; delete T.m; tail.push(T); if (!cars.some(c => c.run)) after++;
+  }
+  D.samples = [...S, ...tail]; D.meta = { ...D.meta, home: true }; return true;
+}
 /** The rest of the race added to the recording D (in place): true when it was. Kept for the last few. */
 function recRest(s, r, k, D, idOf) {
   const key = `rest:${D.meta.key}`; let E = REC.cache.get(key);
