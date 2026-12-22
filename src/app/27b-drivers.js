@@ -236,7 +236,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, trophy: sp.trophy || null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, trophy: sp.trophy || null, anim: !!sp.anim }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -295,22 +295,29 @@ async function dmModel(sp) {
   const key = new THREE.DirectionalLight(0xfff4ea, 1.5); key.position.set(-2, 3.2, 3.5); key.target.position.set(0, 1, 0); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.1, far: 10 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.004; key.shadow.radius = 4;
   const rim = new THREE.DirectionalLight(0xdfeaff, 1.2); rim.position.set(2.5, 2.5, -2.5); scene.add(key, key.target, rim);
   let top = 0, hx = 0, hz = 0; const box = {};
+  // moving (parc fermé): one skeleton for all of it, its bones set straight from the frame's matrices (see dmPoseAt)
+  let sk = null; if (J.anim) { const bones = Array.from({ length: J.anim.nb }, () => new THREE.Bone()); sk = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())); sk.update = function () { if (this.boneTexture) this.boneTexture.needsUpdate = true; }; sk.fr = at(Float32Array, J.anim.fr); sk.n = J.anim.n; }
+  const mesh = (g, m, p) => { if (!sk || !p.bi) return new THREE.Mesh(g, m); m.skinning = true; const o = new THREE.SkinnedMesh(g, m); o.bind(sk, new THREE.Matrix4()); o.bindMode = 'detached'; o.frustumCulled = false; return o; };
   for (const p of J.parts) {
     const m = mat(p.name); if (!m) continue; m.userData.dm = DM_SKIN.test(p.name) ? 'skin' : p.name === 'eyes' ? 'eye' : p.name === 'hair' ? 'hair' : ''; const g = new THREE.BufferGeometry(); const F = (q, n) => new THREE.BufferAttribute(at(Float32Array, q), n); gone.push(m, g);
     g.setAttribute('position', F(p.pos, 3)); g.setAttribute('normal', F(p.nor, 3)); g.setAttribute('tangent', F(p.tan, 4)); g.setAttribute('uv', F(/logo|badge/.test(p.name) && p.uv2 ? p.uv2 : p.uv, 2)); g.setIndex(new THREE.BufferAttribute(at(Uint32Array, p.idx), 1));
+    if (sk && p.bi) { g.setAttribute('skinIndex', new THREE.BufferAttribute(at(Uint16Array, p.bi), 4)); g.setAttribute('skinWeight', F(p.bw, 4)); }
     dmGraded(m);
-    const o = new THREE.Mesh(g, m); o.castShadow = !/lash|logo|badge|eye_sh/.test(p.name); o.receiveShadow = true; G.add(o);
-    if (p.name === 'hair') { const m2 = hair(true); m2.userData.dm = 'hair'; dmGraded(m2); gone.push(m2); const o2 = new THREE.Mesh(g, m2); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
+    const o = mesh(g, m, p); o.name = p.name; o.castShadow = !/lash|logo|badge|eye_sh/.test(p.name); o.receiveShadow = true; G.add(o);
+    if (p.name === 'hair') { const m2 = hair(true); m2.userData.dm = 'hair'; dmGraded(m2); gone.push(m2); const o2 = mesh(g, m2, p); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
     if (sp.head && /^(eyes|hair|head_cutscene)$/.test(p.name)) { g.computeBoundingBox(); box[p.name] = (box[p.name] || new THREE.Box3()).union(g.boundingBox); }
     if (p.name === (sp.head ? 'head_cutscene' : 'helmet')) { g.computeBoundingBox(); const b = g.boundingBox; top = b.max.y + (sp.head ? 0.015 : 0); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
   }
   // a plain head (Sainz, most of the legends) stops at the hairline: measured from the eyes, with the hair, instead
   const eye = box.eyes && (box.eyes.min.y + box.eyes.max.y) / 2; if (eye && top < eye + 0.1) { top = eye + 0.137; const b = box.head_cutscene.clone(); if (box.hair) b.union(box.hair); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
   // a celebration from the podium: stood on the floor
-  if (!/^happy/.test(sp.pose)) { let lo = 9; J.parts.forEach(p => { if (p.name === 'boots') { const a = at(Float32Array, p.pos); for (let i = 1; i < a.length; i += 3) lo = Math.min(lo, a[i]); } }); if (lo < 9) { G.position.y = -lo; top -= lo; } }
+  if (!/^(happy|pf)/.test(sp.pose)) { let lo = 9; J.parts.forEach(p => { if (p.name === 'boots') { const a = at(Float32Array, p.pos); for (let i = 1; i < a.length; i += 3) lo = Math.min(lo, a[i]); } }); if (lo < 9) { G.position.y = -lo; top -= lo; } }
   // (busy: a picture is being made of it, and it's put away once that's done)
-  return { scene, G, pose: sp.pose, key, rim, top, hx, hz, look: J.look || 0, dispose() { if (this.busy) { this.later = true; return; } key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
+  return { scene, G, pose: sp.pose, key, rim, top, hx, hz, look: J.look || 0, headAt: J.headAt || null, sk, headBone: J.headBone ?? null, dispose() { if (this.busy) { this.later = true; return; } key.shadow.map?.dispose(); for (const x of gone) x.dispose(); } };
 }
+/** A moving driver (dmModel with anim) put at frame f of their scene (30 a second): dmPoseAt; and where their head is then, as a matrix from where it's modelled. */
+function dmPoseAt(M, f) { const S = M.sk; if (!S) return; const k = Math.max(0, Math.min(S.n - 1, Math.round(f))), nb = S.bones.length; S.boneMatrices.set(S.fr.subarray(k * nb * 16, (k + 1) * nb * 16)); if (S.boneTexture) S.boneTexture.needsUpdate = true; }
+function dmHeadAt(M, f) { const S = M.sk; if (!S || M.headBone == null) return M.headAt; const k = Math.max(0, Math.min(S.n - 1, Math.round(f))), o = (k * S.bones.length + M.headBone) * 16; return S.fr.subarray(o, o + 16); }
 /** The pattern's third colour: white or near black, whichever stands off the other two. */
 function dmThird(a, b) { const l = (h) => { const q = new THREE.Color(h); return 0.3 * q.r + 0.59 * q.g + 0.11 * q.b; }; return (l(a) + l(b)) / 2 > 0.55 ? '#17181E' : '#F4F4F2'; }
 /** Draws a model on the renderer's canvas: what's in view is h metres tall around (x, y), at w x ht pixels. */

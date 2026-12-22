@@ -220,7 +220,7 @@ function r3World(r, tid) {
   }
   const line = (l) => ({ n: l.n, P: L.f(l.pts), H: L.f(l.h), lim: l.lim ? L.f(l.lim) : null });
   if (scn) scnBuild(scn, S, r, L, tex, ground, geo, bin);
-  const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, grid: r.grid || null, boxes: r.boxes || null, across: r.across, gap: r.gap, stats: r.stats };
+  const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, grid: r.grid || null, boxes: r.boxes || null, parc: r.parc || null, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
   // (and where it parts from the racing line and joins it again: more than a car's width off it)
   for (const p of W.pits) { p.at = new Float32Array(p.n); p.split = null; let prev = null; for (let i = 0; i < p.n; i++) { const n = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2); let s = n.s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; if (Math.abs(n.o) > R3_APART) { if (!p.split) p.split = [s, s]; p.split[1] = s; } } p.split ||= [p.at[0], p.at[p.n - 1]]; }
@@ -430,6 +430,7 @@ const r3Ang = (a) => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.P
 function r3Ground(W, p, ahead, right) { const y = r3At(W, p.line, p.s + ahead, p.o + right).y; return p.w ? y * (1 - p.w) + r3At(W, p.line2, p.s2 + ahead, p.o2 + right).y * p.w : y; }
 /** One picture: every car put where it is, and the camera on the one in view. Says whether it should go on moving. */
 function r3Draw(dt) {
+  if (typeof pfDraw === 'function' && pfDraw(dt)) return false; /* (the parc fermé after the race: its own scene and cameras) */
   const W = R3.world, S = R3.src, cam = R3.camera, C = R3.cam; scnLight(W); const t = S.time(); const P = S.poses(W, t), soon = S.poses(W, t + 0.15), shown = S.shown?.(); const up = new THREE.Vector3(), fw = new THREE.Vector3(), rt = new THREE.Vector3(), m = new THREE.Matrix4(); let flap = false;
   for (const c of R3.drawn) {
     const p = P.get(c.i); c.on = !!p && (!shown || shown.has(c.i)); c.g.visible = c.on; c.p = p; if (!p) { c.was = null; continue; } const a = r3Ground(W, p, 1.7, 0), b = r3Ground(W, p, -1.7, 0), l = r3Ground(W, p, 0, -0.8), r = r3Ground(W, p, 0, 0.8);

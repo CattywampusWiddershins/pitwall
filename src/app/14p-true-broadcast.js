@@ -115,27 +115,49 @@ function tbPlanOf(rp0) {
   for (const [t, sub] of ch.sort((a, b) => a[0] - b[0])) if (!P.champ.some(([a]) => Math.abs(a - t) < 40)) P.champ.push([t, t + TBX.champLen, sub]);
   // the tower's modes: mostly the interval; the gap to the leader for a while; now and then something else
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
+  // after the flag: only what's still a fight shown (two cars within a second, anywhere on the lap), each from the end of
+  // the one before; after the last of them the winner's cool-down lap, never cut away from; once every car is home, the parc fermé
+  if (fw) { const H = tbHome(rp), b0 = fw.t + 5; let pfAt = Math.min(dur, fw.t + 8);
+    if (H && H.last > b0) { const act = [];
+      for (let k = Math.max(1, smpIdx(smp, b0)); k < smp.length && smp[k].t <= H.last; k++) { const T = smp[k].t, pv = smp[k - 1], at = (x) => x[2] * H.L + x[3];
+        const on = smp[k].f.filter(x => H.run.has(x[0]) && !(H.home.get(x[0]) <= T)).map(x => { const p = pv.f.find(y => y[0] === x[0]); return { i: x[0], D: at(x), v: Math.max(20, p ? (at(x) - at(p)) / Math.max(0.05, T - pv.t) : 60) }; }).sort((a, b) => b.D - a.D);
+        for (let j = 1; j < on.length; j++) if ((on[j - 1].D - on[j].D) / on[j].v < 1) { act.push([T, on[j].i]); break; } }
+      const segs = []; for (const [T, i] of act) { const z = segs[segs.length - 1]; if (z && T - z.b <= 3) z.b = T; else segs.push({ a: T, b: T, i }); }
+      const S2 = []; for (const s of P.shots) if (s.from < b0) S2.push(s.to > b0 ? { ...s, to: b0 } : s); let t0 = b0;
+      for (const g of segs) { const to = Math.max(g.b + 1.5, t0 + TBX.minShot); S2.push({ from: t0, to, i: g.i, why: 'after', m: null }); t0 = to; }
+      S2.push({ from: t0, to: dur, i: fw.i, why: 'cool', m: null }); P.shots = S2; pfAt = Math.min(dur, Math.max(t0 + TBX.minShot, H.last + 2)); }
+    P.pf = { at: pfAt, dur: PFX.dur }; P.replays = P.replays.filter(r => r.at + (r.to - r.from) < b0); P.top = P.top.filter(g => g.t + g.len <= pfAt); P.low = P.low.filter(g => g.t + g.len <= pfAt); P.champ = P.champ.filter(([a]) => a < pfAt - 4); }
   return P;
+}
+/** After the winner's flag, from the recording: { L (the lap's length), run (the cars still running then), home (when each crossed the line), last (when the last of them did) }, or null. */
+function tbHome(rp) {
+  const S = rp.data.samples, L = recLapLen(S), F = L > 1000 ? recFlag(S, L) : null; if (!F) return null;
+  const was = new Map(S[F.j - 1].f.map(x => [x[0], x[3]])), run = new Set(S[F.j - 1].f.filter(x => x[1] > 0 && x[7] === 2).map(x => x[0])), home = new Map();
+  for (let i = F.j; i < S.length; i++) for (const x of S[i].f) { const p = was.get(x[0]); if (p != null && x[3] < p - L / 2 && !home.has(x[0])) home.set(x[0], S[i].t); was.set(x[0], x[3]); }
+  let last = 0; for (const i of run) if (home.has(i)) last = Math.max(last, home.get(i)); return { L, run, home, last };
 }
 /** The results pages over the race, after the finish, on the broadcast's timeline (where the race's recording stops first, they run on past its end: see tbOver). */
 function tbEndDraw(el) {
   tbEndSong();
-  let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? tbEndU(E) : 0; if (!E || u < 0 || u > E.E.dur) { cv?.remove(); return; }
+  let cv = el.querySelector('.tb-end'); const E = TB.end, u = E ? tbEndU(E) : 0, res = !!E && u >= 0 && u <= E.E.dur, P = RP.tbPlan, now = RP.T + (TB.tail || 0);
+  const Z = P?.pf && pfCan() ? { at: P.pf.at, dur: P.pf.dur, end: P.end ? tbEndAt(P) : null } : null, ov = !!Z && now >= Z.at - PFX.bars && now < (Z.end ?? Z.at + Z.dur) + PFX.bars; /* (the parc fermé: the bars into it and out, the winner's card) */
+  if (!res && !ov) { cv?.remove(); return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); reelEndDraw(g, W, H, E.E, u); R3.dirty = true;
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (res) reelEndDraw(g, W, H, E.E, u); if (ov) pfOver(g, W, H, Z, now); R3.dirty = true;
 }
 const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
-  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
+  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { if (!R3.clip) PF.f = null; el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
   tbTailTick(); const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
   if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = Math.min(RP.dur, TB.rpl.back + (TB.rpl.to - TB.rpl.from)), on = T >= TB.rpl.from - 2; /* (the race went on meanwhile) */ TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
   if (!TB.rpl) for (const r of P.replays) if (T < r.at - 2) TB.done.delete(r.key); // (gone back before it: it comes again)
   const i = TB.rpl ? TB.rpl.i : (P.shots.find(s => T >= s.from && T < s.to) || P.shots[P.shots.length - 1])?.i; if (i != null && R3.focus !== i) { R3.focus = i; R3.headSet = false; R3.dirty = true; }
-  if (P.fin) { const at = tbEndAt(P); if (T < at) TB.end = null; else if (!TB.end && P.end && !TB.rpl) TB.end = { at, E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
+  if (P.pf) { const u = T + (TB.tail || 0) - P.pf.at; if (u > -120 && R3.world?.parc) pfPrep(RP); PF.f = u >= 0 && u < P.pf.dur ? u * PFX.fps : null; } else PF.f = null; /* (the parc fermé, after every car's home: ready a couple of minutes before) */
+  if (P.fin) { const at = tbEndAt(P); if (T + (TB.tail || 0) < at) TB.end = null; else if (!TB.end && P.end && !TB.rpl) TB.end = { at, E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
   let md = 'int'; for (const [t, m] of P.tower) if (t <= T) md = m; else break; const k = R3_TOWER.findIndex(x => x[0] === md); if (k >= 0 && TV.mode !== k) TV.mode = k;
   tbDraw(el, P, T);
 }
@@ -143,7 +165,7 @@ function tbTick() {
 function tbJump(t, then) { tbWipe(); setTimeout(() => { if (t != null && RP) { RP.T = t; R3.src?.seek(t); } then?.(); }, 380); }
 function tbWipe() { const el = R3.el?.querySelector('.tb-wipe'); if (!el) return; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); TB.wipeAt = performance.now(); }
 /** What the TV overlay shows: { tower, speed, champ, mini, times } (replaces the viewer's own picks while it's on). */
-function tbTvOn() { if (TB.open) return { tower: false, speed: false, champ: false, mini: false, times: false }; const P = RP?.tbPlan, T = RP?.T ?? 0; return { tower: !TB.rpl, speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
+function tbTvOn() { if (TB.open || pfOn()) return { tower: false, speed: false, champ: false, mini: false, times: false }; const P = RP?.tbPlan, T = RP?.T ?? 0; return { tower: !TB.rpl, speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
 
 function tbDraw(el, P, T) {
   let box = el.querySelector('.tb'); if (!box) { box = document.createElement('div'); box.className = 'tb'; el.querySelector('.r3-gap')?.before(box); }
@@ -302,7 +324,7 @@ function tbOpenTail() { const w = R3.el?.querySelector('.tb-open'), cv = w?.quer
 */
 const tbPre = () => { const O = TB.pre; return O && O.rp === RP && !O.loading ? O : null; };
 const tbLineOn = () => !!(tbOk() && R3.el?.isConnected);
-const tbEndAt = (P) => Math.min(P.fin.t + TBX.endAfter, RP.dur - 0.5);
+const tbEndAt = (P) => P.pf ? P.pf.at + (pfCan() ? P.pf.dur : 0) : Math.min(P.fin.t + TBX.endAfter, RP.dur - 0.5); /* (after the parc fermé, where there's one) */
 const tbEndU = (E) => RP.T - E.at + (TB.tail || 0);
 /** How long the results run on after the race's recording ends (s). */
 function tbOver() { const P = RP?.tbPlan; return P?.fin && P.end ? Math.max(0, tbEndAt(P) + P.end.dur - RP.dur) : 0; }
@@ -352,7 +374,7 @@ function tbOpenFly(W, f) {
 function tbRaceParts(rp) {
   const P = tbPlan(rp), out = [], live = (a, b) => { for (const s of P.shots) { const f = Math.max(a, s.from), t = Math.min(b, s.to); if (t - f > 0.05) out.push({ i: s.i, from: f, to: t }); } }; let T = 0;
   for (const r of P.replays.slice().sort((a, b) => a.at - b.at)) { if (r.at < T) continue; live(T, r.at); out.push({ i: r.i, from: r.from, to: r.to, rpl: true }); T = r.at + (r.to - r.from); }
-  live(T, rp.dur); return out;
+  live(T, P.pf ? P.pf.at : rp.dur); return out; /* (up to the parc fermé: see pfAddPart) */
 }
 /* ---- in the highlights videos: the same graphics, drawn into the picture ---- */
 /*

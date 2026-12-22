@@ -235,9 +235,9 @@ function reelEndDraw(g, W, H, E, t) {
 }
 /** The end pages over the view while a highlights video plays them. */
 function reelEndLive() {
-  const C = R3.clip, card = R3.el && reelCardAt(C, C?.at ?? 0), on = !!(C?.end && C.at >= C.end.at && R3.el), gp = C?.parts?.[C.part], tb = !!(C?.tb && !on && R3.el && gp && !gp.gfx && !gp.end && RP && !RP.data.meta.lapByLap); let cv = R3.el?.querySelector('.hl-end'); if (tb) { const k2 = R3_TOWER.findIndex(m => m[0] === tbTowerMode(RP, RP.T)); if (k2 >= 0 && TV.mode !== k2) TV.mode = k2; } if (!on && !card && !tb) { if (cv) cv.style.display = 'none'; return; }
+  const C = R3.clip, card = R3.el && reelCardAt(C, C?.at ?? 0), on = !!(C?.end && C.at >= C.end.at && R3.el), gp = C?.parts?.[C.part], tb = !!(C?.tb && !on && R3.el && gp && !gp.gfx && !gp.end && !gp.pf && RP && !RP.data.meta.lapByLap), Z = R3.el && typeof pfZone === 'function' ? pfZone(C) : null, pz = !!Z && C.at >= Z.at - PFX.bars && C.at < (Z.end ?? Z.at + Z.dur) + PFX.bars; let cv = R3.el?.querySelector('.hl-end'); if (tb) { const k2 = R3_TOWER.findIndex(m => m[0] === tbTowerMode(RP, RP.T)); if (k2 >= 0 && TV.mode !== k2) TV.mode = k2; } if (!on && !card && !tb && !pz) { if (cv) cv.style.display = 'none'; return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'hl-end'; R3.el.appendChild(cv); } cv.style.display = ''; const r = window.devicePixelRatio || 1, w = Math.round(R3.el.clientWidth * r), h = Math.round(R3.el.clientHeight * r); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  const g = cv.getContext('2d'); if (on) reelEndDraw(g, w, h, C.end, C.at - C.end.at); else { g.clearRect(0, 0, w, h); if (tb) tbClipDraw(g, w, h, C, gp); if (card) lapCardDraw(g, w, h, card[0].lap, card[1]); } // (a lap card: over the race, which goes on under it; True Broadcast's graphics)
+  const g = cv.getContext('2d'); if (on) reelEndDraw(g, w, h, C.end, C.at - C.end.at); else { g.clearRect(0, 0, w, h); if (tb) tbClipDraw(g, w, h, C, gp); if (card) lapCardDraw(g, w, h, card[0].lap, card[1]); } if (pz) pfOver(g, w, h, Z, C.at); // (a lap card: over the race, which goes on under it; True Broadcast's graphics)
 }
 
 /* ---- the lap card: between two shots on different laps ---- */

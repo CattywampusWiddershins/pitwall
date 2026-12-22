@@ -147,6 +147,7 @@ function poseFrom(full) {
   const [pose, face] = String(full).split('.'); return { ...clipFrom(pose), face };
 }
 function clipFrom(pose) {
+  const pf = /^pf(\d\d)([a-z0-9]+)-(\d+)$/.exec(pose); if (pf) return { erp: `animation_package/scenes/cinematics/podium/podium2022_celebrate_parcferme_${pf[1]}.erp`, clip: `podium_pf_reaction_d_${pf[1]}_${pf[2]}`, frame: +pf[3] || 1e-3, world: true }; /* (frame 0 as a hair past it: at 0 a stance leaves out the moving tracks, and these carry where in the scene each driver is) */ /* (a moment of a parc ferme celebration: where the scene has them, not turned to the front) */
   const m = /^([a-z])(\d\d)-(\d+)$/.exec(pose); if (!m) return { erp: 'animation_package/scenes/drivers/frontend_animations.erp', clip: pose.split('-')[0], frame: +(pose.split('-')[1] || 0) };
   const [, k, n, f] = m, S = 'animation_package/scenes/cinematics/podium/';
   if (k === 'e') return { erp: `${S}podium_emotes/fe_emotes_${n}.erp`, clip: 'podium_emote_driver1st_onspot', frame: +f };
@@ -174,16 +175,25 @@ function build(game, spec) {
   const faces = from.face && !helmet ? at(`animation_package/scenes/cinematics/drivers/morph_poses/${who}.erp`, false) : null; const fr = faces?.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + from.face));
   const face = fr ? stance(frag(faces, fr, 0), frag(faces, fr, 1)) : { P: {}, Q: {} };
   const out = { parts: [], tex: {}, mats: {} }, bins = []; let off = 0, rim = null;
+  // moving (a parc fermé driver, spec.anim): each part in its rest shape with what bones it hangs on, and every frame's
+  // bones (see out.anim below) for the 3D view to move it; bone 0 stands still
+  const anim = !!spec.anim && !!from.world, skels = [], gids = new Map(), used = [[-1, -1]];
+  /** A skeleton's nodes put in a stance: each one's place in the model's space. */
+  const placed = (N, c) => { const W = []; N.forEach((n, i) => { const b = /^Bip01/.test(n.name); const dp = face.P[n.name], dq = face.Q[n.name]; const L = b || !(dp || dq) ? compose((b && c.P[n.name]) || n.p, (b && c.Q[n.name]) || n.q, n.s) : compose(dp ? n.p.map((v, j) => v + dp[j]) : n.p, dq ? qmul(n.q, dq) : n.q, n.s); W[i] = n.parent >= 0 && n.parent < i ? mul(W[n.parent], L) : L; }); return W; };
   const pack = (B) => { const a = off; bins.push(B); off += B.length; const pad = (4 - off % 4) % 4; if (pad) { bins.push(Buffer.alloc(pad)); off += pad; } return [a, B.length]; };
 
   function part(A, idf, want, rename = null, only = null, rigid = null) {
     const { N, joint } = rigid ? { N: [] } : skeleton(frag(A, res(A, idf + '?model'), 0)); const W = [];
     N.forEach((n, i) => { const c = /^Bip01/.test(n.name); const dp = face.P[n.name], dq = face.Q[n.name]; const L = c || !(dp || dq) ? compose((c && clip.P[n.name]) || n.p, (c && clip.Q[n.name]) || n.q, n.s) : compose(dp ? n.p.map((v, j) => v + dp[j]) : n.p, dq ? qmul(n.q, dq) : n.q, n.s); W[i] = n.parent >= 0 && n.parent < i ? mul(W[n.parent], L) : L; });
     { // whatever the stance, the chest faces the front, in the middle (a celebration is somewhere on the podium)
+      if (!out.home && !rigid && from.world) out.home = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
       if (!out.home && !rigid) { const b = (n) => W[N.findIndex(x => x.name === n)], l = b('Bip01 L UpperArm') || b('Bip01 L Clavicle'), r = b('Bip01 R UpperArm') || b('Bip01 R Clavicle'); const a = Math.atan2(-(l[14] - r[14]), l[12] - r[12]), c = Math.cos(-a), s = Math.sin(-a), x = (l[12] + r[12]) / 2, z = (l[14] + r[14]) / 2; out.home = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, -(c * x + s * z), 0, s * x - c * z, 1]; const h = N.findIndex(x => x.name === 'Bip01 Head'); if (h >= 0) { const q = mul(out.home, mul(W[h], N[h].ib)); out.look = Math.atan2(q[8], q[10]); } }
       for (let i = 0; i < W.length; i++) W[i] = mul(out.home, W[i]);
     }
     const K = N.map((n, i) => mul(W[i], n.ib));
+    if (!out.headAt && !rigid) { const h = N.findIndex(x => x.name === 'Bip01 Head'); if (h >= 0) out.headAt = K[h]; } // (where the head is, as from where it's modelled: to put a helmet of another's on it)
+    const si = anim && !rigid ? skels.push(N) - 1 : -1, gid = (j) => { const k = si * 65536 + j; let g = gids.get(k); if (g == null) { g = used.length; gids.set(k, g); used.push([si, j]); } return g; };
+    if (si >= 0 && out.headBone == null) { const h = N.findIndex(x => x.name === 'Bip01 Head'); if (h >= 0) out.headBone = gid(h); }
     const m = frag(A, res(A, idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6;
     const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1)); const vbs = {};
     const vb = (k) => vbs[k] ||= (() => { const r = res(A, idf + '?lod=all&vb=' + k); return { st: frag(A, r, 0).readUInt32LE(4), d: frag(A, r, 1) }; })();
@@ -196,12 +206,18 @@ function build(game, spec) {
       if (want && (!want.includes(nm) || (/^livery_v2/.test(nm) && seen.has(nm + u(4))))) continue; seen.add(nm + u(4));
       const b = Array.from({ length: u(0) }, (_, i) => vb(list[u(14 + i)])); const [P, No, Ta, U] = b, rest = b.slice(4), jw = [];
       for (let i = 0; i + 1 < rest.length; i += 2) if (rest[i + 1].st === 4) jw.push([rest[i], rest[i + 1]]);
-      const map = new Map(), cnt = u(4), idx = new Uint32Array(cnt), pos = [], nor = [], tan = [], uv = [], uv2 = []; const lift = /logo|badge/.test(nm) ? 0.0025 : 0;
+      const map = new Map(), cnt = u(4), idx = new Uint32Array(cnt), pos = [], nor = [], tan = [], uv = [], uv2 = [], bi = [], bw = []; const lift = /logo|badge/.test(nm) ? 0.0025 : 0;
       for (let i = 0; i < cnt; i++) {
         const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v);
         if (j == null) {
           j = map.size; map.set(v, j); const h = (B, c) => half2float(B.d.readUInt16LE(v * B.st + c * 2));
           const px = P.d.readFloatLE(v * 12), py = P.d.readFloatLE(v * 12 + 4), pz = P.d.readFloatLE(v * 12 + 8), nx = h(No, 0), ny = h(No, 1), nz = h(No, 2), tx = h(Ta, 0), ty = h(Ta, 1), tz = h(Ta, 2);
+          if (si >= 0) { // (moving: its four strongest bones, their shares adding up to one; little or none, it stands still)
+            const inf = []; for (const [J, We] of jw) for (let c = 0; c < 4; c++) { const w = We.d[v * 4 + c] / 255; if (!w) continue; const jn = joint(J.st === 8 ? J.d.readUInt16LE(v * 8 + c * 2) : J.d[v * 4 + c]); if (!K[jn]) continue; inf.push([gid(jn), w]); }
+            inf.sort((a, b) => b[1] - a[1]); inf.length = Math.min(4, inf.length); const sw = inf.reduce((a, x) => a + x[1], 0);
+            for (let c = 0; c < 4; c++) { const x = sw >= 0.5 ? inf[c] : c ? null : [0, 1]; bi.push(x ? x[0] : 0); bw.push(x ? (sw >= 0.5 ? x[1] / sw : 1) : 0); }
+            const l = Math.hypot(nx, ny, nz) || 1, lt = Math.hypot(tx, ty, tz) || 1; pos.push(px + nx / l * lift, py + ny / l * lift, pz + nz / l * lift); nor.push(nx / l, ny / l, nz / l); tan.push(tx / lt, ty / lt, tz / lt, h(Ta, 3) < 0 ? -1 : 1); uv.push(h(U, 0), h(U, 1)); if (U.st === 8) uv2.push(h(U, 2), h(U, 3)); map.set(v, j); idx[i] = j; continue;
+          }
           let w0 = 0; const B = new Array(16).fill(0); // the vertex's own mix of bones
           if (!rigid) for (const [J, We] of jw) for (let c = 0; c < 4; c++) { const w = We.d[v * 4 + c] / 255; if (!w) continue; const q = K[joint(J.st === 8 ? J.d.readUInt16LE(v * 8 + c * 2) : J.d[v * 4 + c])]; if (!q) continue; w0 += w; for (let e = 0; e < 16; e++) B[e] += q[e] * w; }
           if (rigid) { rigid.forEach((x, e) => { B[e] = x; }); w0 = 1; } else if (w0 < 0.5) { B.fill(0); B[0] = B[5] = B[10] = 1; w0 = 1; }
@@ -216,7 +232,7 @@ function build(game, spec) {
       // hair that only comes whole: what would stand out of the cap goes
       if (nm === 'cap') { const y = pos.filter((_, i) => i % 3 === 1); rim = [Math.min(...y), Math.max(...y)]; }
       if (only === underCap && !some && rim) { let top = -9; for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]); if (top > rim[1] - 0.01) { const cut = rim[0] + (rim[1] - rim[0]) * 0.3; for (let i = 0; i < cnt; i += 3) if ([0, 1, 2].some(c => pos[idx[i + c] * 3 + 1] > cut)) idx[i + 1] = idx[i + 2] = idx[i]; } }
-      out.parts.push({ name: rename ? rename(nm) : nm, pos: f(pos), nor: f(nor), tan: f(tan), uv: f(uv), ...(uv2.length ? { uv2: f(uv2) } : {}), idx: pack(Buffer.from(idx.buffer)) });
+      out.parts.push({ name: rename ? rename(nm) : nm, pos: f(pos), nor: f(nor), tan: f(tan), uv: f(uv), ...(uv2.length ? { uv2: f(uv2) } : {}), ...(bi.length ? { bi: pack(Buffer.from(new Uint16Array(bi).buffer)), bw: f(bw) } : {}), idx: pack(Buffer.from(idx.buffer)) });
     }
   }
 
@@ -266,6 +282,12 @@ function build(game, spec) {
     const mr = cup.E.res.find(x => x.type === 'GfxMeshRes' && /\/trophy\/[^?]*\?lod=0&mesh$/.test(x.id)); if (mr) { all.push(cup); part(cup, mr.id.split('/').pop().split('?')[0], null, (nm) => ({ '01': 'trophy', '02': 'trophy_plate' })[nm] || 'trophy_ribbon', null, M4); }
   }
 
+  // moving: every frame's bones (30 a second), each a matrix from the rest shape to its place, frame after frame
+  if (anim) {
+    const d0 = frag(clips, cr, 0), d1 = frag(clips, cr, 1), nF = Math.max(1, Math.round(clipTime(d0) * 30) + 1), nB = used.length, fr = new Float32Array(nF * nB * 16), I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    for (let k = 0; k < nF; k++) { const c = stance(d0, d1, k || 1e-3), Ws = skels.map(N => placed(N, c)); for (let g = 0; g < nB; g++) { const [q, j] = used[g]; fr.set(q < 0 ? I : mul(Ws[q][j], skels[q][j].ib), (k * nB + g) * 16); } }
+    out.anim = { n: nF, nb: nB, fr: pack(Buffer.from(fr.buffer)) };
+  }
   // which textures each material uses
   const blanks = new Set();
   for (const A of all) for (const r of A.E.res.filter(x => x.type === 'GfxMaterialRes')) {
@@ -313,7 +335,7 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, trophy: spec?.trophy || null };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, trophy: spec?.trophy || null, anim: !!spec?.anim };
       if ([s.head, s.suit, s.design, s.trophy].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },

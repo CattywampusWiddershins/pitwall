@@ -2245,3 +2245,5 @@ circle.he-gside { cursor: move; fill: #9fd0ff; }
 .tb-end { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; } /* (the results after the finish) */
 .r3:fullscreen { border: 0; border-radius: 0; margin: 0; } /* (full screen is the box round the 3D, so the 3D can be set aside while pictures are made) */ /* (the intro's circuit: no cars, no names) */
 .tb-on .tv-mode { justify-content: center; }
+/* the parc fermé after the race: the scene alone (the race's tower, names and graphics gone) */
+.r3-in.pf-on .tv, .r3-in.pf-on .r3-tags, .r3-in.pf-on .tb-top, .r3-in.pf-on .tb-low, .r3-in.pf-on .tb-rpl, .r3-in.pf-on .clip-cap, .r3-in.pf-on .tv-champ, .r3-in.pf-on .tv-speed, .r3-in.pf-on .tt { visibility: hidden; }
