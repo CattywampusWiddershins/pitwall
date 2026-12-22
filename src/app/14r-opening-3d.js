@@ -179,14 +179,15 @@ function op3Earth() {
 }
 /**
   The globe's 12 seconds for this race, w × h (made for each race, kept while Pitwall's open): it turns west at a steady
-  speed and a steady tilt, all the way round, then slows onto this race and tilts to it. Each region has its board, the
-  names of its races, pinned to the middle of them: the red bars wipe it in, top to bottom, the first time the region
-  comes round to the front, and it stays where it's pinned, going behind the globe as it turns away and coming back
-  round with it.
+  speed, more than once round, then slows onto this race and tilts to it. Each region has its board, the names of its
+  races, pinned to the middle of them (never moved to make room: boards may overlap). A board comes in, as the
+  broadcast's do, the first time its region is round in front (this race's own only on the last approach); once the
+  globe has fully covered it, it's gone for good. How far the globe turns and how it tilts on the way are planned for
+  each race, so that every other board passes fully behind it once.
 */
 async function op3Globe(B, w, h, say) {
   const L = op3Races(B), cur = L.find(x => x.r === B.r || x.r.id === B.r?.id); if (!cur) return null; const tex = op3Earth(); if (!tex) return null;
-  const key = `globe:${OP3.v}:5:${B.s.year}:${B.s.index}:${B.r.id}:${B.sprint ? 'S' : 'R'}:${w}x${h}`; if (OP3.mem.has(key)) return OP3.mem.get(key);
+  const key = `globe:${OP3.v}:6:${B.s.year}:${B.s.index}:${B.r.id}:${B.sprint ? 'S' : 'R'}:${w}x${h}`; if (OP3.mem.has(key)) return OP3.mem.get(key);
   const R = op3Gl(w, h), own = [];
   try {
     const S3 = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, w / h, 0.1, 50), map = new THREE.CanvasTexture(tex); map.encoding = THREE.sRGBEncoding; map.anisotropy = 8; own.push(map);
@@ -197,49 +198,69 @@ async function op3Globe(B, w, h, say) {
     const v3 = ([lon, lat], r = 1.006) => { const ph = (lon + 180) * Math.PI / 180, th = (90 - lat) * Math.PI / 180; return new THREE.Vector3(-Math.cos(ph) * Math.sin(th) * r, Math.cos(th) * r, Math.sin(ph) * Math.sin(th) * r); };
     const dotG = geo(new THREE.SphereGeometry(0.012, 16, 12)), bigG = geo(new THREE.SphereGeometry(0.02, 16, 12)), ringG = geo(new THREE.RingGeometry(0.016, 0.022, 24)), wd = mat(new THREE.MeshBasicMaterial({ color: 0xffffff })), wht = mat(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
     for (const x of L) { const m = new THREE.Mesh(x === cur ? bigG : dotG, wd); m.position.copy(v3(x.at)); spin.add(m); const o = new THREE.Mesh(ringG, wht); o.position.copy(v3(x.at, 1.007)); o.lookAt(v3(x.at, 2)); spin.add(o); x.v = v3(x.at); }
-    // the regions, this race's first, then west; each a board pinned to the middle of its races
+    // the regions, this race's first, then west; each a board pinned to the middle of its races: its frame (c) and its names (t)
     const regs = [0, 1, 2, 3].map(i => OP3_REG[(OP3_REG.indexOf(cur.reg) + i) % 4]).filter(rg => L.some(x => x.reg === rg));
-    const q = bcQ(w, h), font = bcFont(), lh = q * 1.6, bw = Math.round(q * 17), boards = regs.map(rg => { const xs = L.filter(x => x.reg === rg), v = xs.reduce((a, x) => a.add(x.v), new THREE.Vector3()).normalize(), bh = Math.round(lh * xs.length + q * 2.4), c = document.createElement('canvas'); c.width = bw; c.height = bh;
+    const q = bcQ(w, h), font = bcFont(), lh = q * 1.6, bw = Math.round(q * 17), boards = regs.map(rg => { const xs = L.filter(x => x.reg === rg), v = xs.reduce((a, x) => a.add(x.v), new THREE.Vector3()).normalize(), bh = Math.round(lh * xs.length + q * 2.4), c = document.createElement('canvas'), t = document.createElement('canvas'); c.width = t.width = bw; c.height = t.height = bh;
       const g = c.getContext('2d'); g.fillStyle = 'rgba(10,10,12,.93)'; g.fillRect(0, 0, bw, bh); g.fillStyle = '#e10600'; g.fillRect(bw - q * 0.18, 0, q * 0.18, bh); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, bw - 1, bh - 1);
-      g.font = `700 ${q * 1.1}px "Consolas", "Lucida Console", monospace`; g.letterSpacing = `${q * 0.06}px`; g.textBaseline = 'middle'; g.textAlign = 'left'; xs.forEach((x, k) => { g.fillStyle = x === cur ? '#ff2a1a' : B.sprint && !x.sprint ? '#5d6370' : '#f2f2f2'; let nm = x.name; while (nm.length > 4 && g.measureText(nm).width > bw - q * 2.2) nm = nm.slice(0, -1); g.fillText(nm, q * 1.1, q * 1.1 + lh * (k + 0.5)); }); /* (a Sprint's: the races without a sprint grey) */
-      return { xs, v, bh, c, at: null, sv: null, lat: v.y }; }); const lay = boards.slice().sort((a, b) => b.lat - a.lat); /* (top to bottom by how far north: the order they're stacked in) */
-    // the turn: west at a steady speed and tilt, once round; then slowing onto this race (to a drift) as it tilts to it
-    const RT = 8.4, D2 = 1.9, WE = 2, TILT = 16, fl = cur.at[0], om = (390 - WE * D2 / 2) / (RT + D2 / 2), lon0 = fl + om * RT + (om + WE) / 2 * D2;
+      const x2 = t.getContext('2d'); x2.font = `700 ${q * 1.1}px "Consolas", "Lucida Console", monospace`; x2.letterSpacing = `${q * 0.06}px`; x2.textBaseline = 'middle'; x2.textAlign = 'left'; xs.forEach((x, k) => { x2.fillStyle = x === cur ? '#ff2a1a' : B.sprint && !x.sprint ? '#5d6370' : '#f2f2f2'; let nm = x.name; while (nm.length > 4 && x2.measureText(nm).width > bw - q * 2.2) nm = nm.slice(0, -1); x2.fillText(nm, q * 1.1, q * 1.1 + lh * (k + 0.5)); }); /* (a Sprint's: the races without a sprint grey) */
+      return { rg, xs, v, bh, c, t, at: null, gone: false }; });
+    // the turn: west at a steady speed, more than once round; then slowing onto this race (to a drift) as it tilts to it.
+    // How far it turns (TH degrees) and how it tilts on the way are planned for this race, below.
+    const RT = 8.4, D2 = 1.9, WE = 2, TILT = 16, fl = cur.at[0]; let om = 0, lon0 = 0, keys = [[0, TILT]];
+    const turn = (TH) => { om = (TH - WE * D2 / 2) / (RT + D2 / 2); lon0 = fl + om * RT + (om + WE) / 2 * D2; };
     const face = (u) => u <= RT ? lon0 - om * u : u - RT < D2 ? lon0 - om * RT - (om * (u - RT) - (om - WE) * (u - RT) ** 2 / (2 * D2)) : fl - WE * (u - RT - D2);
-    const cal = activeRounds(B.s), fps = OP3.fps, words = `${B.country} · ${up2(B.city)} · `.repeat(3), sp = new THREE.Vector3(), cp = new THREE.Vector3(), wv = new THREE.Vector3(), tc = new THREE.Vector3();
-    const bar = (g, x0, x1, y, th, dir) => { g.fillRect(Math.min(x0, x1), y, Math.abs(x1 - x0), th); const dot = q * 0.6; g.beginPath(); for (let yy = y + dot / 2; yy < y + th; yy += dot) for (let k = 0, xx = x1; k < 5; k++, xx += dir * dot) { const r = dot * 0.42 * (1 - k / 5); if (r <= 0.3) break; g.moveTo(xx + r, yy); g.arc(xx, yy, r, 0, Math.PI * 2); } g.fill(); }; /* (a red bar, its end dotted, as the broadcast's) */
+    const cal = activeRounds(B.s), fps = OP3.fps, nF = Math.round((BCI.track - BCI.globe) * fps), words = `${B.country} · ${up2(B.city)} · `.repeat(3), sp = new THREE.Vector3(), cp = new THREE.Vector3(), wv = new THREE.Vector3(), tc = new THREE.Vector3();
+    // where things are on the screen: a point, how far round to our side it is (1 facing us, -1 straight behind), the globe's disc, a board (to the right of its races' middle)
+    const pose = (u, tl) => { const fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin); spin.rotation.y = -(face(u) + 90) * Math.PI / 180; tilt.rotation.x = tl * Math.PI / 180; cam.position.set(0, 0.05, 4.6 - 0.35 * fe); cam.lookAt(0, 0.05, 0); S3.updateMatrixWorld(true); };
+    const pj = (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, see = (v) => { wv.copy(v); spin.localToWorld(wv); sp.copy(wv).sub(cp).normalize(); return sp.dot(tc.copy(cam.position).sub(wv).normalize()); };
+    const disc = () => { tilt.getWorldPosition(cp); const c0 = pj(cp), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), e0 = pj(cp.clone().addScaledVector(up, 1)); return [c0[0], c0[1], Math.hypot(e0[0] - c0[0], e0[1] - c0[1])]; };
+    const spot = (b) => { b.sv = see(b.v); b.p = pj(wv); b.bx = b.p[0] + q * 2.6; b.by = b.p[1] - b.bh * 0.5; };
+    const covered = (b, D) => [[0, 0], [bw, 0], [0, b.bh], [bw, b.bh]].every(([x, y]) => Math.hypot(b.bx + x - D[0], b.by - 0.07 * x + y - D[1]) < D[2] * 0.96); /* (all of it inside the globe's disc, the globe in front of it) */
+    const tiltBy = (u) => { if (u <= keys[0][0]) return keys[0][1]; for (let i = 1; i < keys.length; i++) if (u <= keys[i][0]) { const [a, ta] = keys[i - 1], [b, tb] = keys[i], e = b > a ? (u - a) / (b - a) : 1; return ta + (tb - ta) * e * e * (3 - 2 * e); } return keys[keys.length - 1][1]; };
+    const tiltAt = (u) => { const t0 = tiltBy(Math.min(u, RT)), fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin); return t0 + (cur.at[1] - t0) * fe; };
+    // a moment of the turn: where everything is, and the boards: one comes in the first time it's round in front (one at a
+    // time, a third of a second apart; this race's own only on the last approach to it, as soon as it is round in front), and once the globe has fully
+    // covered it, it's gone for good
+    let slot = 0.5; const reset = () => { slot = 0.5; for (const b of boards) { b.at = null; b.gone = false; b.back = null; } };
+    const step = (u) => { pose(u, tiltAt(u)); const D = disc(); for (const b of boards) { spot(b); if (b.at == null && (b.xs !== boards[0].xs ? b.sv > 0.3 : b.sv > 0.05 && face(u) - fl < 110)) { b.at = Math.max(u, slot); slot = b.at + 0.35; }
+      b.r = b.at == null ? 0 : u - b.at; if (b.r > 1 && !b.gone && b.sv < 0 && covered(b, D)) b.gone = true; if (b.r > 1 && u < RT && b.sv < (b.back ? b.back.sv : 0)) b.back = { u, sv: b.sv }; } return D; };
+    const run = () => { reset(); for (let f = 0; f < nF; f++) step(f / fps); return boards.filter((b, i) => i ? b.at != null && b.gone : b.at != null).length; };
+    // the plan: the shortest turn (from once round and a bit, up to half as much again) where the globe, tilted for each
+    // board as it passes behind (as little as it takes, and never in a hurry), covers every other board once
+    const tls = []; for (let d = 0; d <= 76; d += 4) for (const sg of d ? [1, -1] : [1]) { const tl = TILT + sg * d; if (tl >= -60 && tl <= 75) tls.push(tl); }
+    let best = null;
+    for (const TH of [390, 420, 450, 480, 510, 540]) {
+      turn(TH); keys = [[0, TILT]]; run(); const holds = [];
+      for (const b of boards.slice(1)) { if (!b.back) continue; let hit = null; for (const tl of tls) { for (let u = Math.max(b.at + 1, b.back.u - 0.6); u <= Math.min(RT, b.back.u + 0.6) && !hit; u += 1 / 15) { pose(u, tl); const D = disc(); spot(b); if (b.sv < 0 && covered(b, D)) hit = { u, tl }; } if (hit) break; } if (hit) holds.push(hit); }
+      keys = [[0, TILT]]; for (const hd of holds.sort((a, b) => a.u - b.u)) { const k0 = keys[keys.length - 1]; if (hd.tl === k0[1] && keys.length === 1) continue; const a = Math.max(hd.u - 0.25, k0[0] + Math.max(0.6, Math.abs(hd.tl - k0[1]) / 30)); if (a > hd.u) continue; /* (tilting no faster than 30 degrees a second) */ keys.push([a, hd.tl], [Math.max(a, hd.u + 0.25), hd.tl]); }
+      const n = run(); if (!best || n > best.n) best = { n, TH, keys: keys.map(k => k.slice()) }; if (n === boards.length) break;
+    }
+    turn(best.TH); keys = best.keys; reset();
     const frames = await op3Film(Math.round((BCI.track - BCI.globe) * fps), w, h, (g, f) => {
-      const u = f / fps, lon = face(u), fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin);
-      spin.rotation.y = -(lon + 90) * Math.PI / 180; tilt.rotation.x = (TILT + (cur.at[1] - TILT) * fe) * Math.PI / 180; cam.position.set(0, 0.05, 4.6 - 0.35 * fe); cam.lookAt(0, 0.05, 0); S3.updateMatrixWorld(true); R.render(S3, cam);
+      const u = f / fps, fin = bcCl((u - RT) / D2), fe = fin * fin * (3 - 2 * fin), D = step(u); R.render(S3, cam);
       const bg = g.createRadialGradient(w * 0.42, h * 0.5, h * 0.1, w * 0.42, h * 0.5, w * 0.62); bg.addColorStop(0, '#1c0607'); bg.addColorStop(1, '#030303'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
       // the floor: rings under the globe, the race's names going round in them
       g.save(); g.translate(w * 0.42, h * 0.9); g.scale(1, 0.22); g.strokeStyle = 'rgba(210,110,110,.13)'; for (const rr of [h * 0.62, h * 0.82, h * 1.05]) { g.lineWidth = q * 0.25; g.beginPath(); g.arc(0, 0, rr, 0, 7); g.stroke(); }
       g.fillStyle = 'rgba(220,140,140,.09)'; g.font = `900 italic ${q * 5.2}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; let a = -2.3 + u * 0.03; for (const ch of words) { g.save(); g.rotate(a); g.translate(0, -h * 0.93); g.fillText(ch, 0, 0); g.restore(); a += 0.07; } g.restore();
-      // where the globe is on the screen, and where each race and board is (and how far round to the side we see)
-      tilt.getWorldPosition(cp); const pj = (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, see = (v) => { wv.copy(v); spin.localToWorld(wv); sp.copy(wv).sub(cp).normalize(); return sp.dot(tc.copy(cam.position).sub(wv).normalize()); };
       const scr = (x) => see(x.v) > 0.05 ? pj(wv) : null;
-      for (const b of boards) { b.sv = see(b.v); b.p = pj(wv); if (b.at == null && b.sv > 0.3) b.at = Math.max(u, 0.5); b.r = b.at == null ? 0 : bcCl((u - b.at) / 0.65); b.k = bcCl((b.sv + 0.12) / 0.22); } /* (k: 1 in front of the globe, 0 behind it; between, going round its edge) */
-      { const m = q * 1.2, gap = q * 0.7; for (const b of lay) { b.bx = Math.min(w - bw - m, b.p[0] + q * 2.6); b.by = Math.max(m, Math.min(h - b.bh - m, b.p[1] - b.bh * 0.5)); }
-        for (let it = 0; it < 3; it++) for (let i = 0; i < lay.length; i++) for (let j = 0; j < i; j++) { const a = lay[j], b = lay[i]; if (a.r <= 0 || b.r <= 0 || Math.abs(a.bx - b.bx) >= bw + gap) continue; if (b.by < a.by + a.bh + gap) { const o = a.by + a.bh + gap - b.by; if (b.by + b.bh + o <= h - m) b.by += o; else a.by = Math.max(m, b.by - a.bh - gap); } } } /* (where two would cross, the one further south goes below, or the other above it) */
-      const board = (b, alpha) => { if (b.r <= 0 || alpha <= 0) return; const bx = b.bx, by = b.by, n = Math.ceil(b.bh / lh); g.save(); g.globalAlpha = alpha; g.setTransform(1, -0.07, 0, 1, bx, by);
-        if (b.r >= 1) g.drawImage(b.c, 0, 0); else for (let i = 0; i < n; i++) { const v = bcCl((b.r - i / n * 0.45) / 0.55), y = i * lh, sh = Math.min(lh, b.bh - y); if (v <= 0) continue; g.fillStyle = '#e10600'; /* (the red bars wipe it in, row after row, top to bottom: a bar shoots across, then the board comes in behind its end) */
-          if (v < 0.5) { const e = bcOut(v / 0.5); bar(g, bw * Math.max(0, e * 1.6 - 0.6), bw * e, y + sh * 0.36, sh * 0.28, 1); }
-          else { const e = bcOut((v - 0.5) / 0.5), x = bw * e; if (x > 0.5) g.drawImage(b.c, 0, y, x, sh, 0, y, x, sh); if (e < 1) bar(g, x, Math.min(bw, x + q * 1.2), y, sh, 1); } }
-        g.restore(); };
+      // a board coming in, as the broadcast's: it grows out of a sliver with the red bars down it; the bars sink away as its names slide down into it, the last first
+      const board = (b) => { const e = b.r; if (e <= 0 || b.gone) return; const gr = bcOut((e - 0.28) / 0.22); if (gr <= 0) return; const bh = b.bh;
+        g.save(); g.setTransform(1, -0.07, 0, 1, b.bx, b.by); g.translate(0, bh / 2); g.scale(0.1 + 0.9 * gr, 0.5 + 0.5 * gr); g.translate(0, -bh / 2); g.drawImage(b.c, 0, 0);
+        g.beginPath(); g.rect(0, 0, bw, bh); g.clip(); const tx = bcOut((e - 0.5) / 0.4); if (tx > 0) g.drawImage(b.t, 0, -(1 - tx) * bh);
+        const bk = bcOut((e - 0.5) / 0.35); if (bk < 1) bcBrandBars(g, bw / 2, q * 0.8, [[bh * bk, bh, 1, 0]]); g.restore(); };
       // behind the globe first (it hides them), the globe, then those in front of it with their lines
-      { const c0 = pj(cp), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), e0 = pj(cp.clone().addScaledVector(up, 1)), rr = Math.hypot(e0[0] - c0[0], e0[1] - c0[1]), hg = g.createRadialGradient(c0[0], c0[1], rr * 0.96, c0[0], c0[1], rr * 1.62);
-        hg.addColorStop(0, 'rgba(230,30,20,.46)'); hg.addColorStop(0.28, 'rgba(230,30,20,.2)'); hg.addColorStop(1, 'rgba(230,30,20,0)'); g.fillStyle = hg; g.fillRect(0, 0, w, h); } /* (the red glow round the globe, centred on it on the screen) */
-      const ord = boards.slice().sort((x, y) => x.sv - y.sv); for (const b of ord) if (b.k < 1) board(b, 1 - b.k);
+      { const hg = g.createRadialGradient(D[0], D[1], D[2] * 0.96, D[0], D[1], D[2] * 1.62); hg.addColorStop(0, 'rgba(230,30,20,.46)'); hg.addColorStop(0.28, 'rgba(230,30,20,.2)'); hg.addColorStop(1, 'rgba(230,30,20,0)'); g.fillStyle = hg; g.fillRect(0, 0, w, h); } /* (the red glow round the globe, centred on it on the screen) */
+      const ord = boards.slice().sort((x, y) => x.sv - y.sv); for (const b of ord) if (b.sv <= 0) board(b);
       g.drawImage(R.domElement, 0, 0, w, h);
-      for (const b of ord) { if (b.k <= 0 || b.r <= 0) continue; const ln = bcOut(b.r / 0.5), hub = b.p, bx = b.bx, ly = Math.max(b.by + q * 0.8, Math.min(b.by + b.bh - q * 0.8, hub[1])); g.save(); g.globalAlpha = b.k; g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = q * 0.09; g.beginPath();
-        for (const x of b.xs) { const s2 = scr(x); if (!s2) continue; g.moveTo(s2[0], s2[1]); g.lineTo(s2[0] + (hub[0] - s2[0]) * ln, s2[1] + (hub[1] - s2[1]) * ln); } if (ln > 0.98) { g.moveTo(hub[0], hub[1]); g.lineTo(bx, ly); } g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(hub[0], hub[1], q * 0.22 * ln, 0, Math.PI * 2); g.fill(); g.restore(); board(b, b.k); }
+      for (const b of ord) { if (b.sv <= 0 || b.r <= 0 || b.gone) continue; const ln = bcOut(b.r / 0.3), hub = b.p, ly = Math.max(b.by + q * 0.8, Math.min(b.by + b.bh - q * 0.8, hub[1])); g.save(); g.globalAlpha = bcCl(b.sv / 0.15); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = q * 0.09; g.beginPath();
+        for (const x of b.xs) { const s2 = scr(x); if (!s2) continue; g.moveTo(s2[0], s2[1]); g.lineTo(s2[0] + (hub[0] - s2[0]) * ln, s2[1] + (hub[1] - s2[1]) * ln); } if (ln > 0.98) { const lt = bcOut((b.r - 0.3) / 0.12); g.moveTo(hub[0], hub[1]); g.lineTo(hub[0] + (b.bx - hub[0]) * lt, hub[1] + (ly - hub[1]) * lt); } g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(hub[0], hub[1], q * 0.22 * ln, 0, Math.PI * 2); g.fill(); g.restore(); board(b); }
       // on to this race: it pulses, and its round, country and place come in
       if (u > RT) { const s2 = scr(cur); if (s2) { const pu = (u * 1.5) % 1; g.beginPath(); g.arc(s2[0], s2[1], q * (0.6 + pu * 2.4), 0, Math.PI * 2); g.strokeStyle = `rgba(255,255,255,${(1 - pu) * fe})`; g.lineWidth = q * 0.2; g.stroke(); } }
       const ta = bcOut((u - RT - 1.2) / 0.5); if (ta > 0) { g.globalAlpha = ta; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#e10600'; g.font = `600 ${1.5 * q}px ${font}`; g.fillText(`ROUND ${cal.indexOf(cur.r) + 1}`.split('').join(' '), w / 2, h * 0.74);
         g.fillStyle = '#fff'; g.font = `900 italic ${6 * q}px ${font}`; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = q; g.fillText(B.country, w / 2, h * 0.82); g.shadowBlur = 0; g.fillStyle = '#bbb'; g.font = `600 ${1.3 * q}px ${font}`; g.fillText(up2(B.city).split('').join(' '), w / 2, h * 0.89);
         if (B.sprint) { g.fillStyle = '#e10600'; g.font = `900 italic ${1.8 * q}px ${font}`; g.fillText('SPRINT', w / 2, h * 0.94); } g.globalAlpha = 1; }
     }, (f) => say?.(f));
-    const set = frames && { fps, w, h, frames }; if (set) { OP3.mem.set(key, set); for (const [k2] of OP3.mem) if (k2.startsWith('globe:') && k2 !== key) OP3.mem.delete(k2); } return set; /* (one race's kept at a time) */
+    const set = frames && { fps, w, h, frames, plan: { turn: best.TH, keys, boards: boards.map(b => ({ rg: b.rg, came: b.at, gone: b.gone })) } }; if (set) { OP3.mem.set(key, set); for (const [k2] of OP3.mem) if (k2.startsWith('globe:') && k2 !== key) OP3.mem.delete(k2); } return set; /* (one race's kept at a time) */
   } finally { op3Free(R); for (const x of own) x.dispose?.(); }
 }
 
