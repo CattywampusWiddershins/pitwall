@@ -143,20 +143,20 @@ function tbEndDraw(el) {
   const Z = P?.pf && pfCan() ? { at: P.pf.at, dur: P.pf.dur, end: P.end ? tbEndAt(P) : null } : null, ov = !!Z && now >= Z.at - PFX.bars && now < (Z.end ?? Z.at + Z.dur) + PFX.bars; /* (the parc fermé: the bars into it and out, the winner's card) */
   if (!res && !ov) { cv?.remove(); return; }
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'tb-end'; el.querySelector('.r3-tags').after(cv); } const r = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * r), H = Math.round(el.clientHeight * r); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (res) reelEndDraw(g, W, H, E.E, u); if (ov) pfOver(g, W, H, Z, now); R3.dirty = true;
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H); if (res) reelEndDraw(g, W, H, E.E, u); if (ov && PF.film && now >= Z.at && now < Z.at + Z.dur) preDraw(g, W, H, PF.film.frames, (now - Z.at) * PF.film.fps); if (ov) pfOver(g, W, H, Z, now); R3.dirty = true;
 }
 const tbAt = (L, T) => L.find(g => T >= g.t && T < g.t + g.len) || null;
 
 /* ---- each frame (from the tower's tick) ---- */
 function tbTick() {
-  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { if (!R3.clip) PF.f = null; el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
+  const el = R3.el; if (!el) return; el.classList.toggle('tb-on', tbOk()); if (!tbOk() || TB.open) { if (!R3.clip) { PF.f = null; PF.film = null; } el.querySelector('.tb')?.replaceChildren(); el.querySelector('.tb-end')?.remove(); return; } /* (the opening: its own pictures) */
   tbTailTick(); const P = tbPlan(), T = RP.T; if (TB.plan !== P) { TB.plan = P; TB.done = new Set(); } if (R3.cam.view !== 'cast') { R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; }
   // a REPLAY due: back to its start, the race held where it was
   if (!TB.rpl && RP.playing) { const r = P.replays.find(x => T >= x.at && T < x.at + 3 && !TB.done.has(x.key)); if (r) { TB.done.add(r.key); TB.rpl = { ...r, back: T, live: false }; tbJump(r.from, () => { if (TB.rpl) TB.rpl.live = true; }); return; } }
   if (TB.rpl?.live && (T >= TB.rpl.to || T < TB.rpl.from - 2)) { const b = Math.min(RP.dur, TB.rpl.back + (TB.rpl.to - TB.rpl.from)), on = T >= TB.rpl.from - 2; /* (the race went on meanwhile) */ TB.rpl.live = false; tbJump(on ? b : null, () => { TB.rpl = null; }); return; }
   if (!TB.rpl) for (const r of P.replays) if (T < r.at - 2) TB.done.delete(r.key); // (gone back before it: it comes again)
   const i = TB.rpl ? TB.rpl.i : (P.shots.find(s => T >= s.from && T < s.to) || P.shots[P.shots.length - 1])?.i; if (i != null && R3.focus !== i) { R3.focus = i; R3.headSet = false; R3.dirty = true; }
-  if (P.pf) { const u = T + (TB.tail || 0) - P.pf.at; if (u > -120 && R3.world?.parc) pfPrep(RP); PF.f = u >= 0 && u < P.pf.dur ? u * PFX.fps : null; } else PF.f = null; /* (the parc fermé, after every car's home: ready a couple of minutes before) */
+  if (P.pf) { const u = T + (TB.tail || 0) - P.pf.at, film = tbPre()?.B?.pf || null; PF.film = film; if (u > -120) { pfCardFor(RP); if (!film && R3.world?.parc) pfPrep(RP); } /* (filmed with the opening; else made now, a couple of minutes before) */ PF.f = u >= 0 && u < P.pf.dur ? u * PFX.fps : null; } else PF.f = null; /* (the parc fermé, after every car's home: ready a couple of minutes before) */
   if (P.fin) { const at = tbEndAt(P); if (T + (TB.tail || 0) < at) TB.end = null; else if (!TB.end && P.end && !TB.rpl) TB.end = { at, E: P.end }; } tbEndDraw(el); /* (the results, once the winner's over the line) */
   let md = 'int'; for (const [t, m] of P.tower) if (t <= T) md = m; else break; const k = R3_TOWER.findIndex(x => x[0] === md); if (k >= 0 && TV.mode !== k) TV.mode = k;
   tbDraw(el, P, T);
@@ -253,7 +253,8 @@ async function tbOpenStart() {
       try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
       try { RP.T = 0; R3.src?.seek(0); B.ty = await tyPrep(B, pw, ph, say, rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
       try { B.lg = await op3Logo(1920, 1080, (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (one size: kept on this PC for each logo) */
-      try { B.globe = await op3Globe(B, pw, ph, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; }
+      try { B.globe = await op3Globe(B, pw, ph, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; } if (TB.open !== O) return;
+      try { B.pf = await pfFilm(rp, pw, ph, say); } catch (e) { console.warn('parc fermé', e); B.pf = null; } /* (the parc fermé after the race, filmed now: it plays without a hitch) */
       if (B.lg) await Promise.all(B.lg.frames.slice(0, 8).map(preBitmap)); /* (its first pictures read: it opens the opening) */
     } finally { note.remove(); } if (TB.open !== O || RP !== rp) return;
     B.noir = B.noirReel ? B.noirReel.shots.map((x, j) => ({ j, cam: x.cam })) : null; B.titlePlan = bcTitlePlan(B, dl);

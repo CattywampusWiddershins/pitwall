@@ -79,7 +79,7 @@ function clipEnd() {
 /** Goes to a moment of the video: the race's clock, its state, and whose car it is. */
 function clipTo(at) {
   const C = R3.clip; C.at = Math.max(0, Math.min(C.dur, at)); let k = C.parts.length - 1; while (k > 0 && C.parts[k].at > C.at) k--; if (C.parts[k].key && C.parts[k].key !== RP?.data?.meta?.key) { C.want = k; return; } /* (another race's: clipSwap reads it) */ const p = C.parts[k], T = p.hold ? p.from : Math.min(p.to, p.from + C.at - p.at), /* (hold: the race kept still, as on the grid under the intro's last shot) */ cut = k !== C.part, gap = Math.abs(T - RP.T) > 2;
-  if (typeof PF !== 'undefined') PF.f = p.pf ? (C.at - p.at) * PFX.fps : null; /* (the parc fermé: its own clock) */
+  if (typeof PF !== 'undefined') { PF.f = p.pf ? (C.at - p.at) * PFX.fps : null; PF.film = null; } /* (the parc fermé: its own clock) */
   RP.T = T; const idx = replayIdx(T); if (idx !== C.idx) { C.idx = idx; replayTo(idx); }
   if (cut) { C.part = k; R3.cast = null; R3.focus = p.i; R3.headSet = false; R3.cam.yaw = 0; R3.cam.pitch = R3_VIEWS.onboard[1].pitch; if (gap && R3.world) R3.el.querySelector('.clip-cut')?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 500 }); }
   R3.dirty = true;

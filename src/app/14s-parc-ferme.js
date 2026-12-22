@@ -93,7 +93,7 @@ function pfCam(S, place, cam, f) {
 const PFX = { n: 449, fps: 30, cuts: [[0, 'cam01'], [200, 'cam02'], [290, 'cam01'], [370, 'cam03']], card: 0.8, bars: 0.45, roles: ['1st', '2nd', '3rd'] };
 PFX.dur = PFX.n / PFX.fps;
 /** Whether the parc fermé is being shown now (the race's graphics, names and engines off meanwhile). */
-const pfOn = () => PF.f != null && !!PF.run?.ok && PF.run.W === R3.world;
+const pfOn = () => PF.f != null && (!!PF.film || (!!PF.run?.ok && PF.run.W === R3.world));
 /**
  * The parc fermé of the race open in the 3D view (rp): the scene where this track puts it, the top three's cars and
  * drivers (in their own helmets, moving as the game's scene has them), the next four rolling in, the team staff in
@@ -114,13 +114,36 @@ function pfPrep(rp) {
     const clone = (d, helmet) => { const me = R3.drawn.find(q => q.c.id === d); if (!me) return null; const g = me.g.clone(true); g.visible = true; if (!helmet) g.traverse(o => { if (o.isMesh && Math.abs(o.position.y + 1.61) < 1e-4) o.visible = false; }); return g; };
     const ST = pfStage(S, W, W.parc, { kits, mix, cars: Object.fromEntries(PFX.roles.map((k, j) => [k, clone(res[j], false)])), arriving: [3, 4, 5, 6].map(j => res[j] && clone(res[j], true)) }); run.ST = ST; ST.G.visible = false;
     run.drv = []; for (let k = 0; k < 3; k++) { try { const M = await dmModel({ ...dmSpec(c, res[k], s), head: null, cap: false, pose: `pf01driver${PFX.roles[k]}-0`, anim: true }); if (PF.run !== run) { M.dispose(); return null; } await pfHelmet(M, res[k]); ST.G.add(M.G); run.drv.push(M); } catch (e) { console.warn('parc fermé driver', e); } }
-    try { run.card = await pfCardPrep(c, s, res[0], activeRounds(s).findIndex(r => r.id === rp.r.id)); } catch (e) { console.warn('winner card', e); run.card = null; }
+    run.card = await pfCardFor(rp);
     if (PF.run !== run) return null; run.S = S; run.ok = true; R3.dirty = true; return run;
   })().catch(e => { console.warn('parc fermé', e); return null; }).finally(() => { run.done = true; R3.dirty = true; });
   return run.p;
 }
 /** Whether there'll be a parc fermé at this track: a place for it, and (once tried) the scene put together. */
-function pfCan() { const W = R3.world, R = PF.run; return !!W?.parc && !(R && R.W === W && R.done && !R.ok); }
+function pfCan() { if (PF.film) return true; const W = R3.world, R = PF.run; return !!W?.parc && !(R && R.W === W && R.done && !R.ok); }
+/** The winner's card for the race rp: made once (see pfCardPrep), null if it can't be. PF.card.P once it's ready. */
+function pfCardFor(rp) {
+  const key = rp?.data?.meta?.key; if (!key) return Promise.resolve(null); if (PF.card?.key === key) return PF.card.p; const me = PF.card = { key, P: null };
+  me.p = (async () => { const s = rp.s, d = s.weekends[rp.r.id]?.sessions?.[rp.k || 'R']?.results?.[0]?.d; if (!d) return null; const P = await pfCardPrep(career(), s, d, activeRounds(s).findIndex(r => r.id === rp.r.id)); me.P = P; return P; })().catch(e => { console.warn('winner card', e); return null; });
+  return me.p;
+}
+/**
+ * The parc fermé filmed beforehand for the race rp (Broadcast mode's opening makes it, so it plays without a hitch
+ * whatever the computer): { fps, w, h, frames }, or null where there's none. Kept on this PC; made again if the top
+ * three's drivers are dressed differently.
+ */
+async function pfFilm(rp, w, h, say) {
+  const s = rp.s, res = (s.weekends[rp.r.id]?.sessions?.[rp.k || 'R']?.results || []).slice(0, 3).map(x => x.d), c = career(); if (res.length < 3 || !R3.world?.parc) return null;
+  const look = res.map(d => JSON.stringify(dmCfg().list?.[bodyKey(c, d)] || '')).join('|'); let hsh = 2166136261; for (const ch of look) { hsh ^= ch.charCodeAt(0); hsh = Math.imul(hsh, 16777619); }
+  return op3Keep(`pf:1:${rp.data.meta.key}:${R3.world.tid}:${w}x${h}:${(hsh >>> 0).toString(36)}`, async () => {
+    say?.('Getting the parc fermé ready…'); const R = await pfPrep(rp); if (!R?.ok) return null; const was = R3.R.getPixelRatio();
+    try {
+      R3.R.setPixelRatio(1); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
+      const frames = await op3Film(PFX.n, w, h, (g, f) => { PF.f = f; pfDraw(0); g.drawImage(R3.R.domElement, 0, 0, w, h); }, (f) => say?.(`Pre-rendering the parc fermé… ${Math.round(f * 100)}%`));
+      return { fps: PFX.fps, w, h, frames };
+    } finally { PF.f = null; R3.R.setPixelRatio(was); r3Size(); pfDrop(); R3.dirty = true; } /* (filmed: the scene itself isn't needed any more) */
+  });
+}
 /** The parc fermé put away (another race, or the 3D view gone). */
 function pfDrop() { const R = PF.run; PF.run = null; PF.f = null; if (!R) return; for (const M of R.drv || []) { R.ST?.G.remove(M.G); M.dispose(); } R.ST?.dispose(); R3.el?.classList.remove('pf-on'); }
 /** A driver of the celebration (dmModel) in their own helmet: the one the replay gives them (r3Helmet), in place of the plain black one, on their head as it moves (see pfFrame). */
@@ -135,7 +158,8 @@ function pfFrame(R, f) {
 }
 /** The 3D view's picture while the parc fermé is on (PF.f: the frame): the scene through the game's own cameras, cut where the game cuts. True if drawn. */
 function pfDraw(dt) {
-  const on = pfOn(); R3.el?.classList.toggle('pf-on', on); const R = PF.run; if (R?.ST) R.ST.G.visible = on; if (!on) return false;
+  const on = pfOn(); R3.el?.classList.toggle('pf-on', on); const R = PF.run; if (R?.ST) R.ST.G.visible = on && !PF.film; if (!on) return false;
+  if (PF.film) { sndDraw(dt); return true; } /* (filmed beforehand: the pictures go over the view, see tbEndDraw) */
   const W = R3.world, cam = R3.camera, f = Math.max(0, Math.min(PFX.n - 1, PF.f)); let cn = PFX.cuts[0][1]; for (const [a, k] of PFX.cuts) if (f >= a) cn = k;
   for (const q of R3.drawn) { q.g.visible = false; if (q.trail) q.trail.visible = false; } for (const x of DRV.meshes.values()) x.mesh.visible = false; for (const r of CREW.rigs || []) r.g.visible = false; if (SC3.on?.g) SC3.on.g.visible = false;
   pfFrame(R, f); const M = pfCam(R.S, W.parc, cn, f); cam.matrixAutoUpdate = false; cam.matrixWorld.copy(M); cam.matrixWorldInverse.copy(M).invert(); cam.fov = 39; cam.zoom = 1; cam.near = 0.05; cam.far = 4000; cam.updateProjectionMatrix();
@@ -149,9 +173,9 @@ function pfDraw(dt) {
  * card over the scene. True if anything was drawn.
  */
 function pfOver(g, W, H, Z, at) {
-  const R = PF.run, X = PFX.bars, u = at - Z.at; let any = false;
+  const card = PF.card?.P, X = PFX.bars, u = at - Z.at; let any = false;
   if (u >= -X && u < 0) { bcBars(g, W, H, (u + X) / X, '#e10600', '#e10600'); return true; }
-  if (u >= 0 && u < Z.dur) { if (R?.ok && R.card) { pfCardDraw(g, W, H, R.card, u - PFX.card); any = true; } if (u < X) { bcBarsBack(g, W, H, u / X, '#e10600', '#e10600'); any = true; } if (Z.end != null && u > Z.dur - X) { bcBars(g, W, H, (u - (Z.dur - X)) / X, '#e10600', '#e10600'); any = true; } return any; }
+  if (u >= 0 && u < Z.dur) { if (card) { pfCardDraw(g, W, H, card, u - PFX.card); any = true; } if (u < X) { bcBarsBack(g, W, H, u / X, '#e10600', '#e10600'); any = true; } if (Z.end != null && u > Z.dur - X) { bcBars(g, W, H, (u - (Z.dur - X)) / X, '#e10600', '#e10600'); any = true; } return any; }
   if (Z.end != null && at >= Z.end && at < Z.end + X) { bcBarsBack(g, W, H, (at - Z.end) / X, '#e10600', '#e10600'); return true; }
   return false;
 }
