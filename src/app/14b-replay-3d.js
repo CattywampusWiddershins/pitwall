@@ -45,7 +45,7 @@ function r3View() {
   const el = R3.el = document.createElement('div'); el.className = 'r3-in';
   el.innerHTML = `<canvas></canvas><div class="r3-tags"></div>
     <div class="r3-bar r3-top"><div class="r3-grp"><button class="r3-b" data-r3="prev" title="The car ahead">‹</button><select data-r3="who" title="The car in view"></select><button class="r3-b" data-r3="next" title="The car behind">›</button></div>
-      <div class="r3-grp tb-grp"><button class="r3-b r3-tbb" data-r3="tb" title="True Broadcast: the race as television shows it, the camera and graphics chosen for you">● Broadcast mode</button></div><div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="r3-grp tb-grp"><button class="r3-b r3-tbb" data-r3="tb" title="True Broadcast: the race as television shows it, the camera and graphics chosen for you">● Broadcast mode</button><button class="r3-b r3-cmb" data-r3="cm" hidden title="Commentary (dev mode): the commentators over Broadcast mode. Their voices are in Settings">Commentary</button></div><div class="r3-grp r3-views">${Object.entries(R3_VIEWS).map(([k, [l]]) => `<button class="r3-b" data-r3="view" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="r3-grp"><button class="r3-b" data-r3="names">Names</button><button class="r3-b" data-r3="lines">Lines</button><span class="r3-grp r3-dev" hidden><button class="r3-b" data-r3="scenery" title="Everything round the circuit, and the sky (the track is read again)">Scenery</button><button class="r3-b" data-r3="sound" title="The engines, up to 2x speed">Sound</button><input type="range" data-r3="vol" min="0" max="100" title="Volume" hidden></span><button class="r3-b" data-r3="scale" title="Make each graphic larger or smaller (the replay stops meanwhile)">Scale graphics</button><button class="r3-b" data-r3="full" title="Full screen">⛶</button></div></div>
     ${r3TvHtml()}
     <div class="r3-gap"></div><div class="clip-cap"></div><div class="clip-cut"></div>
@@ -63,8 +63,8 @@ function r3View() {
   const up = (e) => { if (from && !from.moved && e.type === 'pointerup') r3Pick(e); from = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('contextmenu', (e) => { e.preventDefault(); r3Pick(e, true); });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); if (r3Seat(R3.cam.view) || R3.cam.view === 'cast') return; R3.cam.dist = Math.max(3.2, Math.min(6000, R3.cam.dist * Math.exp(Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 600)))); R3.dirty = true; }, { passive: false });
-  el.addEventListener('pointermove', (e) => { const b = el.getBoundingClientRect(); el.classList.toggle('at-foot', b.bottom - e.clientY < 90); });
-  el.addEventListener('pointerleave', () => { if (document.activeElement?.dataset.r3 !== 'speed') el.classList.remove('at-foot'); }); // (the list of speeds opens outside the picture)
+  el.addEventListener('pointermove', (e) => { const b = el.getBoundingClientRect(); el.classList.toggle('at-foot', b.bottom - e.clientY < 90); el.classList.toggle('at-top', e.clientY - b.top < 90); }); /* (the timeline, and the Broadcast and Commentary toggles, shown as the pointer comes near) */
+  el.addEventListener('pointerleave', () => { el.classList.remove('at-top'); if (document.activeElement?.dataset.r3 !== 'speed') el.classList.remove('at-foot'); }); // (the list of speeds opens outside the picture)
   new ResizeObserver(() => r3Size()).observe(el);
   return el;
 }
@@ -88,6 +88,7 @@ function r3Click(k, v) {
   if (k === 'scenery') { localStorage.setItem('pw.r3scenery', scnOn() ? '0' : '1'); R3.cast = null; r3Load(R3.world?.tid || trackOf(RP?.r)); }
   if (k === 'sound') { localStorage.setItem('pw.r3sound', sndOn() ? '0' : '1'); if (!sndOn()) sndStop(); R3.dirty = true; }
   if ((k === 'play' || k === 'tb-go') && !R3.clip && tbPlay()) { R3.dirty = true; replayBar(); return; } if (k === 'tb-go') return; if (k === 'tb-skip') { tbOpenEnd(true); return; } if (k === 'tb') { tbToggle(); if (TB.on && RP) RP.speed = 1; }
+  if (k === 'cm' && typeof cmSet === 'function') { const on = !cmCfg().on; cmSet({ on }); const none = () => { if (on && !cmVoices()) toast('No commentators’ voices yet: download one in Settings'); }; if (on && !engStatus) engRefresh().then(none); else none(); R3.dirty = true; } /* (commentary on or off, dev mode) */
   if (k === 'names') R3.names = !R3.names;
   if (k === 'lines') R3.lines = !R3.lines;
   if (k === 'tv') { const o = r3TvOn(); o[v] = !o[v]; r3Tv(true); if (R3.scaling) r3ScalePanel(); }
@@ -112,7 +113,7 @@ function r3Pick(e, hide = false) {
 }
 function r3Ui() {
   const el = R3.el, S = R3.src; if (!el || !S) return; const q = (x) => el.querySelector(x); el.classList.toggle('is-cast', R3.cam.view === 'cast');
-  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); { const b = q('[data-r3="tb"]'); if (b) { b.classList.toggle('on', !!TB.on); b.parentElement.hidden = !!S.laps || !!R3.clip || !RP || !!RP.pred; } } q('.r3-dev').hidden = false; q('[data-r3="scenery"]').classList.toggle('on', scnOn()); q('[data-r3="sound"]').classList.toggle('on', sndOn()); const vol = q('[data-r3="vol"]'); vol.hidden = !sndOn(); vol.value = Math.round(sndVol() * 100); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
+  el.querySelectorAll('[data-r3="view"]').forEach(b => b.classList.toggle('on', b.dataset.v === R3.cam.view)); q('[data-r3="names"]').classList.toggle('on', R3.names); { const b = q('[data-r3="cm"]'); if (b) { b.hidden = !DEV_MODE || typeof cmCfg !== 'function'; b.classList.toggle('on', !b.hidden && !!cmCfg().on); } } { const b = q('[data-r3="tb"]'); if (b) { b.classList.toggle('on', !!TB.on); b.parentElement.hidden = !!S.laps || !!R3.clip || !RP || !!RP.pred; } } q('.r3-dev').hidden = false; q('[data-r3="scenery"]').classList.toggle('on', scnOn()); q('[data-r3="sound"]').classList.toggle('on', sndOn()); const vol = q('[data-r3="vol"]'); vol.hidden = !sndOn(); vol.value = Math.round(sndVol() * 100); q('[data-r3="lines"]').classList.toggle('on', R3.lines); q('[data-r3="scale"]').classList.toggle('on', !!R3.scaling);
   const sel = q('[data-r3="who"]'); if (sel.dataset.k !== S.key) { sel.dataset.k = S.key; sel.innerHTML = S.cars.map(c => `<option value="${c.i}">${esc(c.name)}</option>`).join(''); } sel.value = String(R3.focus);
   const sp = q('[data-r3="speed"]'), now = S.speed(); const list = [...new Set([0.25, 0.5, 1, 2, 5, 10, 20, now])].sort((a, b) => a - b); if (S.laps) list.splice(list.findIndex(v => v > Math.max(2, now)), 99); const html = list.map(v => `<option value="${v}">${v}x</option>`).join(''); if (sp.innerHTML !== html) sp.innerHTML = html; sp.value = String(now);
 }
