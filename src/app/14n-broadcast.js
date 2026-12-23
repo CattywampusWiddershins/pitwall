@@ -304,7 +304,7 @@ function bcSong(T0, T1, L, at) {
   if (I?.sec?.grid) { parts.push(['grid', I, hd + L.intro, Math.min(at.dur, hd + L.intro + L.grid)]); if (at.end != null) parts.push(['grid', I, at.end, at.dur]); }
   return thRender(parts, at.dur).buf;
 }
-async function xhMake(s, rid, k = 'R', full = false) {
+async function xhMake(s, rid, k = 'R', full = false, talk = null) {
   if (XH.busy || MT.busy) return; const c = career(), r = s.calendar.find(y => y.id === rid), key = reelKey(s, r, k, true); if (!key) { toast('This race has no recording, and no result to reconstruct it from'); return; } /* (a reconstructed race too) */
   XH.busy = true; XH.stop = false;
   modal(`<div class="modal-h"><h2>Making the ${full ? 'full race' : 'extended highlights'}</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
@@ -328,7 +328,7 @@ async function xhMake(s, rid, k = 'R', full = false) {
     for (const p of plan.parts) parts.push({ ...p, key, si: s.index, rid, k, at: open + p.at });
     pfAddPart(parts); /* (the parc fermé after the race, before the results) */
     const z = parts[parts.length - 1]; let dur = z.at + z.to - z.from, endAt = null; if (end) { parts.push({ ...z, from: z.to, to: z.to, at: dur, end: true, label: '' }); end.at = endAt = dur; dur += end.dur; }
-    clipEnd(); C = R3.clip = { bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
+    clipEnd(); C = R3.clip = { talk: talk ?? undefined, bc: B, end, tf: SDp?.D || null, sd: SDp?.V || null, id: 'xh:' + key, reel: 'hl', si: s.index, k, rid, key, pairs: [], moves: null, parts, dur, tower: true, tb: true, view: ui.view, at: 0, playing: false, part: -1, idx: -1, poster: '', was: { RP, cam: R3.cam, names: R3.names, lines: R3.lines, focus: R3.focus, mode: TV.mode } };
     TV.mode = 0; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; R3.names = false; C.want = parts.findIndex(p => p.key); if (C.want < 0) C.want = null; say('Reading the track…', 0.06); await clipSwap(); r3Mount();
     { const fi = parts.findIndex(p => p.fly?.air); if (fi >= 0 && typeof tyPrep === 'function' && await clipReady(C) && !XH.stop) { clipTo(parts[fi].at); if (await clipReady(C) && !XH.stop) { clipTo(parts[fi].at); try { B.ty = await tyPrep(B, ...clipSize(), (x) => say(x, 0.06), parts[fi].i); } catch (e) { console.warn('tyres', e); B.ty = null; } } } } if (XH.stop) return; /* (the tyres made beforehand, the Turn 1 shot behind their wheel nut on the grid as the next shot has it; on this race's own track: in a title decider the video starts on the showdown's first race) */
     say('Getting the parc fermé ready…', 0.06); await pfClipPrep(C); if (XH.stop) return; dur = C.dur; endAt = C.end ? C.end.at : null; /* (taken out where the track has none) */
@@ -340,6 +340,6 @@ async function xhMake(s, rid, k = 'R', full = false) {
   finally { XH.busy = false; if (C && R3.clip === C) clipEnd(); if (document.querySelector('.mt-making')) closeModal(); }
 }
 const BC_ACTIONS = {
-  'xh-make'(el) { const s = career().seasons[+el.dataset.si]; if (s) xhMake(s, el.dataset.rid, el.dataset.k || 'R', el.dataset.full === '1'); },
+  'xh-make'(el) { const s = career().seasons[+el.dataset.si], full = el.dataset.full === '1'; if (!s || XH.busy) return; const go = (on) => xhMake(s, el.dataset.rid, el.dataset.k || 'R', full, on); if (typeof cmAsk === 'function') cmAsk(full ? 'Make the full race' : 'Make the extended highlights', 'Make it', cmVidPref(), go); else go(null); }, /* (with commentary or without: a tick box first, dev mode) */
   'xh-stop'() { XH.stop = true; if (R3.clip?.id?.startsWith('xh:')) clipEnd(); },
 };

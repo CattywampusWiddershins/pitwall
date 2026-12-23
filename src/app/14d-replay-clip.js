@@ -73,7 +73,7 @@ async function clipOpen(el) {
 }
 /** The video's closed: the replay that was open (if any) and its view are as they were. */
 function clipEnd() {
-  const C = R3.clip; if (!C) return; R3.clip = null; if (typeof pfDrop === 'function') pfDrop(); RP = C.was.RP; TV.mode = C.was.mode ?? TV.mode; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
+  const C = R3.clip; if (!C) return; R3.clip = null; if (typeof pfDrop === 'function') pfDrop(); if (typeof cmClipStop === 'function') cmClipStop(); RP = C.was.RP; TV.mode = C.was.mode ?? TV.mode; Object.assign(R3, { cam: C.was.cam, names: C.was.names, lines: C.was.lines, focus: C.was.focus, src: null, cast: null }); r3Msg(''); R3.el?.classList.remove('is-clip'); const b = R3.el?.closest('.r3.clip'); R3.el?.remove();
   if (b && C.poster) { const t = document.createElement('template'); t.innerHTML = C.poster; b.replaceWith(t.content.firstElementChild); }
 }
 /** Goes to a moment of the video: the race's clock, its state, and whose car it is. */
@@ -89,7 +89,7 @@ function clipSource(c) {
   const C = R3.clip, base = r3Race(c); C.key3 = `clip:${C.id}:${C.rp?.data?.meta?.key || ''}`; const live = () => R3.clip === C;
   return { ...base, key: C.key3, clip: true, dur: C.dur, end: C.rp.dur, note: '', at: () => C.at, speed: () => 1, setSpeed() { }, playing: () => C.playing, seek: (t) => { if (live()) clipTo(t); }, play() { if (!live()) return; C.playing = !C.playing; if (C.playing && C.at >= C.dur - 0.05) clipTo(0); },
     skip(d) { const p = C.parts[C.part]; clipTo(d < 0 ? (C.at - p.at > 2 ? p.at : C.parts[Math.max(0, C.part - 1)].at) : C.parts[C.part + 1]?.at ?? C.dur); },
-    tick(dt) { if (C.want != null) { clipSwap(); return; } if (!live() || !C.playing || document.hidden) return; if (C.at + dt >= C.dur) { clipTo(C.dur); C.playing = false; return; } clipTo(C.at + dt); } };
+    tick(dt) { if (C.want != null) { clipSwap(); return; } if (live() && typeof cmClipTick === 'function') cmClipTick(C); /* (its commentary, as it plays) */ if (!live() || !C.playing || document.hidden) return; if (C.at + dt >= C.dur) { clipTo(C.dur); C.playing = false; return; } clipTo(C.at + dt); } };
 }
 /** The words along the bottom, as they are now: { lap, long, short, n (which part, of how many) }, or null. */
 function clipWords() {
@@ -188,8 +188,9 @@ async function clipAac(buf) {
   await enc.flush(); enc.close(); if (err) throw err; if (!out.desc) out.desc = new Uint8Array([0x11, 0x90]); return out; // (AAC-LC, 48 kHz, stereo)
 }
 /** Saves the open video as a file where the user picks. */
-async function clipSave() {
+async function clipSave(asked = false) {
   const C = R3.clip; if (!C?.parts?.length || C.saving) return; if (!R3.ready) { toast('Still reading the cars from F1 25 — try again in a moment'); return; }
+  if (!asked && typeof cmAsk === 'function' && cmClipRace(C)) return cmAsk('Save the video', 'Save MP4', cmClipTalk(C), (on) => { if (on != null) C.talk = on; if (R3.clip === C) clipSave(true); }); /* (with commentary or without: a tick box, dev mode) */
   const blob = await clipRecord(C, C.reel === 'hl' ? { sound: true } : {}); if (!blob) return; const type = blob.type;
   const s = RP.s, r = RP.r, t = r && D.TRACKS[trackOf(r)], kind = C.reel === 'hl' ? 'highlights' : C.moves ? 'contact' : 'battle', duels = C.reel ? [] : [...new Set(C.parts.map(p => [p.i, p.o].map(i => dAbbr(s, RP.idOf(i))).join('-v-')))], who = duels.length === 1 ? '-' + duels[0] : ''; /* (who's in it, as it plays) */
   clipDownload(blob, `pitwall-${s?.year || ''}-${(t?.name || r?.name || 'race').replace(/[^\w]+/g, '-').toLowerCase()}-${kind}${who.toLowerCase()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);

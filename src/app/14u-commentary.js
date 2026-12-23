@@ -65,8 +65,10 @@ function cmVoices() {
   return out;
 }
 const cmSeats = () => Object.keys(cmVoices() || {});
-/** Commentary is on: dev mode, turned on, a voice downloaded. */
-function cmOn() { if (!DEV_MODE || !cmCfg().on || !cmApi()) return false; if (!engStatus) { engRefresh(); return false; } return !!cmVoices(); }
+/** Commentary can be had: dev mode, a voice downloaded. */
+function cmCan() { if (!DEV_MODE || !cmApi()) return false; if (!engStatus) { engRefresh(); return false; } return !!cmVoices(); }
+/** Commentary is on (Broadcast mode's): it can be had, and it's turned on. */
+function cmOn() { return !!cmCfg().on && cmCan(); }
 
 /* ---- the words: pieces put together ---- */
 /*
@@ -1009,7 +1011,7 @@ function cmRun(dom, L, now, playing) {
 }
 /** Each tick in Broadcast mode (tbTick): the race's lines, or a replay's while one's shown. on: the race is on screen. */
 function cmTick(on) {
-  if (TB.open) return; if (!on || !RP || !cmOn()) { if (CM.run) { cmStop(); CM.run = null; } return; }
+  if (TB.open) return; if (!on || !RP || !cmOn()) { if (CM.run && !String(CM.run.dom).startsWith('clip:')) { cmStop(); CM.run = null; } return; } /* (a video playing on the page has its own: see cmClipTick) */
   const S = cmTbScript(RP); if (!S) return; const sp = R3.src?.speed?.() ?? RP.speed ?? 1, play = RP.playing && sp === 1; if (RP.playing && sp !== 1) cmStop();
   if (TB.rpl) { if (TB.rpl.live) cmRun('r:' + TB.rpl.key, S.rpl[TB.rpl.key] || [], RP.T - TB.rpl.from, play); return; }
   cmRun('race', S.race, RP.T + (TB.tail || 0), play || !!TB.tailGo);
@@ -1023,12 +1025,43 @@ function cmOpenTick(O, t) {
 /** Made ahead while the opening's pre-rendered (tbOpenStart): its lines said, ready to play. */
 async function cmOpenPrep(O) { if (!cmOn() || !O?.B) return; const S = O.cm = cmOpenScript(O.rp, O.B); for (let k = 0; k < S.lines.length; k += 3) await Promise.all(S.lines.slice(k, k + 3).map(cmSynth)); }
 
-/* ---- in a saved video ---- */
-/** The commentary for a video (clipRecord's C) of one race: [{ at, l, lim }] in the video's time, or null for videos it isn't for. */
-function cmClipLines(C) {
-  if (!cmOn() || !C?.parts?.length || C.mo || C.wc || C.ts) return null; const rp = C.rp || RP, key = rp?.data?.meta?.key; if (!key) return null;
-  const race = C.parts.filter(p => p.key === key && !p.gfx && !p.pf && !p.end && !p.fly?.air); if (!race.length) return null;
+/* ---- in a video ---- */
+/*
+  Each video has its own say (the user's rule): a tick box as it's saved (the highlights, the extended highlights, the
+  full race), and a Commentary button on it as it plays on the page (a story's highlights), said live. A new one starts
+  as the last choice made, or, before any, as Broadcast mode's (Settings).
+*/
+const CM_VID = 'pw-cm-video';
+function cmVidPref() { const v = localStorage.getItem(CM_VID); return v == null ? !!cmCfg().on : v === '1'; }
+function cmVidPrefSet(on) { try { localStorage.setItem(CM_VID, on ? '1' : '0'); } catch { /* full */ } }
+/** Whether this video (clipRecord's C) has commentary: its own choice, else the last one made. */
+const cmClipTalk = (C) => !!(C?.talk ?? cmVidPref());
+/** A kind of video commentary goes with (one race's, not a montage, the champions' or a title showdown): its Commentary button and tick box. */
+const cmClipKind = (C) => !!C && !C.mo && !C.wc && !C.ts && C.reel !== 'mt';
+/** The parts of video C commentary is said over (one race's), or null. */
+function cmClipRace(C) {
+  if (!C?.parts?.length || !cmClipKind(C)) return null; const rp = C.rp || RP, key = rp?.data?.meta?.key; if (!key) return null;
+  const race = C.parts.filter(p => (p.key ?? key) === key && !p.gfx && !p.pf && !p.end && !p.fly?.air); if (!race.length) return null; /* (a part with no race of its own is the video's: the highlights') */
   if (!C.bc && C.parts.some(p => p.key && p.key !== key && !p.gfx)) return null; /* (a video of several races: not for now) */
+  return race;
+}
+/** Before a video's saved: whether with commentary, a tick box (title, ok: the dialog's), then go(on). Where it can't be had, go(null) at once (as it stands). */
+function cmAsk(title, ok, on, go) {
+  if (!cmCan()) return go(null); CM.ask = go;
+  modal(`<div class="modal-h"><h2>${esc(title)}</h2></div><div class="modal-b"><label class="check"><input type="checkbox" data-cm-tick ${on ? 'checked' : ''}> Commentary</label><p class="muted" style="font-size:12px;margin:8px 0 0">The commentators over the video, as in Broadcast mode (dev mode).</p></div>
+    <div class="modal-f"><button class="btn ghost" data-act="modal-close">Cancel</button><button class="btn primary" data-act="cm-ask-go">${esc(ok)}</button></div>`);
+}
+/** Each frame of a video playing on the page (clipSource's tick): its lines said as it plays, when its commentary's on. */
+function cmClipTick(C) {
+  const dom = 'clip:' + C.id; if (C.saving || !cmClipTalk(C) || !cmClipRace(C) || !cmCan()) { if (CM.run?.dom === dom) { cmStop(); CM.run = null; } return; }
+  const k = `${C.parts.length}:${C.dur}`; if (C.cmL?.k !== k) { const X = cmClipLines(C) || []; C.cmL = { k, L: X.map(x => ({ ...x.l, t: x.at })) }; } /* (the video's lines on its own clock) */
+  cmRun(dom, C.cmL.L, C.at ?? 0, !!C.playing && !document.hidden);
+}
+/** A video's gone (or its commentary turned off): what it was saying stops. */
+function cmClipStop() { if (String(CM.run?.dom).startsWith('clip:')) { cmStop(); CM.run = null; } }
+/** The commentary for a video (clipRecord's C) of one race: [{ at, l, lim }] in the video's time, or null for videos it isn't for (or that have none). */
+function cmClipLines(C) {
+  const race = cmClipRace(C); if (!race || !cmClipTalk(C) || !cmCan()) return null; const rp = C.rp || RP;
   const ck = `clip:${C.id}:${C.parts.length}:${cmSeats().join()}`; let S = CM.scripts.get(ck);
   if (!S) { let P = null; try { P = reelWith(rp, () => tbPlan(rp)); } catch { /* no plan */ }
     const shots = [], rpls = []; race.forEach((p, j) => { const nx = race[j + 1], lim = nx && Math.abs(nx.from - p.to) < 0.05 && !nx.rpl ? Infinity : p.to - 0.2; if (p.rpl) { rpls.push({ key: 'v' + j, from: p.from, to: p.to, i: p.i }); return; } const sh = P?.shots.find(s => s.i === p.i && s.from <= p.from + 1 && s.to > p.from); shots.push({ from: p.from, to: p.to, i: p.i, why: sh?.why || 'clip', m: sh?.m || null, lim }); });
@@ -1067,9 +1100,10 @@ function cmPanel() {
         <label class="field"><span>Volume</span><input type="range" min="0.2" max="1.4" step="0.05" value="${E.vol}" data-ch="cm-vol"></label></div>
         <div class="row" style="gap:8px"><button class="btn sm" data-act="cm-sample">Play a sample</button><span class="muted" style="font-size:12px">${have.length < 3 ? `Each commentator needs a voice of their own: with ${have.length === 1 ? 'one voice it’s the lead alone' : 'two voices, the lead and one expert'}. Download more under Race engineer for up to three.` : 'The voices are the race engineer’s, downloaded above.'}</span></div>`
         : '<p class="muted" style="font-size:12px;margin:0">Download a voice under Race engineer above first.</p>'}
-      <p class="muted" style="font-size:12px;margin:0">Heard in a race replay with Broadcast mode on, at normal speed, and put into the highlights, extended highlights and full race videos made while it’s on.</p></div></div>`;
+      <p class="muted" style="font-size:12px;margin:0">Heard in a race replay with Broadcast mode on, at normal speed. The highlights, extended highlights and full race videos ask as you save them, and a story’s highlights have a Commentary button.</p></div></div>`;
 }
 Object.assign(ENG_ACTIONS, {
+  'cm-ask-go'() { const on = !!document.querySelector('[data-cm-tick]')?.checked, go = CM.ask; CM.ask = null; cmVidPrefSet(on); closeModal(); go?.(on); },
   async 'cm-sample'() {
     const S = [{ who: 'lead', lvl: 3, text: 'Norris, closing in, closing in... and Norris dives for the gap! Late on the brakes, but makes the corner! Norris moves up to third.' }, { who: 'col', lvl: 1, text: "I don't think Hamilton saw that coming. Norris was so late on the brakes. Incredible racecraft!" }, { who: 'third', lvl: 1, text: 'And from a strategy point of view, that puts Norris into clean air.' }];
     for (const l of S) { if (!cmVoices()?.[l.who]) continue; const a = await cmSynth(l); if (!a) { toast('The voice couldn’t speak'); return; } cmPlay(l, a); await new Promise(r => setTimeout(r, cmDur(l, a) * 1000 + 350)); }
