@@ -380,6 +380,16 @@ const actions = {
     if (window.api) { const ok = await window.api.exportData(state); if (ok) toast('Backup exported'); }
     else toast('Export needs the desktop app');
   },
+  'est-fill'() {
+    const c = career(), n = c ? estTodo(c).length : 0; if (!n) return;
+    confirmBox('Fill in race times', `Estimate the winner’s time, the gaps and every lap for ${plural(n, 'race')} logged with only the order? The order stays as it is, they’re marked estimated (and can be taken out again), and a backup is made first.`, 'Fill in', async () => {
+      await backupNow('estimate'); const o = estFill(c); store.save(); render(); toast(`Filled in ${plural(o.done, 'race')}${o.skipped ? ` (${o.skipped} without qualifying times left as ${o.skipped === 1 ? 'it was' : 'they were'})` : ''}`);
+    });
+  },
+  'est-undo'() {
+    const c = career(), n = c ? estDone(c).length : 0; if (!n) return;
+    confirmBox('Take the estimated times out', `Take the estimated times out of ${plural(n, 'race')}? Each goes back to the order as you entered it.`, 'Take out', async () => { await backupNow('estimate'); const k = estUndo(c); store.save(); render(); toast(`${plural(k, 'race')} back to the order only`); });
+  },
   async import() {
     if (!window.api) { toast('Import needs the desktop app'); return; }
     const data = await window.api.importData();

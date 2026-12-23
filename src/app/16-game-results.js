@@ -145,13 +145,13 @@ function positionChartPanel(s, sd, { mine = null } = {}) {
       ${o.first ? `<text class="pc-lab" x="${pad.l - 6}" y="${o.first[1] + 4}" text-anchor="end" style="fill:${o.color}">${esc(dAbbr(s, o.d))}</text>` : ''}
       ${o.fin ? `<text class="pc-lab" x="${W - pad.r + 6}" y="${o.last[1] + 4}" style="fill:${o.color}">${esc(dAbbr(s, o.d))}</text>` : o.last ? `<text class="pc-out" x="${o.last[0]}" y="${o.last[1] + 4}" text-anchor="middle">✕</text>` : ''}</g>`).join('')}
   </svg>`;
-  return `<div class="panel"><div class="panel-h"><h2>Positions, lap by lap</h2><span class="muted" style="font-size:12px">From F1 25 lap times · ✕ retired · hover a line for the driver</span></div><div class="panel-b">${svg}</div></div>`;
+  return `<div class="panel"><div class="panel-h"><h2>Positions, lap by lap</h2><span class="muted" style="font-size:12px">${sd?.est ? 'Estimated lap times' : 'From F1 25 lap times'} · ✕ retired · hover a line for the driver</span></div><div class="panel-b">${svg}</div></div>`;
 }
 function strategyPanel(s, sd, key, roundId) {
   const g = sd?.game; if (!g?.laps) return '';
   const race = isRaceKind(key);
   const pens = (d) => (g.penalties || []).filter(p => p.d === d && PENALTY_NAMES[p.type]);
-  return `<div class="panel"><div class="panel-h"><h2>${race ? 'Strategy & penalties' : 'Runs & tyres'}</h2><span class="muted" style="font-size:12px">From F1 25${race && g.safety ? ` · ${plural(g.safety.sc || 0, 'safety car')}, ${plural(g.safety.vsc || 0, 'virtual safety car')}${g.safety.red ? `, ${plural(g.safety.red, 'red flag')}` : ''}` : ''} · tap a driver for every lap</span></div>
+  return `<div class="panel"><div class="panel-h"><h2>${race ? 'Strategy & penalties' : 'Runs & tyres'}</h2><span class="muted" style="font-size:12px">${sd.est ? 'Estimated' : 'From F1 25'}${race && g.safety ? ` · ${plural(g.safety.sc || 0, 'safety car')}, ${plural(g.safety.vsc || 0, 'virtual safety car')}${g.safety.red ? `, ${plural(g.safety.red, 'red flag')}` : ''}` : ''} · tap a driver for every lap</span></div>
     <div class="panel-b">${tvBoard('', [{ h: '', w: '34px' }, { h: '', w: '26px' }, { h: 'Driver', w: 'minmax(120px, 1fr)' }, { h: race ? 'Strategy' : 'Tyres (laps)', w: race ? 'minmax(240px, 2.4fr)' : 'minmax(160px, 1.6fr)' }, ...(race ? [{ h: 'Stops', w: '48px', num: true }, { h: 'Penalties', w: 'minmax(120px, 1.2fr)' }] : [{ h: 'Laps', w: '48px', num: true }]), { h: race ? 'Clean-lap pace' : 'Best', w: '100px', num: true }],
       sd.results.filter(x => g.laps[x.d]?.length).map((x, i) => { const p = race ? cleanLapPace(sd, x.d) : Math.min(...g.laps[x.d].map(l => l[0]).filter(Boolean));
         return { me: x.d === PLAYER, attrs: `data-act="gd-open" data-round="${roundId}" data-key="${key}" data-d="${x.d}"`, cls: 'click', cells: [OUT.includes(x.st) ? `<small>${x.st}</small>` : i + 1, tvLogo(career(), teamOf(s, x.d)), `<b>${esc(lastName(dName(s, x.d)).toUpperCase())}</b>`,

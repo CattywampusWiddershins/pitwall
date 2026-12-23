@@ -293,7 +293,7 @@ function renderWeekend() {
       </div>
     </div>
 
-    ${sd.estimated ? `<div class="callout">Estimated from ${key === 'FP' || key.startsWith('FP') ? 'qualifying' : ''}: this practice session wasn't logged, so Pitwall filled it in, about seven tenths off each driver's qualifying time. Edit it like any session.</div>` : ''}
+    ${sd.est ? `<div class="callout">Estimated: this ${key === 'SPR' ? 'sprint' : 'race'} was logged with only its order, so Pitwall filled in the times, the gaps and every lap from each driver’s qualifying pace, the grid and the other races here. The order is as you entered it. A ${key === 'SPR' ? 'sprint' : 'race'} logged from F1 25 replaces it; Settings can take the estimate out.</div>` : sd.estimated ? `<div class="callout">Estimated from ${key === 'FP' || key.startsWith('FP') ? 'qualifying' : ''}: this practice session wasn't logged, so Pitwall filled it in, about seven tenths off each driver's qualifying time. Edit it like any session.</div>` : ''}
     ${isRaceKind(key) ? positionChartPanel(s, sd) : ''}
     ${key !== 'Q' && key !== 'SQ' ? strategyPanel(s, sd, key, r.id) : ''}
 

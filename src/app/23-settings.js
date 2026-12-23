@@ -160,15 +160,22 @@ function renderSettings() {
       <p class="muted" id="data-loc">${window.api?.companion === true ? 'Synced live with Pitwall on your computer, where everything is saved (with a daily backup kept for 14 days).' : window.api ? 'Saved automatically on this computer. A daily backup is kept for 14 days.' : 'Running in a browser: data is kept in this browser only.'}</p>
       ${backupsPanel()}
       <div class="row"><button class="btn" data-act="export">Export backup</button><button class="btn" data-act="import">Import backup</button><button class="btn ghost danger" data-act="delete-career">Delete this career</button></div>
+      ${estPanel()}
     </div></div>
   </div>`;
+}
+/** Races logged with only their order: their times filled in (estimated), or taken out again. */
+function estPanel() {
+  const c = career(); if (!c || typeof estTodo !== 'function') return ''; const n = estTodo(c).length, m = estDone(c).length; if (!n && !m) return '';
+  return `<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3 style="margin:0">Race times</h3><p class="muted" style="font-size:12px;margin:0">${n ? `${plural(n, 'race')} ${n === 1 ? 'was' : 'were'} logged with only the order. Pitwall can fill in the winner’s time, the gaps and every lap, estimated from each driver’s qualifying pace, the grid they started from and the other races at each track. The order stays as you entered it; they’re marked estimated, and a backup is made first.` : ''}${m ? ` ${plural(m, 'race')} ${m === 1 ? 'has' : 'have'} estimated times.` : ''}</p>
+    <div class="row">${n ? '<button class="btn" data-act="est-fill">Fill in race times</button>' : ''}${m ? '<button class="btn ghost" data-act="est-undo">Take the estimated times out</button>' : ''}</div></div>`;
 }
 let backupList = null; // the backups on disk, once listed
 /** The backups kept on this PC: a daily one (14 days), one after every race logged and before big changes (the last 20). */
 function backupsPanel() {
   const B = window.api?.backups; if (!B) return '';
   if (backupList == null) { B.list().then(l => { backupList = l || []; render(); }).catch(() => { backupList = []; }); return '<p class="muted">Looking for backups…</p>'; }
-  const KIND = { daily: 'Daily', race: 'After a race', manual: 'Made by you', import: 'Before an import', season: 'Before a new season', restore: 'Before a restore' };
+  const KIND = { daily: 'Daily', race: 'After a race', manual: 'Made by you', import: 'Before an import', season: 'Before a new season', restore: 'Before a restore', estimate: 'Before race times were filled in' };
   const mb = (b) => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
   return `<details class="backups"><summary class="row" style="cursor:pointer;gap:8px"><b>Backups</b><span class="muted" style="font-size:12px">${plural(backupList.length, 'backup')} on this PC${backupList[0] ? `, the latest ${esc(ago(backupList[0].at))}` : ''}</span></summary>
     <p class="muted" style="font-size:12px">A daily backup (kept 14 days), one after every race logged from F1 25 and one before an import, a new season or a restore (the last 20 of those). Restoring backs up what you have now first.</p>
