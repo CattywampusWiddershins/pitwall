@@ -476,7 +476,6 @@ cmMore({
   ],
   fFlavB: [
     "There is always a bit extra when these two meet.",
-    "And you can bet neither has forgotten.",
     "Great to see them racing each other again.",
     "That history adds a bit of spice, doesn't it?",
   ],
@@ -927,7 +926,7 @@ cmMore({
     "{a} (just|simply) has to (avoid mistakes|keep this up|stay out of trouble).",
     "That last lap from {a} was a {lapt}.",
     "{a} has been very good on the tyres today.",
-    "You can see how comfortable {a} is in that car today.",
+    "You can see how at ease {a} is in that car today.",
     "The engineers will be telling {a} to bring it home, nice and calm.",
     "{b} keeps pushing, but {a} has (an answer|a response) every time.",
     "This is a (masterclass|lesson) in (leading|controlling) a race.",
@@ -1244,7 +1243,7 @@ cmMore({
   outFoe: [
     "And {a} is (one of|in) the title fight. (A huge blow|That could be decisive).",
     "That (could|might) (be the moment|change) the championship. {a} is out.",
-    "For a title contender, {a}, (that is|it is) the worst possible news.",
+    "For a title contender like {a}, (that is|it is) the worst possible news.",
   ],
 });
 
@@ -1255,7 +1254,7 @@ cmMore({
     "Is {a} (where you expected|where you thought) (today|at this stage)?",
     "Can {a} (move up|get more out of this) (today|from here)?",
     "<hmm> I (think|feel) {a} has been (quietly|really) (impressive|good) today{?gw}. (Agree?|What do you think?)",
-    "(How happy|How pleased) (do you think|will) {a} (is|be) with this (so far|race)?",
+    "(How happy|How pleased) (do you think {a} is|will {a} be) with this (so far|race)?",
     "What is your (verdict|assessment|take) on {a}'s afternoon?", "Give me your (verdict|assessment|take) on {a}'s afternoon.",
     "{a}, then. (Good race?|How is it going?|Thoughts?)",
     "(Where|How) (can|could) {a} (find|gain) (time|more pace)?",
@@ -1310,7 +1309,7 @@ cmMore({
   qChampB: [
     "Points today (would|will) (be|look) (very|) (useful|welcome).",
     "Every (race|weekend) is (a chance|another chance) to (climb|move up).",
-    "(It is|There is) (a long way|plenty of racing) to go this season.",
+    "(It is a long way|There is plenty of racing) to go this season.",
     "(A|One) good result can (change|shift) a lot (in the standings|in the table).",
     "(Consistency|Being there every week) is (what|how) you (climb|move up) the table.",
   ],
@@ -1483,7 +1482,7 @@ cmMore({
     "That is (exactly|precisely) what {a} (wanted|needed) (from the start|at Turn 1).",
     "(Great|Superb|Lovely) (launch|getaway|reactions) from {a}.",
     "(Everyone|The whole field) (seems to have|has) (made it|got through) (cleanly|safely). (Good.|Phew.)",
-    "{b} (will|is going to) be (disappointed|frustrated) with that start.",
+    "{bl} (will|is going to) be (disappointed|frustrated) with that start.",
     "The (first|opening) lap (is|can be) (so|very) (important|chaotic) here.",
     "Clean air for {a}. (That is|It is) (huge|massive) (here|on this circuit).",
   ],
@@ -1866,11 +1865,11 @@ cmMore({
   lStreakPtB: [
     "<agree>. (Points|Steady points) (every weekend|week in, week out).",
     "(Not|Never) (flashy|spectacular), (but|just) (effective|very effective).",
-    "{a} (rarely|hardly ever) (makes|throws away) (mistakes|a result).",
+    "{a} (rarely|hardly ever) (makes mistakes|throws away a result).",
   ],
   lCareerB: [
     "<agree>. (One of|Among) the (best|great drivers) of (this|the modern) era.",
-    "(Numbers|A record) like that (do not|don't) (lie|happen by accident).",
+    "(Numbers like that do not|Numbers like that don't|A record like that does not) (lie|happen by accident).",
     "(And|) {a} (is|still seems) (as hungry as ever|nowhere near finished).",
     "(Any|Every) team (would|would love to) have {a} (in the car|on their side).",
   ],
@@ -1908,7 +1907,7 @@ cmMore({
     "{a} (always|) (seems|looks) (quick|strong|at home) (here|at this circuit).",
   ],
   lDefHB: [
-    "<agree>. (Winning|To win) (here|it) (again|twice) (would be|is) (special|quite something).",
+    "<agree>. (Winning|To win) (here|it) (again|twice) would be (special|quite something).",
     "{a} (knows|will know) (exactly|precisely) (what it takes|how to win) here.",
   ],
   lPrevB: [
