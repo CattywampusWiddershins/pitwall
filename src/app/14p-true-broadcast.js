@@ -123,6 +123,8 @@ function tbPlanOf(rp0) {
   if (bT) for (const m of M.list) if (m.kind === 'pass' && m.pos <= 10) { const a = order(m.t - 2, bT, 1).slice(0, 3), b = order(m.t + 2, bT, 1).slice(0, 3); if (a.join() !== b.join()) { const d = rp.idOf(m.i), tm = d && teamOf(rp.s, d)?.id; ch.push([m.t + 3, { team: b.includes(tm) ? tm : b[0] }]); } }
   for (const [t, sub] of ch.sort((a, b) => a[0] - b[0])) if (!P.champ.some(([a]) => Math.abs(a - t) < 40)) P.champ.push([t, t + TBX.champLen, sub]);
   // the tower's modes: always the interval first (the user's rule); then mostly the interval, the gap to the leader for a while, now and then something else
+  // the tower shut to its head from the start until the leader's into the last third of lap 1 (the user's rule; from a recording that starts at the start)
+  { const L = recLapLen(smp); P.shutTo = 0; if (L > 1000 && smp[0]?.t < 30 && smp[0].f.length && smp[0].f.every(x => x[2] <= 1)) { const j = smp.findIndex(S => S.f.some(x => x[2] > 1 || x[2] === 1 && x[3] >= L * 2 / 3)); P.shutTo = j > 0 ? smp[j].t : 0; } }
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = t === 0 ? 0 : R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   // after the flag: only what's still a fight shown (two cars within a second, anywhere on the lap), each from the end of
   // the one before; after the last of them the winner's cool-down lap, never cut away from; once every car is home, the parc fermé
@@ -424,6 +426,8 @@ function tbRaceParts(rp) {
 */
 const tbFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
 const tbFirstFont = () => getComputedStyle(document.body).getPropertyValue('--font-first').trim() || tbFont();
+/** Is the tower shut now (its head only)? Broadcast mode's, live or in its videos: from the start until the leader's into the last third of lap 1. */
+function tbTowerShut(T = RP?.T) { if (!RP || !(tbOk() || R3.clip?.tb) || RP.pred || RP.data.meta.lapByLap) return false; return T < (tbPlan(RP).shutTo || 0); }
 /** The tower's mode in a video at race time T ('int', 'gap', ...). */
 function tbTowerMode(rp, T) { let md = 'int'; for (const [t, m] of tbPlan(rp).tower) if (t <= T) md = m; else break; return md; }
 /** What the bottom graphic of a shot is: { kind, from, len, ... } in the shot's own seconds, or null. */
