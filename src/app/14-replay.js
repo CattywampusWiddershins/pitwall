@@ -154,6 +154,7 @@ function replayStateOf(item, D, idOf) {
   return { ...item, data: D, idOf, posLaps, T: 0, dur: D.samples[D.samples.length - 1].t, speed: ui.r3 ? 1 : 5, playing: false, i: -1, at: -1, L: {}, mem: {}, scale: 20, dashAt: 0, chartLap: -1 };
 }
 async function openReplay(item) {
+  if (typeof r3ClassicLoad === 'function') await r3ClassicLoad(); /* (which older seasons have their own cars: known before the cars are picked, else a race opened straight after starting gets this year's) */
   if (item.x.recon) toast('Reconstructing the race…'); const rp = item.x.recon ? await new Promise(ok => setTimeout(() => recRace(item.s, item.r, item.k).then(ok, () => ok(null)), 30)) : await replayState(item); if (!rp) { toast('That recording couldn’t be read'); return; }
   clipEnd(); RP = rp; render();
 }
