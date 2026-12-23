@@ -80,11 +80,14 @@ drawn by Pitwall's own driver models. Your photos and video stay outside the rep
    (the face's outline moves as it turns).
 4. `node fit-me.js <points.json> model.bin embed.json fit.json 650` fits the shape and a camera for each frame. Frames that
    fit badly are dropped. `fit-test.js` checks the fit on game heads left out of the model: about 1.7 to 2.3 mm.
-5. `node bake.js fit.json <frames> <out> 2048 --points <points.json> --wb r,g,b --level 0.65 --flat 0.6 --tame 0.75
-   --hair-from <head>` paints the skin. It nudges each frame onto its face points, white-balances, leaves out shine, takes
-   out the room's light and brings it to the game skin's brightness. It paints the scalp as the chosen hair's head does.
+5. `node bake.js fit.json <frames> <out> 2048 --points <points.json> --wb r,g,b --level 0.75 --flat 0.4 --despec 1
+   --even 0.85 --sat 0.85 --tame 0.75 --hair-from <head>` paints the skin. It nudges each frame onto its face points,
+   white-balances, leaves out shine, and takes out the room's light. That light comes out first by which way the skin faces,
+   then the shiny spots are filled from the skin round them, and brightness over about 2 cm is evened out. The skin is
+   brought to the game skin's brightness. The scalp is painted as the chosen hair's head does.
+   A video in soft, even light (open shade, an overcast day) needs much less of this.
 6. The face goes in the data folder's `face/`: `face.json` { base, nV, hair, hairColour }, `face.bin` (the fitted shape),
-   `head_d.png`. `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
+   `head_d.png`, and `eyeColour` (linear, the iris takes it). `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
    with the skin. Another head's hair is matched through the texture layout, kept as far out from the skin as it was, and
    tinted (`hairColour`).
 7. `preview.js` draws the painted head beside the video from the same cameras.

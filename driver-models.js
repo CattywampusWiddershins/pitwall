@@ -352,6 +352,7 @@ function build(game, spec) {
     // (the player's own hair colour: three given, those; one, the lightest, and the hair's other two as much darker as they were)
     if (c.length >= 3) K.forEach((k, i) => { out.hair = { ...out.hair, [k]: c[i] }; }); else { const lum = (x) => Array.isArray(x) ? 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2] : 0, L = K.map(k => lum(out.hair?.[k])), mx = Math.max(...L) || 1; out.hair = { ...out.hair }; K.forEach((k, i) => { out.hair[k] = c[0].map(x => x * (L[i] || mx) / mx); }); } }
   if (spec.cap && !helmet && !capped && !CS) out.capPaint = true;
+  if (skin && faced.eyeColour) out.eyeColour = faced.eyeColour; // (the player's own eyes' colour, linear)
   out.bin = new Uint8Array(off); let o = 0; for (const b of bins) { out.bin.set(b, o); o += b.length; }
   return out;
 }

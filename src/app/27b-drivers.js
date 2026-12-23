@@ -312,8 +312,9 @@ async function dmModel(sp) {
     m.customProgramCacheKey = () => 'head'; m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,1.,smoothstep(.8,.98,texture2D(roughnessMap,vUv).g));'); }; return m;
   };
   // eyes: the iris (the middle of the texture) a little fuller
-  const eyes = () => { const m = std({ map: T(pick('eye', '_d'), true), color: 0xf0ece8, roughness: 0.12, envMapIntensity: 0.18 }); m.customProgramCacheKey = () => 'eyes';
-    m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat ir=1.-smoothstep(.115,.14,distance(vUv,vec2(.5)));vec3 ic=max(vec3(0.),mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.15));diffuseColor.rgb=mix(diffuseColor.rgb,ic,ir);'); }; return m; };
+  // (the player's own face can bring its eyes' colour: the iris takes it, its pattern and the pupil kept from the game's)
+  const eyes = () => { const m = std({ map: T(pick('eye', '_d'), true), color: 0xf0ece8, roughness: 0.12, envMapIntensity: 0.18 }), ec = Array.isArray(J.eyeColour) ? J.eyeColour.map(x => (+x || 0).toFixed(4)).join(',') : ''; m.customProgramCacheKey = () => 'eyes' + ec;
+    m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat ir=1.-smoothstep(.115,.14,distance(vUv,vec2(.5)));vec3 ic=max(vec3(0.),mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.15));' + (ec ? `ic=vec3(${ec})*clamp(dot(diffuseColor.rgb,vec3(.3,.59,.11))*4.,0.,2.);` : '') + 'diffuseColor.rgb=mix(diffuseColor.rgb,ic,ir);'); }; return m; };
   // the plain suit: its pattern's map says where each of the team's colours goes
   const painted = () => {
     const m = std({ map: T(`${sp.design}_livery_v2_m`), normalMap: T(`${sp.design}_livery_v2_n`), roughness: 0.8 }); const [a, b] = sp.colors; const col = [lin('#121318'), lin(a), lin(b), lin(dmThird(a, b))];

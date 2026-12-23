@@ -22,7 +22,7 @@ function loadFace(dir) {
     const j = path.join(dir, 'face.json'), b = path.join(dir, 'face.bin'), t = path.join(dir, 'head_d.png'); const st = fs.statSync(b).mtimeMs + ':' + fs.statSync(t).mtimeMs;
     if (cache?.dir === dir && cache.st === st) return cache.face;
     const J = JSON.parse(fs.readFileSync(j, 'utf8')), B = fs.readFileSync(b), F = new Float32Array(B.buffer.slice(B.byteOffset, B.byteOffset + B.length)); if (!J.base || F.length !== J.nV * 3 + 6) return null;
-    let tex = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)) };
+    let tex = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, eyeColour: Array.isArray(J.eyeColour) && J.eyeColour.length === 3 ? J.eyeColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)) };
     cache = { dir, st, face }; return face;
   } catch { return null; }
 }
