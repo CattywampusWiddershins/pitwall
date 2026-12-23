@@ -2,6 +2,19 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.39.0
+
+- The 3D replay of races recorded before 8.0, and of rebuilt races, races more like the real thing (the look only: who's ahead is still the race's own):
+  - At the start the cars sit in their grid boxes, and they go down to the first corner in two columns, side by side into it. Each car falls into line as soon as no car is alongside it.
+  - Racing into a corner, all race long: a car with another within half a second behind defends the inside most of the time, sometimes right over to the kerb. It picks its line before the braking zone and doesn't move under braking. The car behind picks its way in the braking zone: a dive up the inside into a gap big enough for it, now and then, otherwise round the outside. Both keep their sides through a chicane. Now and then the car on the inside runs deep and the one on the outside cuts back under it on the way out.
+  - A car being lapped moves off the racing line on a straight for the car coming through.
+  - Behind the safety car the cars weave to keep their tyres warm.
+  - A car leaving the pits keeps to the pit side of the road until the white line ends.
+  - Cars that had moved aside for another always go back onto the racing line.
+- Broadcast mode: when the picture cuts to the champion's cool-down lap, the timing tower folds straight up to nothing.
+- The title sequence: no car drives through the camera in the racing shots. Every season's opening is filmed again once, the next time it plays.
+- Commentary (dev mode): choose for each video whether it has commentary. A tick box shows as the highlights, extended highlights or full race are made or saved, and a Commentary button shows on a story's highlights.
+
 ## 8.38.0
 
 - Broadcast mode looks more like the real broadcast:
