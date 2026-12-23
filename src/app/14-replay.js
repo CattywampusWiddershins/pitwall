@@ -143,6 +143,7 @@ async function replayState(item) {
   const c = career(); const map = D.meta.ids ? Object.fromEntries(D.meta.ids.map((d, i) => [i, d])) : liveMap(c, item.s, { parts: D.meta.parts, player: D.meta.player }); const idOf = (i) => map[i];
   if (!item.x.rebuilt && typeof recRestNeeded === 'function' && recRestNeeded(D, item.s, item.r, item.k)) { if (ui.view === 'replay' && !R3.clip) { toast('Reconstructing the rest of the race…'); await new Promise(ok => setTimeout(ok, 30)); } recRest(item.s, item.r, item.k, D, idOf); } /* (the recording stops before the flag: the rest reconstructed to the real result) */
   else if (!item.x.rebuilt && typeof recFinishNeeded === 'function' && recFinishNeeded(D, item.s, item.r, item.k)) recFinish(D, item.s, item.r, item.k, idOf); /* (it stops as the winner takes the flag: the others brought home) */
+  if (!item.x.rebuilt && !D.meta.sim && !D.meta.lapByLap && typeof tbTitleOf === 'function' && typeof recCoolOn === 'function') { const W = tbTitleOf(item.s, item.r, item.k, D, idOf); if (W?.home != null) recCoolOn(D, Math.max(W.home, W.flag + 15) + 17); } /* (a race that decides the title: the champion's cool-down lap long enough to follow, 15 s at least) */
   return replayStateOf(item, D, idOf);
 }
 /** The state of a replay of D (a recording, or a race simulated in Race Prediction). */

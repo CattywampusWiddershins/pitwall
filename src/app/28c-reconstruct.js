@@ -96,6 +96,17 @@ function recFinish(D, s, r, k, idOf) {
   }
   D.samples = [...S, ...tail]; D.meta = { ...D.meta, home: true }; return true;
 }
+/**
+ * The recording D carried on to `until` (s), a second apart: every car that has taken the flag easing on round its
+ * cool-down lap, the rest where they stopped. For the champion's cool-down lap in Broadcast mode (15 s of it at least).
+ */
+function recCoolOn(D, until) {
+  const S = D.samples, last = S[S.length - 1], L = recLapLen(S); if (!(until > last.t + 0.5) || L < 1000) return false;
+  const prev = S[Math.max(0, S.length - 4)], dt0 = Math.max(0.5, last.t - prev.t), was = new Map(prev.f.map(x => [x[0], x]));
+  const cars = last.f.map(x => { const p = was.get(x[0]); let v = 0; if (x[7] === 3) { if (p) { let d = x[3] - p[3]; if (d < -L / 2) d += L; v = d / dt0; } if (!(v > 8 && v < 110)) v = 30; } return { row: [...x], v }; });
+  const tail = []; for (let t = last.t + 1; t < until + 1; t += 1) { const f = []; for (const c of cars) { const x = c.row; if (c.v > 0) { c.v = Math.max(22, c.v * 0.97); x[3] = (x[3] + c.v) % L; } f.push([...x]); } const T = { ...last, t, f }; delete T.m; tail.push(T); }
+  D.samples = [...S, ...tail]; return true;
+}
 /** The rest of the race added to the recording D (in place): true when it was. Kept for the last few. */
 function recRest(s, r, k, D, idOf) {
   const key = `rest:${D.meta.key}`; let E = REC.cache.get(key);

@@ -20,7 +20,7 @@
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { foldBody: 1.1, fold: 1.7, minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, lapLen: 8, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
+const TBX = { champCool: 15, foldBody: 1.1, fold: 1.7, minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, lapLen: 8, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -139,8 +139,14 @@ function tbPlanOf(rp0) {
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = t === 0 ? 0 : R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   // after the flag: only what's still a fight shown (two cars within a second, anywhere on the lap), each from the end of
   // the one before; after the last of them the winner's cool-down lap, never cut away from; once every car is home, the parc fermé
+  const W = fw ? tbTitleOf(rp.s, rp.r, rp.k, rp.data, rp.idOf) : null; P.title = W?.home != null ? W : null;
   if (fw) { const H = tbHome(rp), b0 = P.finTo ?? fw.t + 5; let pfAt = Math.min(dur, fw.t + 8);
-    if (H && H.last > b0) { const act = [];
+    if (P.title) { /* (the title decided here, the user's rule: the champion over the line and round the cool-down lap till the parc fermé, 15 s of it at least; no one else after the flag) */
+      const C = P.title, S2 = []; for (const s of P.shots) if (s.from < b0) S2.push(s.to > b0 ? { ...s, to: b0 } : s); let t0 = b0;
+      if (C.i !== fw.i && C.home + 1 > b0) { S2.push({ from: b0, to: C.home + 1, i: C.i, why: 'after', m: null }); t0 = C.home + 1; }
+      S2.push({ from: t0, to: dur, i: C.i, why: 'cool', m: null }); P.shots = S2; const seen = C.i === fw.i ? C.home : Math.max(C.home, b0);
+      pfAt = Math.min(dur, Math.max(seen + TBX.champCool, H ? H.last + 2 : 0, t0 + 4)); }
+    else if (H && H.last > b0) { const act = [];
       for (let k = Math.max(1, smpIdx(smp, b0)); k < smp.length && smp[k].t <= H.last; k++) { const T = smp[k].t, pv = smp[k - 1], at = (x) => x[2] * H.L + x[3];
         const on = smp[k].f.filter(x => H.run.has(x[0]) && !(H.home.get(x[0]) <= T)).map(x => { const p = pv.f.find(y => y[0] === x[0]); return { i: x[0], D: at(x), v: Math.max(20, p ? (at(x) - at(p)) / Math.max(0.05, T - pv.t) : 60) }; }).sort((a, b) => b.D - a.D);
         for (let j = 1; j < on.length; j++) if ((on[j - 1].D - on[j].D) / on[j].v < 1) { act.push([T, on[j].i]); break; } }
@@ -181,6 +187,17 @@ function tbChases(rp) {
   return out.sort((x, y) => x.t - y.t);
 }
 /** After the winner's flag, from the recording: { L (the lap's length), run (the cars still running then), home (when each crossed the line), last (when the last of them did) }, or null. */
+/**
+ * The drivers' title, when this race decides it: { d (the champion), i (the car), home (when it took the flag; null: it
+ * didn't), flag (when the winner did) }, from the recording D as it ends, with the championship as it was before the race.
+ */
+function tbTitleOf(s, r, k, D, idOf) {
+  if (!(k === 'R' || k === 'SPR') || !D?.samples?.length) return null; const S = D.samples, last = S[S.length - 1], L = recLapLen(S), F = L > 1000 ? recFlag(S, L) : null; if (!F) return null;
+  let T; try { T = liveStandings(career(), s, r, { key: k === 'SPR' ? 'SPR' : 'R', field: last.f.map(x => ({ i: x[0], pos: x[1], st: x[7] })) }, idOf); } catch { return null; }
+  if (!T?.decidedNow || T.decided) return null; const d = T.rows[0]?.id, i = last.f.find(x => idOf(x[0]) === d)?.[0]; if (i == null) return null;
+  let home = null; const was = new Map(S[F.j - 1].f.map(x => [x[0], x[3]])); for (let j = F.j; j < S.length && home == null; j++) { const x = S[j].f.find(y => y[0] === i); if (!x) continue; const p = was.get(i); if (p != null && x[3] < p - L / 2) home = S[j].t; was.set(i, x[3]); }
+  return { d, i, home, flag: F.t };
+}
 function tbHome(rp) {
   const S = rp.data.samples, L = recLapLen(S), F = L > 1000 ? recFlag(S, L) : null; if (!F) return null;
   const was = new Map(S[F.j - 1].f.map(x => [x[0], x[3]])), run = new Set(S[F.j - 1].f.filter(x => x[1] > 0 && x[7] === 2).map(x => x[0])), home = new Map();
