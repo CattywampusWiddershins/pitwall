@@ -188,7 +188,7 @@ function renderCompanionPanel() {
     const on = window.api.isOnline();
     return `<div class="panel"><div class="panel-h"><h2>${ICON.phone} Phone & tablet</h2><span class="muted" style="font-size:12px">${on ? '<span class="tag done">Connected</span>' : '<span class="tag">Offline</span>'}</span></div><div class="panel-b stack">
       <p class="muted" style="max-width:72ch">${window.api.inApp
-        ? `A full copy of your career is kept on this device, so it works with the computer off. Changes sync both ways whenever Pitwall is open on the computer with Phone & tablet on${store.dirty() ? ' · <b style="color:var(--fg)">changes waiting to sync</b>' : ''}.`
+        ? `A full copy of your career is kept on this device, so it works with the computer off. Changes sync both ways whenever Pitwall is open on the computer with Phone & tablet on${store.dirty() ? ' · <b style="color:var(--fg)">changes waiting to sync</b>' : ''}. A replay’s videos are made on the computer and saved to Movies/Pitwall here.`
         : 'Everything you log here is saved straight to Pitwall on your computer, and changes made there show up here within a second. Keep Pitwall open on the computer while you use this device.'}</p>
       ${window.api.inApp ? `<p class="muted" style="font-size:12px">App version ${esc(window.PitwallAndroid?.version?.() || '')} · interface ${esc(window.api.build)}</p>` : ''}
       <div class="row">${window.api.inApp ? '<button class="btn" data-act="companion-switch">Change computer</button>' : ''}<button class="btn ghost danger" data-act="companion-unpair">Disconnect this device</button></div>
@@ -198,7 +198,7 @@ function renderCompanionPanel() {
   const head = `<div class="panel-h"><h2>${ICON.phone} Phone & tablet</h2><span class="muted" style="font-size:12px">${C.running ? `On · ${C.devices.filter(d => d.online).length} connected` : 'Off'}</span></div>`;
   if (!C.running) {
     return `<div class="panel">${head}<div class="panel-b stack">
-      <p class="muted" style="max-width:72ch">Log sessions from your Android phone or tablet while you play: it connects to this computer over your home Wi-Fi and has every feature of the desktop app. Nothing goes over the internet.</p>
+      <p class="muted" style="max-width:72ch">Log sessions from your Android phone or tablet while you play: it connects to this computer over your home Wi-Fi and has every feature of the desktop app. Nothing goes over the internet. A replay’s Extended highlights and Full race buttons work there too: this computer makes the video, then sends it to the device.</p>
       ${C.error ? `<div class="callout">${esc(C.error)}</div>` : ''}
       <div><button class="btn primary" data-act="companion-enable" data-on="1">Turn on</button></div>
       <p class="muted" style="font-size:12px">The first time, Windows asks whether Pitwall may use the network. Allow it on <b>private networks</b>.</p>

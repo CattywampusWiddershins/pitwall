@@ -304,11 +304,12 @@ function bcSong(T0, T1, L, at) {
   if (I?.sec?.grid) { parts.push(['grid', I, hd + L.intro, Math.min(at.dur, hd + L.intro + L.grid)]); if (at.end != null) parts.push(['grid', I, at.end, at.dur]); }
   return thRender(parts, at.dur).buf;
 }
-async function xhMake(s, rid, k = 'R', full = false, talk = null) {
+/** to: a phone's video (phone-render.js): { progress(text, f), done(blob, name), fail(why) }, instead of saving it here. */
+async function xhMake(s, rid, k = 'R', full = false, talk = null, to = null) {
   if (XH.busy || MT.busy) return; const c = career(), r = s.calendar.find(y => y.id === rid), key = reelKey(s, r, k, true); if (!key) { toast('This race has no recording, and no result to reconstruct it from'); return; } /* (a reconstructed race too) */
-  XH.busy = true; XH.stop = false;
-  modal(`<div class="modal-h"><h2>Making the ${full ? 'full race' : 'extended highlights'}</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
-  const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; };
+  XH.busy = true; XH.stop = false; let sent = false, why = '';
+  modal(`<div class="modal-h"><h2>Making the ${full ? 'full race' : 'extended highlights'}${to ? ' for your phone' : ''}</h2><button class="btn sm ghost" data-act="xh-stop">Stop</button></div><div class="modal-b mt-making"><div class="r3 clip" data-r3mode="clip"></div><div class="mt-prog"><i></i></div><small class="muted mt-say">Getting it ready…</small></div>`, 'mt-modal');
+  const say = (t, f) => { const e = document.querySelector('.mt-say'); if (e && t != null) e.textContent = t; const b = document.querySelector('.mt-prog i'); if (b && f != null) b.style.width = `${Math.round(f * 100)}%`; to?.progress(t, f); };
   let C = null;
   try {
     const T0 = await thLoad('race').catch(() => null), T1 = k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (XH.stop) return;
@@ -335,11 +336,13 @@ async function xhMake(s, rid, k = 'R', full = false, talk = null) {
     const song = (T0 || T1 || TS) ? bcSong(T0, T1, { ...B.lens, head, dl, sdT: TS }, { dur, end: endAt }) : null;
     const [vw, vh] = clipSize(), bits = (full ? 3e6 : 8e6) / Math.max(0.5, vw * vh / (1920 * 1080)); /* (the full race: 3 Mbit/s, so 90 minutes stays near 2 GB) */ /* (a long one: about 8 Mbit/s whatever the size, so half an hour stays under 2 GB) */
     const blob = await clipRecord(C, { sound: true, under: song, bits, progress: (f, t) => say(t || `Making it… ${Math.round(f * 100)}% (about ${reelClk(dur)} long)`, 0.06 + f * 0.94) });
-    if (!blob || XH.stop) return; clipDownload(blob, `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-${full ? 'full-race' : 'extended-highlights'}.mp4`); closeModal(); toast('Your extended highlights are saved');
-  } catch (e) { console.error(e); toast('The extended highlights couldn’t be made: ' + e.message); }
-  finally { XH.busy = false; if (C && R3.clip === C) clipEnd(); if (document.querySelector('.mt-making')) closeModal(); }
+    if (!blob || XH.stop) return; const name = `pitwall-${s.year}-${swSlug(gpTitle(r))}${k === 'SPR' ? '-sprint' : ''}-${full ? 'full-race' : 'extended-highlights'}.mp4`;
+    if (to) { say('Handing it to your phone…', 1); await to.done(blob, name); sent = true; closeModal(); toast('The video is ready for your phone'); }
+    else { clipDownload(blob, name); closeModal(); toast('Your extended highlights are saved'); }
+  } catch (e) { console.error(e); why = e.message; toast('The extended highlights couldn’t be made: ' + e.message); }
+  finally { if (to && !sent) to.fail(XH.stop ? '' : why || 'It couldn’t be made'); XH.busy = false; if (C && R3.clip === C) clipEnd(); if (document.querySelector('.mt-making')) closeModal(); }
 }
 const BC_ACTIONS = {
-  'xh-make'(el) { const s = career().seasons[+el.dataset.si], full = el.dataset.full === '1'; if (!s || XH.busy) return; const go = (on) => xhMake(s, el.dataset.rid, el.dataset.k || 'R', full, on); if (typeof cmAsk === 'function') cmAsk(full ? 'Make the full race' : 'Make the extended highlights', 'Make it', cmVidPref(), go); else go(null); }, /* (with commentary or without: a tick box first, dev mode) */
+  'xh-make'(el) { if (prPhone()) return prAsk(el); /* (on a phone: made on the computer, then sent to it) */ const s = career().seasons[+el.dataset.si], full = el.dataset.full === '1'; if (!s || XH.busy) return; const go = (on) => xhMake(s, el.dataset.rid, el.dataset.k || 'R', full, on); if (typeof cmAsk === 'function') cmAsk(full ? 'Make the full race' : 'Make the extended highlights', 'Make it', cmVidPref(), go); else go(null); }, /* (with commentary or without: a tick box first, dev mode) */
   'xh-stop'() { XH.stop = true; if (R3.clip?.id?.startsWith('xh:')) clipEnd(); },
 };

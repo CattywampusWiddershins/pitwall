@@ -64,7 +64,12 @@ function lanAddresses() {
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
-module.exports = function createCompanion({ root, configFile, readState, writeState, getSettings, setSettings, ai, onRemoteState, onStatus, getLive = () => null, carNumber = () => null, drivers = null }) {
+// Videos made on this computer for a device (see render below) wait here until the device has fetched them.
+const VIDEO_DIR = path.join(os.tmpdir(), 'pitwall-phone-videos');
+const VIDEO_KEEP = 6 * 3600e3; // (one nobody fetches is deleted after six hours)
+const clearVideos = () => { try { for (const f of fs.readdirSync(VIDEO_DIR)) fs.rmSync(path.join(VIDEO_DIR, f), { force: true }); } catch { /* none yet */ } };
+
+module.exports = function createCompanion({ root, configFile, readState, writeState, getSettings, setSettings, ai, onRemoteState, onStatus, getLive = () => null, carNumber = () => null, drivers = null, render = null }) {
   let cfg = { enabled: false, devices: [] };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(configFile, 'utf8')) }; } catch { }
   const saveCfg = () => { try { fs.mkdirSync(path.dirname(configFile), { recursive: true }); fs.writeFileSync(configFile, JSON.stringify(cfg, null, 2)); } catch (e) { console.error('companion config', e); } };
@@ -78,6 +83,15 @@ module.exports = function createCompanion({ root, configFile, readState, writeSt
 
   let server = null, port = null, error = null;
   let pin = newPin();
+  // The video a device asked this computer to make: { id, kind, label, w, h, state (making, ready, failed, stopped), f, text, name, bytes }.
+  // One at a time; the window makes it and hands the file over, and the device fetches it from VIDEO_DIR.
+  let job = null, jobT = null;
+  clearVideos();
+  const jobOut = () => job && { id: job.id, kind: job.kind, label: job.label, w: job.w, h: job.h, state: job.state, f: job.f || 0, text: job.text || '', name: job.name || '', bytes: job.bytes || 0 };
+  const jobFile = (id) => path.join(VIDEO_DIR, String(id).replace(/[^\w-]/g, '') + '.mp4');
+  const jobGone = () => { if (!job) return; clearTimeout(jobT); try { fs.rmSync(jobFile(job.id), { force: true }); } catch { } };
+  const busy = () => job && (job.state === 'making' || job.state === 'stopping');
+  function jobSay() { const msg = `event: render\ndata: ${JSON.stringify(jobOut())}\n\n`; for (const c of clients) c.res.write(msg); }
   const clients = new Set(); // open event streams: { res, device }
   const fails = { n: 0, until: 0 };
 
@@ -193,6 +207,42 @@ module.exports = function createCompanion({ root, configFile, readState, writeSt
     if (p === '/api/settings' && req.method === 'GET') { const s = getSettings(); return send(res, 200, { hasKey: !!s.apiKey, model: s.model }); }
     if (p === '/api/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: setSettings(body) }); }
     if (p === '/api/ai' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, await ai(body)); }
+    // a video made on this computer for the device: what can be made (and the one being made), asking for one,
+    // stopping it, the finished file, and "got it" (the file's deleted then)
+    if (p === '/api/render' && req.method === 'GET') return send(res, 200, { ...(render ? render.caps() : { game: false }), busy: !!busy(), job: jobOut() });
+    if (p === '/api/render' && req.method === 'POST') {
+      const b = await readBody(req), w = Math.round(+b.w / 2) * 2, h = Math.round(+b.h / 2) * 2;
+      if (!render) return send(res, 400, { error: 'This computer can’t make videos' });
+      if (!['xh', 'full'].includes(b.kind) || !Number.isInteger(+b.si) || typeof b.rid !== 'string' || !['R', 'SPR'].includes(b.k) || typeof b.cid !== 'string') return send(res, 400, { error: 'Not a video this computer can make' });
+      if (!(w >= 320 && h >= 240 && w <= 7680 && h <= 4320 && w * h <= 3840 * 2400)) return send(res, 400, { error: 'That size is too big for a video' });
+      if (busy()) return send(res, 409, { error: 'Your computer is already making a video' });
+      const caps = render.caps();
+      if (!caps.game) return send(res, 400, { error: 'Videos are made from F1 25, which isn’t on your computer' });
+      if (caps.live) return send(res, 409, { error: 'You’re in a session in F1 25 on your computer. Try again after it.' });
+      jobGone();
+      job = { id: crypto.randomBytes(6).toString('hex'), device: dev.id, kind: b.kind, label: String(b.label || '').slice(0, 80), w, h, state: 'making', f: 0, text: 'Getting it ready…' };
+      if (!render.start({ id: job.id, kind: job.kind, cid: b.cid, si: +b.si, rid: b.rid, k: b.k, w, h, talk: !!b.talk })) { job = null; return send(res, 503, { error: 'Pitwall’s window isn’t open on your computer' }); }
+      jobSay();
+      return send(res, 200, { job: jobOut() });
+    }
+    if (p === '/api/render/stop' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (job && job.id === b.id && busy()) { job.state = 'stopping'; job.text = 'Stopping…'; render && render.stop(job.id); jobSay(); }
+      return send(res, 200, { job: jobOut() });
+    }
+    if (p === '/api/render/file' && req.method === 'GET') {
+      const id = url.searchParams.get('id'), f = job && job.id === id && job.state === 'ready' ? jobFile(id) : null;
+      let size = 0; try { size = f ? fs.statSync(f).size : 0; } catch { size = 0; }
+      if (!size) return send(res, 404, { error: 'That video isn’t on your computer any more' });
+      res.writeHead(200, { ...CORS, 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${job.name.replace(/[^\w.-]+/g, '-')}"`, 'cache-control': 'no-store' });
+      fs.createReadStream(f).pipe(res);
+      return;
+    }
+    if (p === '/api/render/got' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (job && job.id === b.id && job.state === 'ready') { jobGone(); job.state = 'saved'; jobSay(); }
+      return send(res, 200, { ok: true });
+    }
     if (p === '/api/unpair' && req.method === 'POST') {
       cfg.devices = cfg.devices.filter(d => d !== dev); saveCfg(); changed();
       return send(res, 200, { ok: true });
@@ -213,6 +263,7 @@ module.exports = function createCompanion({ root, configFile, readState, writeSt
     });
   }
   function stop() {
+    jobGone(); job = null;
     for (const c of clients) c.res.end();
     clients.clear();
     if (server) server.close();
@@ -233,6 +284,19 @@ module.exports = function createCompanion({ root, configFile, readState, writeSt
 data: ${JSON.stringify(m)}
 
 `; for (const c of clients) c.res.write(msg); },
+    /** The video being made for a device: how it's going (from the window), and where the window puts the file. */
+    render: {
+      update(id, patch) {
+        if (!job || job.id !== id) return false;
+        const p = patch || {};
+        if (p.state === 'ready') { clearTimeout(jobT); jobT = setTimeout(() => { if (job && job.id === id && job.state === 'ready') { jobGone(); job.state = 'failed'; job.text = 'Nobody fetched it, so it was deleted'; jobSay(); } }, VIDEO_KEEP); }
+        if (p.state === 'failed' && job.state === 'stopping') p.state = 'stopped';
+        if (p.state === 'failed' || p.state === 'stopped') jobGone();
+        Object.assign(job, { state: p.state || job.state, f: p.f ?? job.f, text: p.text ?? job.text, name: p.name ?? job.name, bytes: p.bytes ?? job.bytes });
+        jobSay(); return true;
+      },
+      file(id) { if (!job || job.id !== id || !busy()) return null; fs.mkdirSync(VIDEO_DIR, { recursive: true }); return jobFile(id); },
+    },
     stop,
   };
 };

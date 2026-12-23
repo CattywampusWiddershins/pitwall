@@ -452,6 +452,13 @@ input[type=color] { height: 38px; padding: 3px; cursor: pointer; }
 .link-state { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 70; background: var(--panel-3); border: 1px solid var(--yellow); color: var(--fg); padding: 7px 14px; border-radius: 20px; font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4); }
 .update-note { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 65; width: min(560px, calc(100vw - 24px)); background: var(--panel-3); border: 1px solid var(--glow-edge); box-shadow: var(--glow); color: var(--fg); padding: 10px 14px; border-radius: var(--r); font-size: 14px; }
 .update-note a { color: var(--team); font-weight: 600; }
+/* a video the computer's making for the phone (phone-render.js) */
+.pr-note { display: grid; gap: 6px; }
+.pr-note .pr-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+.pr-sizes { display: grid; gap: 10px; }
+.pr-sizes small { display: block; font-size: 12px; }
+.pr-modal { grid-template-columns: minmax(0, 1fr); } /* (a phone's narrow screen: the buttons wrap rather than widen it) */
+.pr-modal .modal-f { flex-wrap: wrap; }
 .link-state { max-width: calc(100vw - 24px); text-align: center; transition: transform 0.35s ease, opacity 0.35s ease; }
 .link-state.gone { transform: translate(-50%, calc(-100% - 20px - env(safe-area-inset-top))); opacity: 0; }
 /* the link to the computer, along the top of the screen all the time: yellow while away, green when connected */

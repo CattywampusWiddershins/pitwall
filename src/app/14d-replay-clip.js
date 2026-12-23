@@ -110,7 +110,7 @@ const vidRes = () => localStorage.getItem('pw.vidRes') || 'screen';
 /** The screen's size in pixels, each side even (as a video must be). */
 function clipScreenSize() { const r = window.devicePixelRatio || 1, e = (v) => Math.max(2, Math.round(v / 2) * 2); return [e(screen.width * r), e(screen.height * r)]; }
 /** The size videos are saved: the screen's, or a height at 16:9. [w, h] */
-function clipSize() { const v = vidRes(); if (v === 'screen') { const [w, h] = clipScreenSize(); return w * h > 3840 * 2400 ? [Math.round(w * 2160 / h / 2) * 2, 2160] : [w, h]; } const h = +v || 1080; return [Math.round(h * 16 / 9 / 2) * 2, h]; } // (bigger than 4K: brought down to 4K's height)
+function clipSize() { if (clipSize.force) return clipSize.force.slice(); /* (a phone's own size, while a video's made for it: phone-render.js) */ const v = vidRes(); if (v === 'screen') { const [w, h] = clipScreenSize(); return w * h > 3840 * 2400 ? [Math.round(w * 2160 / h / 2) * 2, 2160] : [w, h]; } const h = +v || 1080; return [Math.round(h * 16 / 9 / 2) * 2, h]; } // (bigger than 4K: brought down to 4K's height)
 /** The words along the bottom, drawn into a picture of the video (as clipCaption shows them over the view). */
 function clipCapDraw(g, W, H) {
   const w = clipWords(); if (!w) return; const fs = Math.round(H * 0.028), lh = Math.round(fs * 2), y = H - Math.round(H * 0.06) - lh, pad = Math.round(fs * 0.75), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';

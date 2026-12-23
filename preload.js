@@ -124,6 +124,13 @@ contextBridge.exposeInMainWorld('api', {
       onEdited: (cb) => ipcRenderer.on('overlay:edited', () => cb()),
     },
   },
+  // a video a phone or tablet asked this computer to make: the job, a stop, and the progress and file handed back
+  phoneRender: {
+    onJob: (cb) => ipcRenderer.on('phone:render', (_e, job) => cb(job)),
+    onStop: (cb) => ipcRenderer.on('phone:render-stop', (_e, id) => cb(id)),
+    progress: (id, patch) => ipcRenderer.invoke('phone:render-progress', id, patch),
+    write: (id, at, bytes) => ipcRenderer.invoke('phone:render-write', id, at, bytes),
+  },
   companion: {
     status: () => ipcRenderer.invoke('companion:status'),
     enable: (on) => ipcRenderer.invoke('companion:enable', on),

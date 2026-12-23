@@ -51,6 +51,7 @@
     let el = document.getElementById('link-line');
     if (!el) { el = document.createElement('div'); el.id = 'link-line'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
     el.className = 'link-line ' + (on ? 'on' : 'off'); el.title = on ? 'Connected to your computer' : 'Your computer is away: changes are kept on this device';
+    if (linkLine.was !== on) { linkLine.was = on; window.dispatchEvent(new CustomEvent('pw-link', { detail: on })); } // (the app greys out what needs the computer)
   };
   const say = (msg) => { if (typeof window.toast === 'function') window.toast(msg); };
   const brand = '<div class="brand-mark" style="color:#fff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 17h7l3-10h8M7 12h5"/></svg></div>';
@@ -196,11 +197,30 @@
   // Live Race follows the computer: the race as it stands when the page opens, then each update on the live link
   const liveCbs = [];
   const liveIn = (data) => { let m; try { m = JSON.parse(data); } catch { return; } for (const cb of liveCbs) { try { cb(m); } catch (e) { console.warn(e); } } };
+  // a video the computer's making for a device: how it's going, on the live link
+  const renderCbs = [];
+  const renderIn = (data) => { let m; try { m = JSON.parse(data); } catch { return; } for (const cb of renderCbs) { try { cb(m); } catch (e) { console.warn(e); } } };
   window.api = {
     companion: true,
     live: {
       async get() { try { return (await call('GET', 'api/live'))?.live || null; } catch { return null; } },
       on(cb) { liveCbs.push(cb); },
+    },
+    /** Videos made on the computer for this device (phone-render.js). */
+    render: {
+      caps: () => call('GET', 'api/render', undefined, 6000),
+      start: (job) => call('POST', 'api/render', job, 15000),
+      stop: (id) => call('POST', 'api/render/stop', { id }),
+      async got(id) { try { await call('POST', 'api/render/got', { id }); } catch { } },
+      on(cb) { renderCbs.push(cb); },
+      /** In a browser: the finished video's address, to download it from. */
+      url: (id) => `api/render/file?id=${encodeURIComponent(id)}&k=${encodeURIComponent(key)}`,
+      /** In the app: fetch the finished video and save it to Movies/Pitwall; progress(percent), then done(where) or fail(why). */
+      fetch(job, { progress, done, fail }) {
+        if (!inApp || typeof android.saveVideo !== 'function') return fail('this version of the app can’t save videos: update it from your computer');
+        Object.assign(window.__pw, { videoProgress: progress, videoSaved: done, videoFailed: fail });
+        android.saveVideo('/api/render/file?id=' + encodeURIComponent(job.id), job.name || 'pitwall-video.mp4');
+      },
     },
     inApp,
     build: BUILD,
@@ -293,7 +313,7 @@
       };
       if (inApp) {
         // the native side follows the event stream and keeps reconnecting while the computer is away
-        onEvent = (name, data) => { if (name === 'hello') hello(); else if (name === 'state') changed(data); else if (name === 'live') liveIn(data); else if (name === 'down') goOffline(); };
+        onEvent = (name, data) => { if (name === 'hello') hello(); else if (name === 'state') changed(data); else if (name === 'live') liveIn(data); else if (name === 'render') renderIn(data); else if (name === 'down') goOffline(); };
         android.listen();
         window.pitwallHostChanged = (h) => { base = `http://${h}/`; android.listen(); };
         return;
@@ -306,6 +326,7 @@
         es.addEventListener('hello', hello);
         es.addEventListener('state', (e) => changed(e.data));
         es.addEventListener('live', (e) => liveIn(e.data));
+        es.addEventListener('render', (e) => renderIn(e.data));
         es.onerror = () => goOffline();
       };
       open();

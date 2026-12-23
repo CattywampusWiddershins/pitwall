@@ -434,6 +434,75 @@ public class MainActivity extends Activity {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
         }
 
+        /**
+         * A video the computer made for this phone: fetched from it (path, with this device's key) straight into
+         * Movies/Pitwall, so it shows in the phone's gallery. Reports to the page through window.__pw: videoProgress(percent),
+         * then videoSaved(where) or videoFailed(why). A video that doesn't arrive whole is deleted again.
+         */
+        @JavascriptInterface public void saveVideo(final String path, final String name) {
+            final String h = host;
+            new Thread(() -> {
+                HttpURLConnection c = null;
+                Uri uri = null;
+                File file = null;
+                boolean ok = false;
+                try {
+                    if (h == null) throw new IOException("no computer");
+                    c = (HttpURLConnection) new URL("http://" + h + path).openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(60000);
+                    String key = prefs.getString("key", "");
+                    if (!key.isEmpty()) c.setRequestProperty("x-pitwall-key", key);
+                    if (c.getResponseCode() != 200) throw new IOException("the computer said " + c.getResponseCode());
+                    long total = c.getContentLengthLong(), got = 0;
+                    int last = -1;
+                    String safe = name.replaceAll("[^\\w.-]+", "-");
+                    try (InputStream in = c.getInputStream()) {
+                        OutputStream out;
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            ContentValues v = new ContentValues();
+                            v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+                            v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Pitwall");
+                            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                            uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                            if (uri == null) throw new IOException("no storage");
+                            out = getContentResolver().openOutputStream(uri);
+                            if (out == null) throw new IOException("no storage");
+                        } else {
+                            file = new File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), safe);
+                            out = new FileOutputStream(file);
+                        }
+                        try (OutputStream o = out) {
+                            byte[] b = new byte[262144];
+                            int n;
+                            while ((n = in.read(b)) > 0) {
+                                o.write(b, 0, n);
+                                got += n;
+                                int pct = total > 0 ? (int) (got * 100 / total) : -1;
+                                if (pct != last) { last = pct; js("window.__pw && __pw.videoProgress && __pw.videoProgress(" + pct + ")"); }
+                            }
+                        }
+                    }
+                    if (total > 0 && got != total) throw new IOException("it arrived incomplete");
+                    if (uri != null) {
+                        ContentValues v = new ContentValues();
+                        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        getContentResolver().update(uri, v, null, null);
+                    }
+                    ok = true;
+                    String where = uri != null ? "Movies/Pitwall/" + safe : file.getAbsolutePath();
+                    js("window.__pw && __pw.videoSaved && __pw.videoSaved(" + JSONObject.quote(where) + ")");
+                } catch (Exception e) {
+                    js("window.__pw && __pw.videoFailed && __pw.videoFailed(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                } finally {
+                    if (c != null) c.disconnect();
+                    if (!ok && uri != null) { try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { } }
+                    if (!ok && file != null) file.delete();
+                }
+            }).start();
+        }
+
         /** Save a file the page produced (backup, weekend card) into Downloads/Pitwall. */
         @JavascriptInterface public boolean saveFile(String name, String mime, String base64) {
             try {

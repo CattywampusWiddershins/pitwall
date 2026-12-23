@@ -508,9 +508,22 @@ function setupCompanion() {
     getLive: () => liveRace,
     carNumber: (team, n, year) => helmetEd.carNumber(team, n, year),
     drivers: driverModels,
+    // a video a device asked for: made in the window (see phone-render.js), which hands the file back below
+    render: {
+      caps: () => ({ dev: !!devMode(), game: (() => { try { return !!helmetEd.findGame(); } catch { return false; } })(), live: !!liveRace && Date.now() - liveAt < 20000 }),
+      start: (job) => { if (!win || win.isDestroyed()) return false; win.webContents.send('phone:render', job); return true; },
+      stop: (id) => toWindow('phone:render-stop', id),
+    },
   });
   companion.autostart();
 }
+ipcMain.handle('phone:render-progress', (_e, id, patch) => companion.render.update(id, patch));
+// the finished video, in pieces (a whole race can be 2 GB): the first piece starts the file
+ipcMain.handle('phone:render-write', (_e, id, at, bytes) => {
+  const f = companion.render.file(id); if (!f) return false;
+  if (at === 0) fs.writeFileSync(f, Buffer.from(bytes)); else { if (fs.statSync(f).size !== at) return false; fs.appendFileSync(f, Buffer.from(bytes)); }
+  return true;
+});
 ipcMain.handle('companion:status', () => companion.status());
 ipcMain.handle('companion:enable', (_e, on) => companion.setEnabled(on));
 ipcMain.handle('companion:new-pin', () => companion.newPin());
@@ -522,7 +535,7 @@ const pendingFile = () => path.join(dataDir(), 'pending-results.json');
 let telemetry = null; let pendingResults = [];
 const savePending = () => { try { if (pendingResults.length) writeJsonAtomic(pendingFile(), pendingResults); else fs.unlinkSync(pendingFile()); } catch { /* nothing to remove */ } };
 const replays = createReplays(dataDir); // every race driven with telemetry on, recorded for Race Replay
-let liveRace = null; // the race being driven: its last full ERS profile and your battery now, for a window that (re)loads mid-race
+let liveRace = null, liveAt = 0; // the race being driven: its last full ERS profile and your battery now, for a window that (re)loads mid-race (liveAt: when the game last sent it)
 function setupTelemetry() {
   pendingResults = readJson(pendingFile(), []) || [];
   const stashFile = () => path.join(dataDir(), 'telemetry-session.json');
@@ -533,7 +546,7 @@ function setupTelemetry() {
     onStatus: (st) => toWindow('telemetry:status', st),
     onButtons: (mask) => toWindow('engineer:buttons', mask),
     onLive: ({ mot, ...m }) => { try { if (m.done || (m.sessionType >= 15 && m.sessionType <= 17)) replays.onLive({ ...m, mot }); } // (mot: where every car is, for the 3D replay, only ever recorded)
-      catch { /* a recording problem never stops the live feed */ } liveRace = m.done ? null : { ...(liveRace?.uid === m.uid ? liveRace : {}), ...m, pack: m.pack || (liveRace?.uid === m.uid ? liveRace.pack : null) }; toWindow('telemetry:live', m); try { companion?.live(m); } catch { /* a phone that's gone never stops the window's feed */ } },
+      catch { /* a recording problem never stops the live feed */ } liveAt = Date.now(); liveRace = m.done ? null : { ...(liveRace?.uid === m.uid ? liveRace : {}), ...m, pack: m.pack || (liveRace?.uid === m.uid ? liveRace.pack : null) }; toWindow('telemetry:live', m); try { companion?.live(m); } catch { /* a phone that's gone never stops the window's feed */ } },
   });
   telemetry.configure(readJson(telemetryFile(), { enabled: false, port: 20778 }));
 }
