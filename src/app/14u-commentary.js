@@ -112,7 +112,8 @@ const cmNumWord = (n) => { const o = ['zero', 'one', 'two', 'three', 'four', 'fi
 /** The words tidied: spaces, stops, capitals. */
 function cmTidy(t) {
   t = t.replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/([,.!?])(?=[A-Za-z])/g, '$1 ').replace(/,\s*([.!?])/g, '$1').replace(/\.{4,}/g, '...').replace(/([!?])\.(?!\.)/g, '$1').replace(/\b([aA]) (?=[aei]|o(?!ne)|u(?!ni|s)|8|11\b|18\b)/g, (m, a) => a === 'A' ? 'An ' : 'an ').trim();
-  t = t.replace(/\b(1|one) (lap|point|place|race|win|podium|second|year|season|pole|corner|stop)s\b/gi, '$1 $2'); /* ("1 laps" is "1 lap") */
+  t = t.replace(/(\b\w+ tenths?|half a second|just over a second|\ba second|\d+(?:\.\d)? seconds)(.*?)(?:, (?:just |with )?\1 (?:in it|apart|between them|the gap)|\. \1 is the gap)/i, '$1$2'); /* (the same gap twice in a line: once) */
+  t = t.replace(/(?<![\d.])\b(1|one) (lap|point|place|race|win|podium|second|year|season|pole|corner|stop)s\b/gi, '$1 $2'); /* ("1 laps" is "1 lap") */
   t = t.replace(/(^|[.!?:] )(\d{1,2})(?= [a-z])/g, (m, a, n) => a + cmNumWord(+n)); /* (a number starting a sentence written as words: "Two wins", not "2 wins") */
   t = t.charAt(0).toUpperCase() + t.slice(1); if (!/[.!?]$/.test(t)) t += '.'; return t.replace(/(?<!\.)([.!?]) ([a-z])/g, (m, a, b) => `${a} ${b.toUpperCase()}`);
 }
@@ -228,7 +229,7 @@ const CM_T = {
   passThird: ["From a strategy point of view, (that is|it is) (huge|important) for {ta}.", 'And that puts {a} into clean air, (which is|and that is) where the tyres work best.', '{b} might want to think about the strategy now.', 'The {ta} pit wall will be (happy|delighted) with that.'],
   passBackEx: ['(What a fight|They are not giving an inch|This is brilliant racing)! Neither (of them|one) is backing down.', '(Back and forth|Ding dong)! (I love it.|This is great.) Proper wheel to wheel racing.', "{b} thought that was done. Not a chance! <craft>."],
   contact: ['(Oh|Oh no), contact! {a} and {b} (have touched|touch|have made contact)!', '(They have made contact!|Contact!) {a} and {b}!', '(Oh! |)(Wheel to wheel|Side by side), and {a} and {b} (touch|make contact)!', 'Contact between {a} and {b}! (That could be costly!|Is there damage?)'],
-  contactEx: ['(We will see if|I wonder if) the stewards (want a look|will be interested) (at that|in that).', 'Hard to say whose fault that was (from here|at first look). (Let us see the replay.|We need another angle.)', '(Let us hope|Fingers crossed) there is no damage there.', 'Very (close|near) to the limit, that. Neither (wanted|was going) to give way.', 'That was (tight|very tight|a bit too close). (Racing incident, for me.|Hard racing.)'],
+  contactEx: ['(We will see if|I wonder if) the stewards (want a look at that|will be interested in that).', 'Hard to say whose fault that was (from here|at first look). (Let us see the replay.|We need another angle.)', '(Let us hope|Fingers crossed) there is no damage there.', 'Very (close|near) to the limit, that. Neither (wanted|was going) to give way.', 'That was (tight|very tight|a bit too close). (Racing incident, for me.|Hard racing.)'],
   outSeen: ['{a} is (slowing|in trouble|stopping)! (Something is wrong!|Oh no!)', '(Oh no, |){a} (is stopping|has stopped|is coming to a halt)!', '(Oh, and|And) {a} (is out|is in trouble|has a problem)!'],
   /* ---- the pits ---- */
   pitIn: ['{a} (is in|comes in|dives in|peels into the pit lane)(.|, from P{pos}.)', 'Pit stop for {a}(.|, from P{pos}.)', '{a} (heads|turns) into the pits.', 'In (comes|goes) {a}(.|, for a stop.)', 'And {a} (pits|stops)(.|, from P{pos}.)'],
@@ -236,7 +237,7 @@ const CM_T = {
   pitOut: ['{a} (is out|rejoins|is back out), (on|with) {tyre}s, (in|and it is) P{pos}.', '{a} (comes|is) out in P{pos}, on (fresh |new |){tyre}s.', 'Back out goes {a}, {tyre} tyres, P{pos}.', '{a} (rejoins|is back on track) in P{pos}.'],
   pitGfx: ['{lane} (seconds |)in the pit lane for {a}(.|, {tyre}s fitted.)', '(A|That is a) {lane} (second |)stop for {a}(.|, and {a} rejoins P{pos}.)', '{a} rejoins in P{pos}, {tyre}s on.', '(Good|Decent|Solid) stop for {a}: {lane} in the pit lane.'],
   pitGfxEx: ['(A good|A tidy|A decent) job from the crew.', 'That (should|could) work out (nicely|well).', 'Now we see (how quickly|if) {a} can get the tyres working.', 'Fresh tyres, and plenty of laps to use them.'],
-  ucMade: ['And the undercut (has worked|works|pays off)! {a} (is ahead|comes out ahead|has jumped) {b}!', '{a} (jumps|leapfrogs) {b} (in the stops|through the stops)!', '(The undercut|That early stop) (works|has worked) for {a}. (Ahead of|In front of) {b} now.'],
+  ucMade: ['And the undercut (has worked|works|pays off)! {a} (is ahead of|comes out ahead of|has jumped) {b}!', '{a} (jumps|leapfrogs) {b} (in the stops|through the stops)!', '(The undercut|That early stop) (works|has worked) for {a}. (Ahead of|In front of) {b} now.'],
   ucMadeEx: ['That is the power of (fresh|new) tyres. The out lap made all the difference.', '(Great|Good|Clever) call from the pit wall. They saw the chance and took it.', '{b} stayed out (too long|a lap too long), and paid for it.'],
   ucCov: ['{b} (covers it off|stays ahead)! The undercut (did not work|has not worked).', '{b} (comes out|rejoins) (just |)(ahead of|in front of) {a}. (Covered.|Not this time.)'],
   ucCovEx: ['(Close|So close), but not (close|quite) enough for {a}.', '{tb} got that (one |)right. They reacted at exactly the right time.'],
@@ -246,11 +247,26 @@ const CM_T = {
   rcNoted1: ['(An incident involving|The stewards have noted) {a}(.|, on lap {lap}.)', 'Race Control (have|has) noted {a}.'],
   rcInv: ['(That is|And that is) (now |)under investigation(.|: {a} and {b}.)', 'The stewards (are investigating|will look into) (it|that|the incident).', 'Under investigation (now|: {a} and {b}).'],
   rcPen: ['(And|So,) {a} (gets|has been given|is given) {says}.', '{says} for {a}.', 'The stewards have (decided|ruled): {says} for {a}.'],
-  rcNfa: ['No further action. (A sensible call.|That is the right decision.|Racing incident.)', 'The stewards (will take no further action|are happy with it).'],
+  rcNfa: ['No further action. (A sensible call.|That is the right decision.|Racing incident.){?first}', 'The stewards (will take no further action|are happy with it).{?first}', 'No further action for {a}, say the stewards.', '{a} (is cleared|gets no penalty) (by|from) the stewards.', 'And nothing for {a} either. (No further action.|A racing incident.){?again}'],
   rcPenEx: ['(That seems fair|I think that is right|Harsh, maybe|That is about right).', 'That (will|could) hurt {a} later on.', '(Not ideal|Bad news) for {ta}.'],
   flGfx: ['(Fastest lap|The fastest lap|A new fastest lap) for {a}(.|, a {lapt}.)', '{a} sets the fastest lap (of the race |)(so far|now): {lapt}.', '{a} (goes|is) (purple|quickest of all)! (Fastest lap.|{lapt}.)', '{lapt}! (The fastest lap|Quickest lap of the race) (now belongs to|goes to) {a}.'],
   flGfxEx: ['(Showing|That shows) what (that car|the {ta}) can do.', 'Still (plenty of|a lot of) pace in those tyres.', 'On {tyre}s, {age} laps old. Impressive.', '{a} (means business|is flying) (now|today).'],
   outGfx: ['(And |)(news of a retirement|that is a retirement): {a} is out(.|, on lap {lap}.)', '{a} (is out of the race|has retired|is out)(.|, on lap {lap}.)', '(Bad news for|Heartbreak for) {ta}: {a} (is out|has retired).', '{a}: (out|retired), lap {lap}.'],
+  qScBunch: ['The field is (bunched up|all lined up) behind the safety car now.', '{a} leads them round behind the safety car, (with {b} right there in second|{b} tucked in behind).', 'Everyone is queued up behind the safety car. {b} (is|sits) right on the back of {a}.', 'A slow few laps now, the cars (nose to tail|lined up) behind the safety car.', 'Behind the safety car, it is {a}, then {b}, then the rest.'],
+  qScBunchB: ['It will all come down to the restart.', '{b} will be looking forward to the restart.', 'Concentration is everything at a time like this.', 'Keeping the tyres warm is the hard part now.', 'You cannot switch off for a second, even at this pace.'],
+  qScGone: ['{a} had {was} in hand before the safety car. All of it gone now.', 'A lead of {was}, wiped out by the safety car.', 'That is hard on {a}: {was} of a lead, and now {b} is right there.', 'All that work from {a}, {was} of a lead, gone in a moment.'],
+  qScGoneB: ['That is the luck of the safety car.', '{b} will not complain.', 'Painful for {a}, but there is nothing to be done.', 'It works both ways. Sometimes it helps you.'],
+  qScPit: ['{n} cars have come in for tyres under the safety car.', 'Some took the chance to pit: {n} of them.', '{n} cars have pitted under the safety car. A cheap stop.', '{pa} is the only one to pit under the safety car so far.', '{pa} took the chance to pit under the safety car.'],
+  qScPitB: ['A stop now costs a lot less time.', 'Fresh tyres for the restart could make a big difference.', 'We will see at the restart if that pays off.', 'It is a gamble on track position against new tyres.'],
+  qScRestart: ['The restart will be the big moment now.', '{a} has to get the restart right. {b} will pounce on any mistake.', 'Who will have the best restart? That is what everyone is thinking.', 'Watch {b} at the restart. Second is the best place to attack from.', 'The leader picks the moment to go at the restart. A big advantage for {a}.'],
+  qScRestartB: ['Getting heat into the tyres is the hard part.', '{a} will want to choose the moment and go early.', 'Expect a few moves at the restart.', 'A good restart is worth a place or two.', 'Everyone will be watching the leader for that first move.'],
+  qScOrder: ['Behind the safety car, the order is {a}, {b}, {c}, then {d}.', 'So: {a} leads, {b} is second, {c} third and {d} fourth.', 'The top four as we wait: {a}, {b}, {c} and {d}.'],
+  qScOrderB: ['All of them within a few car lengths now.', 'Plenty can change from here.', 'And they will all be right together at the restart.'],
+  qScRun: ['Further back, {c} is P{pos}, on {tyre}s.', '{c} is running P{pos}, {gw} places up on the start.', '{c} is P{pos}, {lw} places down from the start.', 'Look at {c}, in P{pos} behind the safety car.', '{c} sits P{pos}, and the gap behind is gone too.'],
+  qScRunB: ['The restart could be good for {c}.', 'A chance for {c} to make up ground when we go green.', '{c} will be ready for it.', 'Everything to play for, for {c}.'],
+  qScTyre: ['The tyres will be cooling down at this pace.', 'Tyre temperatures drop fast behind the safety car. That makes the restart tricky.', 'The brakes and the tyres are cooling down. Grip will be low at first.'],
+  qScTyreB: ['You see them weaving, trying to keep some heat in.', 'The first lap after the restart will be slippery.', 'That is why the restart catches people out.'],
+  outSeenEx: ['And that was the leader! (What a turn of events.|That changes everything.){?ldr}', '(That|This) (could be|looks like) the end of the race for {a}.', '(Heartbreak|Disaster) for {a}, and for {ta}.', '{a} was running P{pos}. (That hurts.|So many points gone.){?inpts}', '(Oh, that is|That is) (cruel|so cruel) for {a}.', 'Nothing {a} could do about that, I think.', 'We will find out what happened, but (that looks bad|it does not look good).'],
   outGfxEx: ['(Such a shame|A real shame|What a pity). {a} was running (well|in P{pos}|in the points), too.', '(That hurts|That is painful|That is a blow) for {ta}.', 'Nothing {a} can do now.'],
   outFoe: ['And that is a (big|huge) blow in the championship for {a}.', 'That (could|might) cost {a} the (title|championship).'],
   champGfxSame: ['(As it stands|On the road), (nothing changes at the top|the gap at the top stays the same): {a} {pts} points clear of {b}.', '{a} and {b} are both out of the points (as it stands|for now), so the gap stays at {pts}.', '(The championship as it stands|Live championship): no change. {a} still {pts} (ahead|clear).'],
@@ -276,7 +292,7 @@ const CM_T = {
   rainStop: ['The rain has stopped(.|, and the track will start to dry.)', 'No more rain. A dry line will (appear|come) soon.'],
   rainStopEx: ['(The big question now|Now the question) is when to go back to slicks.', 'Whoever times the switch to slicks (best|right) wins (this|big).'],
   lapHalf: ['(We are at|It is) half distance(.|, {a} leading.)', 'Half distance (here at {circuit}|in the {gp}), and {a} (leads|is in front).'],
-  lapTen: ['Ten laps to go(.|, and {a} leads by {gap}.)', 'Ten laps (remaining|left)(.|, {a} in front.)'],
+  lapTen: ['Ten laps to go(.|, and {a} leads by {gap}.)', 'Ten laps (remaining|left)(.|, {a} in front.)', 'Ten laps to go, and {a} leads behind the safety car.{?scon}'],
   lapFive: ['Five laps to go(.|, {a} leads by {gap}.)', '(Five laps|Five) (remaining|left) (in the {gp}|here).'],
   lapTwo: ['Two laps to go.', 'Two laps (remaining|left)(.|, {a} still in front.)'],
   lapLast: ['(It is|And it is|Here we go,) the final lap! {a} leads {b} by {gap}.', 'Final lap (of the {gp}|at {circuit})! {a} (in front|leads).', '{a} starts the last lap. (One lap from victory.|One more lap.)', 'The last lap! (Can {a} hold on?|{a} is nearly there.)'],
@@ -311,9 +327,9 @@ const CM_T = {
   /* ---- the quiet spells ---- */
   qAsk: ["(How are you seeing|What do you make of|What do you think of) {a}'s (race|pace|afternoon) (so far|today)?", '<hmm> {a} (is|looks) (quick|strong|really solid) (out there|today).', "Talk me through {a}'s race (so far|then)."],
   qGapA: ['{gapsay}', '{a} is {gapa} (behind|off) {c}, (and|with) {d} {gapb} back.'],
-  qTyreA: ['{tyresay}', 'The {tyre}s are {age} laps old (now|on that car).', '{a} has (done|run) {age} laps on (this set|these {tyre}s).'],
-  qTyreB: ['They (must|will) be (starting to go off|getting tired|past their best) (now|by now).', 'Tyre management is going to be key.', 'The question is how long (they|those tyres) can last.', 'Plenty of (life|grip) left, I think.', 'They seem to be (holding up|lasting) (well|nicely).'],
-  qRaceA: ['{a} started {sta}, (now|and is now) P{pos}.', 'From {gridp} on the grid to P{pos} now.', 'P{pos} now, from {gridp} at the start.'],
+  qTyreA: ['{tyresay}', 'The {tyre}s on the car of {a} are {age} laps old (now|already).', '{a} has (done|run) {age} laps on (this set|these {tyre}s).'],
+  qTyreB: ['They (must|will) be (starting to go off|getting tired|past their best) (now|by now).{?old}', 'Tyre management is going to be key.', 'The question is how long (they|those tyres) can last.', 'Plenty of (life|grip) left, I think.{?fresh}', 'They seem to be (holding up|lasting) (well|nicely).{?mid}'],
+  qRaceA: ['{a} started {sta}, (now|and is now) P{pos}.', '{a}, from {gridp} on the grid to P{pos} now.', 'P{pos} now for {a}, from {gridp} at the start.'],
   qRaceB: ['(That is|A) (good|great|solid|decent) (recovery|progress|work){?gw}.', '(Not|Hardly) the race {a} (wanted|hoped for){?lw}.', 'Steady stuff{?gw}.', 'Exactly where {a} (needs to be|wanted to be){?gw}.'],
   qChampA: ['{a} (came into this|arrived) P{cpos} in the championship(.|, {cpts} points.)', 'In the standings, {a} is P{cpos} before today.'],
   qChampB: ['(A good result here|Points here) (would|could) (help|make a difference).', 'Every point counts.', 'This is about consistency now.'],
@@ -369,7 +385,7 @@ const CM_T_MORE = {
   qAsk: ['What (is|has been) (impressing you|catching your eye) about {a} (today|so far)?', 'Has {a} got the pace (for more|to go further) today, do you think?', 'Where (does|can) {a} (go|end up) from here?', '{a} has been (busy|working hard) out there. (Your thoughts?|What do you see?)', '(What would you do|How would you play it) from here with {a}?'],
   qGapA: ['{a} is {gapa} (behind|off) {c}. {d} is {gapb} (back|behind).', '(The gaps|Gaps) around {a}: {gapa} to {c}, {gapb} to {d}.'],
   qTyreA: ['{a} is on {tyre}s, {age} laps (in|into the stint|old).', '{age} laps on these {tyre}s for {a} (now|).'],
-  qTyreB: ['The {tyre} (should|can) (go|last) (a lot|quite a bit) longer.', 'The (rears|fronts) might start to (go|fade) before long.', 'Managing the tyres is (everything|the key) (now|here).'],
+  qTyreB: ['The {tyre} (should|can) (go|last) (a lot|quite a bit) longer.{?fresh}', 'The (rears|fronts) might start to (go|fade) before long.{?mid}', 'Managing the tyres is (everything|the key) (now|here).'],
   qRaceA: ['{a} has (gained|made up) {gw} places since the start.', '{a} (has lost|is down) {lw} places since the start.'],
   qLeader: ['(Meanwhile|Elsewhere), {l} (still leads|is still in front), {gap} ahead of {l2}.', '(At the head of the race|Leading), {l}, with {l2} {gap} (behind|back).', '(A quick look at|A word on) the leader: {l}, {gap} (clear|in front).'],
   qCatch: ['(Further back|Elsewhere|Meanwhile), {a} (is closing on|is catching|is chasing down) {b}: {gap} (now|the gap), (down|coming down) {rate} a lap.', '(Watch out|Look out) for {a}, (closing in on|catching) {b} (fast|quickly).'],
@@ -396,7 +412,7 @@ Object.assign(CM_W, {
   gapOpen: ['The gap is ', 'Gap: ', 'Just ', 'Only ', 'It is ', 'Still '],
   gapTail: [' between them', ', and {b} is {trendb}', ' now', ', {b} {trendb}', ' to {a}', ' and {b} is {trendb}'],
 });
-Object.assign(CM_T, { frameFightAgain: ['Still {b} (on the back of|right behind|with) {a}.', '{b} (is|is still) there, {gap} (behind|back).', 'Back to {b} and {a}. (Still|Now) {gap}.', 'And {b} is still (looking|trying|pressing).', '{a} (still|is still) (holding on|keeping {b} behind|in front).', 'These two again: {gap} between them now.', '{b} has not gone away. {gap}.', 'Still nothing between them. {gap}.'],
+Object.assign(CM_T, { frameFightAgain: ['Still {b} (on the back of|right behind|with) {a}.', '{b} (is|is still) there, {gap} (behind|back).', 'Back to {b} and {a}. (Still|Now) {gap}.', 'And {b} is still (looking|trying|pressing).', '{a} (still|is still) (holding on|keeping {b} behind|in front).', 'These two again: {gap} between them now.{?same}', '{b} has not gone away. {gap}.', 'Still nothing between them. {gap}.{?same}'],
   frameFightAgainEx: ['{b} is (being patient|biding the time|waiting for the moment).', '{a} is (doing a great job|defending brilliantly|not giving an inch).', 'This one will go (to the wire|on for a while), I think.', 'Something has to give (eventually|soon).', 'Lovely to watch, (this|these two).'],
   passThirdMore: [] });
 for (const [k, v] of Object.entries({
@@ -405,7 +421,7 @@ for (const [k, v] of Object.entries({
   passTop: ['(<excl> |){a} <passv> {b}<passFor2>!', '{a} <lunge>... <makes>! {a} <passv> {b}<passFor2>!'],
   frameRun: ['<watch> {a}<runTail>.', '(Here is|There is|Over to) {a}<runTail>.'],
   qTyreA: ['{a} (is on|has|is running) {tyre}s, <ageTail>.', 'The {tyre}s on the car of {a}: <ageTail>.'],
-  qTyreB: ['(It is|That is) a (long|decent|big) stint on {tyre}s (already|so far).', '(Those|The) {tyre}s (look|seem) (fine|good|healthy) (still|for now).', 'The degradation (here|today) (seems|looks) (manageable|quite high|low).', '(Somewhere around|About) half of the (life|stint) (gone|done), I would say.'],
+  qTyreB: ['(It is|That is) a (long|decent|big) stint on {tyre}s (already|so far).{?old}', '(Those|The) {tyre}s (look|seem) (fine|good|healthy) (still|for now).', 'The degradation (here|today) (seems|looks) (manageable|quite high|low).', '(Somewhere around|About) half of the (life|stint) (gone|done), I would say.{?mid}', 'Still (new|fresh), those {tyre}s. (Plenty to come.|A long way to go on them.){?young}'],
   qAsk: ["How (do you see|are you seeing|would you rate) {a}'s (race|afternoon|pace|drive) (so far|today|at the moment)?", '(So, |)(what do you make of|how about|thoughts on) {a} (so far|today|right now)?'],
   battleGfx: ['<gapOpen>{gap}<gapTail>.'],
   qMate: ['(The other|The sister) {ta}, {m}, is (running|in|up in|down in) P{mp}.', '{m}, (the team-mate of {a}|{a}\'s team-mate), is (running|in) P{mp}.'],
@@ -457,7 +473,7 @@ function cmFacts(rp) {
   F.ahead = (i, t) => { const x = row(i, t); return x && x[1] > 1 ? byPos(t).find(y => y[1] === x[1] - 1) || null : null; };
   F.behind = (i, t) => { const x = row(i, t); return x ? byPos(t).find(y => y[1] === x[1] + 1) || null : null; };
   /** How the gap to the car ahead changed over the last lap (s; less than 0: closing), or null (a different car then, or no gap). */
-  F.trend = (i, t) => { const x = row(i, t), a = F.ahead(i, t), p = row(i, t - lapT), pa = p && F.ahead(i, t - lapT); if (!x || !a || !p || !pa || pa[0] !== a[0] || !(x[5] > 0) || !(p[5] > 0)) return null; return (x[5] - p[5]) / 1000; };
+  F.trend = (i, t) => { const x = row(i, t), a = F.ahead(i, t), p = row(i, t - lapT), pa = p && F.ahead(i, t - lapT); if (!x || !a || !p || !pa || pa[0] !== a[0] || !(x[5] > 0) || !(p[5] > 0)) return null; const d = (x[5] - p[5]) / 1000; return Math.abs(d) > 2 ? null : d; /* (more than 2 seconds in a lap is a stop or trouble, not pace) */ };
   /** The car with the quickest last lap of all at t: [t, i, lap, ms, valid]. */
   F.fastest = (t) => { const last = {}; for (const L of laps) { if (L[0] > t) break; if (L[0] > t - lapT * 1.2) last[L[1]] = L; } let o = null; for (const L of Object.values(last)) if (L[4] && L[3] && (!o || L[3] < o[3])) o = L; return o; };
   /** A car's last lap finished by t: [t, i, lap, ms, valid], or null. */
@@ -549,7 +565,7 @@ function cmLoreSlots(F, i, k = 'a') {
   set('dry', L.dry != null && L.dry >= 6 ? cmWord(L.dry) : null); set('lwp', L.lastWin ? L.lastWin.place : null); set('lwy', L.lastWin && !L.lastWin.same ? String(L.lastWin.year) : null); set('nowin', L.wins === 0 && L.starts >= 3 ? 'yes' : null); set('nopod', L.pods === 0 && L.starts >= 3 ? 'yes' : null);
   set('prev', L.prev == null ? null : L.prev === 1 ? `won in ${L.prevPlace}` : typeof L.prev === 'number' ? `finished ${cmOrd(L.prev)} in ${L.prevPlace}` : `retired in ${L.prevPlace}`); set('prevWon', L.prev === 1 ? L.prevPlace : null); set('prevOut', typeof L.prev === 'string' ? L.prevPlace : null); set('prevPod', typeof L.prev === 'number' && L.prev <= 3 && L.prev > 1 ? L.prevPlace : null);
   set('hw', L.hereW ? cmTimes(L.hereW) : null); set('hp', L.hereP >= 2 ? cmWord(L.hereP) : null); set('hl', L.hereLast ? (L.hereLast.pos === 1 ? `won here in ${L.hereLast.year}` : `finished ${cmOrd(L.hereLast.pos)} here in ${L.hereLast.year}`) : null); set('defh', L.defHere ? 'yes' : null);
-  set('age', L.age ? cmWord(L.age) : null); set('young', L.age && L.age <= 21 ? cmWord(L.age) : null); set('old', L.age && L.age >= 38 ? cmWord(L.age) : null); set('nat', L.nat); set('note', L.note); set('fw', L.firstWin); set('rook', L.rookie ? 'yes' : null); set('defc', L.defending ? 'yes' : null);
+  set('age', L.age ? cmWord(L.age) : null); set('young', L.age && L.age <= 21 ? cmWord(L.age) : null); set('early', L.wins === 0 && (L.age ? L.age <= 30 : L.starts < 120) ? 'yes' : null); set('late', L.wins === 0 && (L.age ? L.age >= 33 : L.starts >= 150) ? 'yes' : null); set('old', L.age && L.age >= 38 ? cmWord(L.age) : null); set('nat', L.nat); set('note', L.note); set('fw', L.firstWin); set('rook', L.rookie ? 'yes' : null); set('defc', L.defending ? 'yes' : null);
   if (L.arch) { set('arch', lastName(dName(F.s, L.arch.rival) || '') || null); set('archY', String(L.arch.year)); }
   return o;
 }
@@ -727,6 +743,8 @@ function cmOpenScript(rp, B) {
   o.excl: spells of the race that are never seen (in Broadcast mode the race goes on under a replay). o.P: Broadcast's plan,
   for its graphics.
 */
+/** The kind of remark a line is, for not saying the same about a driver twice in a row: places, tyres, the gap, a question (or null). */
+function cmFam(bank, text) { if (typeof bank !== 'string') return null; if (/^qRace/.test(bank)) return 'race'; if (/^qTyre|^qAskTyre/.test(bank)) return 'tyre'; if (/^qGap|^battleGfx$/.test(bank) || (/^frameRun$|^frameMe$|^frameFight/.test(bank) && /\b(seconds?|tenths?)\b/.test(text))) return 'gap'; if (/^qAsk/.test(bank)) return 'ask'; return null; }
 function cmRaceScript(rp, shots, rpls, o = {}) {
   const F = cmFacts(rp), X = cmMaker(`cmr:${rp.data.meta.key}:${o.tag || ''}`), lines = [], excl = o.excl || [], nm = F.name;
   const ok = (a, b) => !excl.some(([x, y]) => a < y + 0.3 && b > x - 0.3) && !lines.some(l => a < l.end + 0.35 && b > l.t - 0.35);
@@ -741,17 +759,23 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
     const n0 = lines.length; let fail = false;
     for (let [who, lvl, bank, f, chance = 1, must] of turns) {
       if (!bank || !who || !X.has(who)) continue; if (first && X.rnd() > chance) break; if (who !== 'lead' && who === prev) who = X.seats.find(z => z !== 'lead' && z !== who) || who; prev = who;
-      const ln = cmLine(X, bank, f); if (!ln || (ln.old && (first || pri < 60))) { if (!first) return null; fail = must; break; } const d = cmEst(ln.text, lvl), a0 = first ? at : at - d * back, sl = first ? 2 : slack; let got = null;
+      const ln = cmLine(X, bank, f); if (!ln || (ln.old && (first || pri < 60))) { if (!first) return null; fail = must; break; } const fm = cmFam(bank, ln.text);
+      const ab = bank === 'battleGfx' ? f?.b : f?.a; /* (a gap graphic is about the car chasing) */
+      const ab2 = /^frameFight/.test(bank) ? f?.b : null; /* (a fight is about both cars) */
+      if (fm && ab && lines.some((l, k) => k < n0 && (l.ab === ab || l.ab2 === ab) && l.fam === fm && Math.abs(l.t - at) < 150)) { if (!first) return null; fail = must; break; } /* (said about this driver a moment ago) */
+      const d = cmEst(ln.text, lvl), a0 = first ? at : at - d * back, sl = first ? 2 : slack; let got = null;
       for (let k = 0; k <= sl * 4; k++) { const a = Math.max(0, a0 + k / 4); if (a + d > lim) break; if (ok(a, a + d)) { got = a; break; } }
       if (got == null) { if (!first) return null; fail = must; break; }
-      cmCommit(X, ln); const l = { t: got, end: got + d, who, text: ln.text, lvl, pri, bank: typeof bank === 'string' ? bank : '' }; lines.push(l); first ||= l; at = got + d + 0.3 + X.rnd() * 0.5;
+      cmCommit(X, ln); const l = { t: got, end: got + d, who, text: ln.text, lvl, pri, bank: typeof bank === 'string' ? bank : '', ab, ab2, fam: fm }; lines.push(l); first ||= l; at = got + d + 0.3 + X.rnd() * 0.5;
     }
     if (fail) { lines.length = n0; return null; }
     return first;
   };
-  const framed = new Map(), pairDone = new Set(), leadDone = new Set(), items = [], add = (t, pri, fn) => { const it = [t, pri, fn]; items.push(it); return it; }, ex = () => X.ex(), base = { gp: F.gp, circuit: F.circuit, city: F.city, drs: F.drs, total: F.total };
+  let lastFr = null, lastNfa = -1e9; const stops = [], framed = new Map(), pairDone = new Set(), leadDone = new Set(), items = [], add = (t, pri, fn) => { const it = [t, pri, fn]; items.push(it); return it; }, ex = () => X.ex(), base = { gp: F.gp, circuit: F.circuit, city: F.city, drs: F.drs, total: F.total };
   let M = { start: 0, list: [], finish: [] }; try { M = reelWith(rp, () => reelMoments(rp)); } catch (e) { console.warn('commentary', e); }
   let RM = []; try { RM = reelWith(rp, () => replayMoments()); } catch (e) { console.warn('commentary', e); }
+  const SCP = []; { let from = null; for (const e of RM.filter(e => e.kind === 'sc').sort((a, b) => a.t - b.t)) { if (/^Safety car$/i.test(e.label)) from = e.t; else if (/^Safety car in$/i.test(e.label) && from != null) { const g = F.smp.find(Sm => Sm.t > e.t && !Sm.sc), to = g && g.t - e.t < 120 ? g.t : e.t + 20, B = F.byPos(from - 3); SCP.push({ from, to, lead0: B[0]?.[0], gap0: B[1]?.[5] || 0 }); from = null; } } }
+  const scP = (t) => SCP.find(p => t >= p.from && t < p.to); /* (a full safety car out at t, until the green flag) */
   const start = M.start || 0, fin = (M.finish || []).find(f => f.pos === 1), finT = fin?.t ?? Infinity, seen = (t) => !!shotAt(t) && !excl.some(([x, y]) => t >= x && t < y);
   /* the start */
   if (seen(start)) {
@@ -769,7 +793,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       if (gA || gB) { /* a fight: a is in front, b chasing */
         const [a, b] = gA ? [A[0], i] : [i, Bh[0]], ra = F.row(a, t), rb = F.row(b, t), tr = F.trend(b, t), was = rb && tr != null ? rb[5] / 1000 - tr : null;
         const fo = { ...base, ...cmCar(F, a, t, 'a'), ...cmCar(F, b, t, 'b'), pos: ra[1], gap: cmSay.gap(rb[5]), rate: tr != null && tr < -0.08 ? cmSay.gap(-tr * 1000) : null, was: was != null && tr < -0.1 ? cmSay.gap(was * 1000) : null, agb: rb[10] >= 1 && ra[10] >= 0 && rb[10] < ra[10] - 3 ? rb[10] : null, aga: ra[10] };
-        const pk = a + '|' + b, again = framed.has(pk) && t - framed.get(pk) < 150; framed.set(pk, t); if (again && X.rnd() < 0.45) return; if (ra[9] !== rb[9]) { fo.ta2 = CM_TYRE[ra[9]]; fo.tb2 = CM_TYRE[rb[9]]; } if (rb[5] >= 1000 || F.lap(t) < 3) fo.drs = null; { const sk = F.stuck(b, t), la = F.lastLap(a, t), lb = F.lastLap(b, t); fo.stuck = sk >= 2 ? CM_NUM[sk] || sk : null; fo.quick = la?.[4] && lb?.[4] && la[3] - lb[3] >= 100 ? cmSay.gap(la[3] - lb[3]) : null; fo.lap = F.lap(t); } const mates = !!F.tm(a)?.id && F.tm(a)?.id === F.tm(b)?.id;
+        const pk = a + '|' + b, again = framed.has(pk) && t - framed.get(pk) < 150; if (again && t - framed.get(pk) < 30) return; framed.set(pk, t); fo.same = lastFr === pk ? 1 : null; lastFr = pk; if (again && X.rnd() < 0.45) return; if (ra[9] !== rb[9]) { fo.ta2 = CM_TYRE[ra[9]]; fo.tb2 = CM_TYRE[rb[9]]; } if (rb[5] >= 1000 || F.lap(t) < 3) fo.drs = null; { const sk = F.stuck(b, t), la = F.lastLap(a, t), lb = F.lastLap(b, t); fo.stuck = sk >= 2 ? CM_NUM[sk] || sk : null; fo.quick = la?.[4] && lb?.[4] && la[3] - lb[3] >= 100 && la[3] - lb[3] < 2000 ? cmSay.gap(la[3] - lb[3]) : null; fo.lap = F.lap(t); } const mates = !!F.tm(a)?.id && F.tm(a)?.id === F.tm(b)?.id;
         if (again) { put(t, [['lead', 1, 'frameFightAgain', fo], [ex(), 1, X.rnd() < 0.5 ? 'frameFightAgainEx' : 'frameFightEx', fo, 0.5]], 42, 3, lim); return; }
         { const pl = X.rnd() < 0.75 ? cmPairPick(F, X, a, b, 'f', mates, pairDone) : null; if (pl) { const o3 = { ...fo, ...pl[1] }; put(t, [['lead', 1, 'frameFight', fo], [ex() || 'lead', 1, pl[0], o3, 0.9], [ex(), 1, pl[0] + 'B', o3, 0.4]], 45, 3, lim); if (lines.some(l => l.bank === pl[0] && l.t >= t)) pairDone.add(pl[2]); return; } }
         put(t, [['lead', 1, 'frameFight', fo], [ex(), 1, mates && X.rnd() < 0.6 ? 'frameMates' : 'frameFightEx', fo, 0.8], [ex(), 1, 'frameFightEx', fo, 0.3]], 45, 3, lim); return;
@@ -778,7 +802,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
         { const ll = fo.left <= 12 && t > start + 60 ? cmLeadLore(F, X, i, leadDone) : null; if (ll) { const o3 = { ...fo, ...ll[1] }; put(t, [['lead', 1, 'frameLead', fo], [ex() || 'lead', 1, ll[0], o3, 0.95], [ex(), 1, ll[0] + 'B', o3, 0.4]], 40, 3, lim); if (lines.some(l => l.bank === ll[0] && l.t >= t)) leadDone.add(ll[2]); return; } }
         put(t, [['lead', 1, 'frameLead', fo], [ex(), 1, 'frameLeadEx', fo, 0.7]], 40, 3, lim); return; }
       const gn = F.grid[i] ? F.grid[i] - x[1] : 0, fo = { ...base, ...me, pos: x[1], c: A ? nm(A[0]) : null, d: Bh ? nm(Bh[0]) : null, gapa: A ? cmSay.gap(x[5]) : null, gapb: Bh ? cmSay.gap(Bh[5]) : null, tyre: me.tyrea, age: me.agea, gridp: me.grida, sta: me.sta, gainw: gn > 1 ? `${CM_NUM[gn] || gn} places gained` : gn < -1 ? `${CM_NUM[-gn] || -gn} places lost` : 'about where it started', lap: F.lap(t), lapt: (l => l?.[4] ? cmSay.lap(l[3]) : null)(F.lastLap(i, t)), inpts: x[1] <= 10 ? 'in the points' : null };
-      { const tr = F.trend(i, t); fo.trendw = tr == null ? null : tr < -0.15 ? 'coming down' : tr > 0.15 ? 'growing' : 'holding steady'; if (!(Bh && Bh[5] > 2000)) fo.d = null; }
+      { const tr = F.trend(i, t); fo.trendw = tr == null ? null : tr < -0.15 ? 'coming down' : tr > 0.15 ? 'growing' : 'holding steady'; if (!(Bh && Bh[5] > 2000)) fo.d = null; } fo.ptop = x[1] <= 10 ? 1 : null;
       put(t, [['lead', 1, i === F.player && X.rnd() < 0.6 ? 'frameMe' : 'frameRun', fo], [ex(), 1, 'frameRunEx', fo, 0.6]], 30, 3, lim);
     };
     if (len >= 6 && !['start', 'finish', 'after', 'cool'].includes(S.why)) add(S.from + 0.4, S.why === 'lead' ? 32 : 38, () => frame(S.from + 0.4));
@@ -789,11 +813,12 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
       if (pp) {
         if (x[6] && !pp[6]) { const o2 = { ...base, ...cmCar(F, i, t), pos: pp[1], tyre: CM_TYRE[pp[9]], age: pp[10] }; add(t, 55, () => put(t, [['lead', 1, 'pitIn', o2], [ex(), 1, 'pitInEx', o2, 0.6]], 55, 2, lim)); }
         if (!x[6] && pp[6] && x[7] === 2) { const o2 = { ...base, ...cmCar(F, i, t), pos: x[1], tyre: CM_TYRE[x[9]] }; add(t + 0.5, 50, () => put(t + 0.5, [['lead', 1, 'pitOut', o2]], 50, 3, lim)); }
-        if (pp[7] === 2 && x[7] !== 2 && x[7] !== 3) { const o2 = { ...base, ...cmCar(F, i, t), pos: pp[1] }; add(t, 80, () => put(t, [['lead', 2, 'outSeen', o2]], 80, 2, lim)); }
+        if (pp[7] === 2 && x[7] !== 2 && x[7] !== 3) { const o2 = { ...base, ...cmCar(F, i, t), pos: pp[1], ldr: pp[1] === 1 ? 1 : null, inpts: pp[1] <= 10 ? 1 : null }; stops.push({ t, o2 }); add(t, 80, () => put(t, [['lead', 2, 'outSeen', o2], [ex(), 1, 'outSeenEx', o2, 0.8]], 80, 2, lim)); }
         if (x[7] === 3 && pp[7] === 2 && x[1] > 1) { const near = F.behind(i, t - 1), fight = !!near && near[5] > 0 && near[5] < 1000, o2 = { ...base, ...cmCar(F, i, t), pos: x[1], b: fight ? nm(near[0]) : null }; add(t - 0.3, 70, () => put(t - 0.3, [['lead', 2, fight ? 'flagFight' : 'flagRun', o2]], 70, 2, lim)); }
         if (t > start + 22 && x[1] !== pp[1] && x[1] > 0 && pp[1] > 0 && x[7] === 2 && !x[6] && !pp[6] && !Sm.sc && Math.abs(x[1] - pp[1]) === 1) { /* (off the line: the start's own call) */
           const up = x[1] < pp[1], other = Sm.f.find(y => y[1] === (up ? x[1] + 1 : x[1] - 1)), was = other && F.row(other[0], t - 1.5);
-          if (other && was && !other[6] && other[7] === 2 && was[1] === pp[1] + (up ? -1 : 1)) {
+          const pitNow = (id) => [1.5, 3, 5].some(d => F.row(id, t - d)?.[6]); /* (just out of the pits: the stops, not a pass) */
+          if (other && was && !other[6] && other[7] === 2 && was[1] === pp[1] + (up ? -1 : 1) && !pitNow(i) && !pitNow(other[0])) {
             if (pend && pend.o === other[0] && t - pend.t < 2) { pend.cancel = true; pend = null; } /* (side by side, back and forth: not called until it's settled) */
             else {
               const a = up ? i : other[0], b = up ? other[0] : i, pos = up ? x[1] : x[1] - 1, ev = { t, a, b, pos, o: other[0] }; pend = ev; const back = items.some(z => z.pass && z.pass.a === b && z.pass.b === a && t - z.pass.t < 12 && !z.pass.cancel);
@@ -812,12 +837,12 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
     if (S.m?.kind === 'contact' && S.m.t >= S.from && S.m.t < S.to) { const m = S.m, o2 = { ...base, a: nm(m.ids[0]), b: nm(m.ids[1]) }; add(m.t - 0.2, 90, () => put(m.t - 0.2, [['lead', 3, 'contact', o2], [ex(), 1, 'contactEx', o2, 0.85]], 90, 2, lim)); }
   }
   /* the race around them: safety cars, the restarts, the rain, the laps counting down, the flag */
-  for (const e of RM) if (e.kind === 'sc' && seen(e.t)) { const k = /Virtual/.test(e.label) ? 'vsc' : /VSC ends/.test(e.label) ? 'vscEnd' : /in$/i.test(e.label) ? 'scIn' : 'sc'; add(e.t, 86, () => put(e.t, [['lead', k === 'sc' ? 2 : 1, k, base], [ex(), 1, k === 'vscEnd' ? null : k + 'Ex', base, 0.7]], 86, 4)); }
-  for (const m of M.list) if (m.kind === 'restart' && seen(m.t + 1)) { const L = F.byPos(m.t + 1)[0]; if (L) { const o2 = { ...base, a: nm(L[0]) }; add(m.t + 1, 84, () => put(m.t + 1, [['lead', 3, 'restart', o2], [ex(), 1, 'restartEx', o2, 0.5]], 84, 3)); } }
+  for (const e of RM) if (e.kind === 'sc' && seen(e.t)) { const k = /Virtual/.test(e.label) ? 'vsc' : /VSC ends/.test(e.label) ? 'vscEnd' : /in$/i.test(e.label) ? 'scIn' : 'sc'; if (k === 'scIn' && SCP.some(p => Math.abs(p.to - e.t) < 4)) continue; /* (in, and green at once: the restart call says it) */ const st = (k === 'sc' || k === 'vsc') && stops.find(s => e.t - s.t >= -1 && e.t - s.t < 15); add(e.t, 86, () => put(e.t, [['lead', k === 'sc' ? 2 : 1, k, base], st ? [ex(), 1, 'outSeenEx', st.o2, 0.9] : [ex(), 1, k === 'vscEnd' ? null : k + 'Ex', base, 0.7]], 86, 4)); } /* (for a car seen to stop, the reply is about that car) */
+  for (const m of M.list) if (m.kind === 'restart' && seen(m.t + 1) && !RM.some(e => e.kind === 'sc' && /VSC ends/.test(e.label) && Math.abs(e.t - m.t) < 3)) { /* (after a virtual safety car the call is the green flag, already said) */ const p = SCP.find(q => Math.abs(q.to - m.t) < 130 && q.to >= m.t - 2), tg = p ? p.to + 0.5 : m.t + 1, L = F.byPos(tg)[0]; if (L && seen(tg)) { const o2 = { ...base, a: nm(L[0]) }; add(tg, 84, () => put(tg, [['lead', 3, 'restart', o2], [ex(), 1, 'restartEx', o2, 0.5]], 84, 4)); } } /* (at the green flag) */
   if (F.wet) { const P = F.wet; let was = P.rain[0] > 0.05 ? (P.rain[0] > 0.7 ? 2 : 1) : 0; for (let j = 30; j < P.n; j += 5) { const r = P.rain[j], lv = r > 0.7 ? 2 : r > 0.05 ? 1 : 0; if (lv === was) continue; const t = P.t0 + j, k = lv > was ? (was === 0 ? 'rainStart' : 'rainHeavy') : (lv === 0 ? 'rainStop' : 'rainEase'); was = lv; if (t > finT || !seen(t)) continue; add(t, 65, () => put(t, [['lead', lv > 0 ? 2 : 1, k, base], [ex(), 1, k + 'Ex', base, 0.7]], 65, 8)); } }
   { const half = Math.ceil(F.total / 2) + 1; let was = 0; for (const Sm of F.smp) { const x = Sm.f.find(y => y[1] === 1); if (!x || x[2] <= was) continue; was = x[2]; const L = x[2], togo = F.total - L + 1, t = Sm.t + 1.5;
     if (Sm.t < start + 30 || !seen(t)) continue; const k = togo === 1 ? 'lapLast' : togo === 2 ? 'lapTwo' : togo === 5 ? 'lapFive' : togo === 10 ? 'lapTen' : L === half && F.total >= 20 ? 'lapHalf' : null; if (!k) continue;
-    const b = F.byPos(t)[1], o2 = { ...base, a: nm(x[0]), b: b ? nm(b[0]) : null, gap: b ? cmSay.gap(b[5]) : null }; add(t, k === 'lapLast' ? 83 : 45, () => put(t, [['lead', k === 'lapLast' ? 2 : 1, k, o2]], 45, 8)); } }
+    const b = F.byPos(t)[1], scOn = !!F.at(t)?.sc, o2 = { ...base, a: nm(x[0]), b: b ? nm(b[0]) : null, gap: b && !scOn ? cmSay.gap(b[5]) : null, scon: scOn ? 1 : null }; /* (behind a safety car the lead in seconds means nothing) */ add(t, k === 'lapLast' ? 83 : 45, () => put(t, [['lead', k === 'lapLast' ? 2 : 1, k, o2]], 45, 8)); } }
   if (fin && seen(fin.t - 1)) { const a = fin.i, d = F.idOf(a), n = (F.stats[d]?.wins || 0) + 1, cs = (() => { try { const L = F.liveChamp(fin.t + 1); return L[0]?.id === d && L[1] ? L[0].pts - L[1].pts : null; } catch { return null; } })();
     const o2 = { ...base, ...cmCar(F, a, fin.t), winsay: n === 1 ? `That is the first win of the season for ${nm(a)}.` : `That is win number ${n} this season for ${nm(a)}.`, wins2: n > 1 ? `${n} wins this year for ${nm(a)}.` : null, pts: cs != null ? `${cs} points` : null };
     const wl = cmWinLore(F, X, a, fin.t), o3 = { ...o2, ...wl.o };
@@ -833,7 +858,7 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
         let bank = null, o2 = { ...base, a: ns[0], b: ns[1], lap };
         if (/ENABLED/.test(g.l2)) bank = 'drs'; else if (g.st === 'NOTED') bank = ns[1] ? 'rcNoted' : 'rcNoted1'; else if (g.st === 'UNDER INVESTIGATION') bank = 'rcInv';
         else if (g.p) { const says = /no further/i.test(g.st || '') ? '' : String(g.st || '').toLowerCase(); o2 = { ...o2, a: nm(g.p.i), says: says || null, ta: F.team(g.p.i) }; bank = says ? 'rcPen' : 'rcNfa'; }
-        if (bank) add(t, bank === 'drs' ? 42 : 58, () => put(t, [['lead', 1, bank, o2], [ex(), 1, bank === 'rcPen' ? 'rcPenEx' : null, o2, 0.6]], 55, 3)); }
+        if (bank) add(t, bank === 'drs' ? 42 : 58, () => { if (bank === 'rcNfa') { o2.first = t - lastNfa > 40 ? 1 : null; o2.again = o2.first ? null : 1; lastNfa = t; } return put(t, [['lead', 1, bank, o2], [ex(), 1, bank === 'rcPen' ? 'rcPenEx' : null, o2, 0.6]], 55, 3); }); }
     }
     for (const g of P.low || []) { const t = g.t + 0.4; if (!seen(t)) continue;
       if (g.kind === 'pit') { const o2 = { ...base, a: nm(g.i), lane: g.lane ? g.lane.toFixed(1).replace(/\.0$/, '') : null, tyre: CM_TYRE[g.c], pos: g.pos }; add(t, 48, () => put(t, [[ex() || 'lead', 1, 'pitGfx', o2], [ex(), 1, 'pitGfxEx', o2, 0.4]], 48, 3)); }
@@ -844,38 +869,47 @@ function cmRaceScript(rp, shots, rpls, o = {}) {
   }
   items.sort((a, b) => b[1] - a[1] || a[0] - b[0]); for (const [, , fn] of items) try { fn(); } catch (e) { console.warn('commentary', e); }
   /* the quiet spells: the commentators among themselves (with no fight on screen, about the race elsewhere too) */
-  const QGAP = { qTyre: 150, qRace: 240, qChamp: 700, qMate: 600, qForm: 900, qHome: 900, qAsk: 200, qFast: 120, qLeader: 180, qCatch: 90, qLap: 300, qWet: 240, qTrack: 500, qBanter: 400, qMover: 600, qPits: 420, qMemory: 1200 }, last = {}, two = X.seats.length > 1; const loreDone = new Set(), loreN = {}; let loreT = -1e9;
+  const QGAP = { qTyre: 150, qRace: 240, qChamp: 700, qMate: 600, qForm: 900, qHome: 900, qAsk: 200, qFast: 120, qLeader: 180, qCatch: 90, qLap: 300, qWet: 240, qTrack: 500, qBanter: 400, qMover: 600, qPits: 420, qMemory: 1200, qScBunch: 300, qScGone: 99999, qScPit: 240, qScRestart: 200, qScTyre: 400, qScOrder: 360, qScRun: 100 }, last = {}, two = X.seats.length > 1; const loreDone = new Set(), loreN = {}, loreD = {}, bantDone = new Set(); let loreT = -1e9; /* (loreD: when each driver's last story was told) */
   const quiet = (t, lim) => {
-    const S = shotAt(t); if (!S) return false; const i = S.i, x = F.row(i, t), Bh = F.behind(i, t), A = F.ahead(i, t), busy = !!x && ((x[5] > 0 && x[5] < 1500) || (Bh?.[5] > 0 && Bh[5] < 1500));
+    const S = shotAt(t); if (!S) return false; const i = S.i, x = F.row(i, t), Bh = F.behind(i, t), A = F.ahead(i, t), SP = scP(t), busy = !SP && !!x && ((x[5] > 0 && x[5] < 1500) || (Bh?.[5] > 0 && Bh[5] < 1500));
     const me = x ? cmCar(F, i, t, 'a') : {}, L = F.byPos(t), sc = F.at(t)?.sc, opts = [], tw = (k, turns, w) => { if (w > 0) opts.push([k, turns, w]); };
-    if (x && x[7] === 2 && !x[6]) {
+    const pile = x ? lines.filter(l => l.ab === nm(i) && Math.abs(l.t - t) < 90 && /^[ql]/.test(l.bank)).length : 0; /* (enough said about this driver for now) */
+    if (x && x[7] === 2 && !x[6] && pile < 5) {
       const gn = F.grid[i] ? F.grid[i] - x[1] : 0, fo = { ...base, ...me, pos: x[1], c: A ? nm(A[0]) : null, d: Bh ? nm(Bh[0]) : null, gapa: A ? cmSay.gap(x[5]) : null, gapb: Bh ? cmSay.gap(Bh[5]) : null, tyre: me.tyrea, age: me.agea, gridp: me.grida, cpos: me.cposa, cpts: me.cptsa };
-      fo.gapsay = A && x[5] > 0 && x[5] < 30000 ? `${nm(i)} is ${cmSay.gap(x[5])} behind ${nm(A[0])}.` : null; fo.sta = me.sta; fo.gw = gn >= 2 ? CM_NUM[gn] || gn : null; fo.lw = gn <= -2 ? CM_NUM[-gn] || -gn : null; fo.lap = F.lap(t); fo.tyresay = fo.tyre && fo.age != null ? `${nm(i)} is on ${fo.tyre}s, ${fo.age} laps old.` : null;
+      fo.young = fo.age != null && fo.age <= 6 ? 1 : null; fo.fresh = fo.age != null && fo.age < 12 ? 1 : null; fo.mid = fo.age >= 8 ? 1 : null; fo.old = fo.age >= 12 ? 1 : null; fo.gapsay = A && x[5] > 0 && x[5] < 30000 ? `${nm(i)} is ${cmSay.gap(x[5])} behind ${nm(A[0])}.` : null; fo.sta = me.sta; fo.gw = gn >= 2 ? CM_NUM[gn] || gn : null; fo.lw = gn <= -2 ? CM_NUM[-gn] || -gn : null; fo.lap = F.lap(t); fo.tyresay = fo.tyre && fo.age != null ? `${nm(i)} is on ${fo.tyre}s, ${fo.age} laps old.` : null;
       tw('qTyre', [['lead', 1, 'qTyreA', fo], [ex(), 1, 'qTyreB', fo, 0.85]], fo.tyre && fo.age >= 3 ? 1.4 : 0);
       if (Math.abs(gn) >= 2 && t > start + 120) tw('qRace', [['lead', 1, 'qRaceA', fo], [ex(), 1, 'qRaceB', fo, 0.8]], 1.3);
       if (fo.cpos && F.round > 1) tw('qChamp', [[ex() || 'lead', 1, 'qChampA', fo], ['lead', 1, two ? 'qChampB' : null, fo, 0.6]], 0.9);
       const m = F.mate(i), mr = m != null && F.row(m, t); if (mr && mr[7] === 2 && mr[1] > 1) tw('qMate', [[ex() || 'lead', 1, 'qMate', { ...fo, m: nm(m), mp: mr[1] }], [ex(), 1, 'qMateB', fo, 0.5]], 0.8);
-      if (me.winsa >= 2) tw('qForm', [['lead', 1, 'qForm', { ...fo, n: me.winsa }], [ex(), 1, 'qFormB', fo, 0.7]], 0.8);
+      if (me.winsa >= 2) tw('qForm', [['lead', 1, 'qForm', { ...fo, n: CM_NUM[me.winsa] || me.winsa }], [ex(), 1, 'qFormB', fo, 0.7]], 0.8);
       if (F.home(i)) tw('qHome', [['lead', 1, 'qHome', fo]], 1.2);
       if (two) { const ty = fo.age >= 3 && fo.tyre && X.rnd() < 0.3; /* (now and then the question is the tyres, and so is the answer) */ if (ty) tw('qTyre', [['lead', 1, 'qAskTyre', fo], [ex(), 1, 'qTyreA', fo, 1, true], [ex(), 1, 'qTyreB', fo, 0.5]], 1); /* (as a tyre line: kept apart from the other tyre lines about this car) */ else { const rr = Math.abs(gn) >= 2 && X.rnd() < 0.5; tw(rr ? 'qRace' : 'qAsk', [['lead', 1, 'qAsk', fo], [ex(), 1, rr ? 'qRaceA' : 'qGapA', fo, 1, true], [ex(), 1, fo.age >= 3 ? 'qTyreC' : null, fo, 0.5]], 1); } }
-      const fl = F.fastest(t); if (fl && fl[1] === i && fl[3]) tw('qFast', [['lead', 1, 'qFast', { ...fo, lapt: cmSay.lap(fl[3]) }], [ex(), 1, 'qFastB', fo, 0.7]], 1.6);
-      { const d = F.idOf(i), lo = { ...fo, ...cmLoreSlots(F, i, 'a') }, mt = F.mate(i); if (mt != null) Object.assign(lo, cmPairSlots(F, i, mt)); if (!(fo.pos <= 4)) lo.mwa = lo.cwna = lo.cwnum = null; /* (the next win talked of only for a driver who could take it today) */
-        if (t - loreT > 40 && t > start + 60) for (const [bk, need, w, grp] of CM_LORE_Q) { const who = bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || d) : bk === 'lArch' && lo.archa ? 'arch:' + [lo.a, lo.archa].sort().join('|') : d; if (loreDone.has(who + ':' + (grp || bk)) || (loreN[bk] || 0) >= (bk === 'lPoles' || bk === 'lH2H' ? 2 : 3) || !(Array.isArray(need) ? need.some(n => lo[n]) : lo[need])) continue; const w1 = X.rnd() < 0.45 ? 'lead' : ex() || 'lead'; tw('lore:' + (grp || bk) + ':' + bk, [[w1, 1, bk, lo], [w1 === 'lead' ? ex() : (X.rnd() < 0.5 ? 'lead' : ex()), 1, bk + 'B', lo, 0.7]], w); } }
+      const fl = F.fastest(t); if (fl && fl[1] === i && fl[3] && !sc) tw('qFast', [['lead', 1, 'qFast', { ...fo, lapt: cmSay.lap(fl[3]) }], [ex(), 1, 'qFastB', fo, 0.7]], 1.6);
+      { const d = F.idOf(i), lo = { ...fo, ...cmLoreSlots(F, i, 'a') }, mt = F.mate(i); if (mt != null) Object.assign(lo, cmPairSlots(F, i, mt)); if (!(fo.pos <= 4)) lo.mwa = lo.cwna = lo.cwnum = null; if (!(fo.pos <= 6)) lo.mpa = null; /* (the next win talked of only for a driver who could take it today) */
+        if (t - loreT > 40 && t > start + 60 && !(t - (loreD[d] ?? -1e9) < 150)) for (const [bk, need, w, grp] of CM_LORE_Q) { const who = bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || d) : bk === 'lArch' && lo.archa ? 'arch:' + [lo.a, lo.archa].sort().join('|') : d; if (loreDone.has(who + ':' + (grp || bk)) || (loreN[bk] || 0) >= (bk === 'lPoles' || bk === 'lH2H' ? 2 : 3) || !(Array.isArray(need) ? need.some(n => lo[n]) : lo[need])) continue; const w1 = X.rnd() < 0.45 ? 'lead' : ex() || 'lead'; let lq = lo; if (bk === 'lMile') { const ks = ['msta', 'mwa', 'mpa'].filter(k => lo[k]), k = ks[Math.floor(X.rnd() * ks.length)]; lq = { ...lo, msta: null, mwa: null, mpa: null, [k]: lo[k] }; } /* (one milestone per mention, so the reply fits it) */ tw('lore:' + (grp || bk) + ':' + bk, [[w1, 1, bk, lq], [w1 === 'lead' ? ex() : (X.rnd() < 0.5 ? 'lead' : ex()), 1, bk + 'B', lq, 0.7]], w); } }
     }
     if (!busy) {
+      if (SP && L[1]) { /* (behind the safety car: the field, the lead gone, who pitted, the restart, the tyres) */ const so = { ...base, a: nm(L[0][0]), b: nm(L[1][0]) };
+        tw('qScBunch', [['lead', 1, 'qScBunch', so], [ex(), 1, 'qScBunchB', so, 0.7]], 1.4);
+        if (SP.gap0 > 3000 && SP.lead0 === L[0][0]) tw('qScGone', [[X.rnd() < 0.5 ? 'lead' : ex() || 'lead', 1, 'qScGone', { ...so, was: cmSay.gap(SP.gap0) }], [ex(), 1, 'qScGoneB', so, 0.7]], 2);
+        { const pit = new Set(); for (const Sm of F.smp) { if (Sm.t < SP.from) continue; if (Sm.t > t) break; for (const y of Sm.f) if (y[6]) pit.add(y[0]); } const ids = [...pit]; if (ids.length > (SP.pitN || 0)) tw('qScPit', [['lead', 1, 'qScPit', { ...so, cnt: ids.length, n: ids.length > 1 ? CM_NUM[ids.length] || ids.length : null, pa: ids.length === 1 ? nm(ids[0]) : null }], [ex(), 1, 'qScPitB', so, 0.7]], 1.3); }
+        tw('qScRestart', [['lead', 1, 'qScRestart', so], [ex(), 1, 'qScRestartB', so, 0.7]], t - SP.from > 120 ? 1.4 : 0.3);
+        if (L[3]) tw('qScOrder', [['lead', 1, 'qScOrder', { ...so, c: nm(L[2][0]), d: nm(L[3][0]) }], [ex(), 1, 'qScOrderB', so, 0.5]], 1);
+        { const mid = L.slice(3, 14).filter(y => !(SP.run ||= new Set()).has(y[0])), y = mid[Math.floor(X.rnd() * mid.length)]; if (y) { const g = (F.grid[y[0]] || 0) - y[1]; tw('qScRun', [['lead', 1, 'qScRun', { ...base, id: y[0], c: nm(y[0]), pos: y[1], tyre: CM_TYRE[y[9]], gw: g >= 2 ? CM_NUM[g] || g : null, lw: g <= -2 ? CM_NUM[-g] || -g : null }], [ex(), 1, 'qScRunB', { ...base, c: nm(y[0]) }, 0.6]], 1.2); } }
+        tw('qScTyre', [[ex() || 'lead', 1, 'qScTyre', so], ['lead', 1, two ? 'qScTyreB' : null, so, 0.6]], 0.8); }
       if (L[1] && !sc && (x?.[1] || 0) !== 1) tw('qLeader', [['lead', 1, 'qLeader', { ...base, l: nm(L[0][0]), l2: nm(L[1][0]), gap: cmSay.gap(L[1][5]) }], [ex(), 1, 'qLeaderB', { ...base, l: nm(L[0][0]) }, 0.6]], 0.9);
       let best = null; for (const y of L.slice(1, 16)) { if (y[0] === i || y[6]) continue; const tr = F.trend(y[0], t); if (tr != null && tr < -0.35 && y[5] > 1200 && y[5] < 6000 && (!best || tr < best[1])) best = [y, tr]; }
-      if (best) { const y = best[0], a2 = F.ahead(y[0], t); if (a2) tw('qCatch', [['lead', 1, 'qCatch', { ...base, a: nm(y[0]), b: nm(a2[0]), rate: cmSay.gap(-best[1] * 1000), gap: cmSay.gap(y[5]) }], [ex(), 1, 'qCatchB', { ...base, a: nm(y[0]), b: nm(a2[0]) }, 0.7]], 2); }
+      if (best && !sc) { const y = best[0], a2 = F.ahead(y[0], t); if (a2) tw('qCatch', [['lead', 1, 'qCatch', { ...base, a: nm(y[0]), b: nm(a2[0]), rate: cmSay.gap(-best[1] * 1000), gap: cmSay.gap(y[5]) }], [ex(), 1, 'qCatchB', { ...base, a: nm(y[0]), b: nm(a2[0]) }, 0.7]], 2); }
       { let mv = null; for (const y of L) { const g = (F.grid[y[0]] || 0) - y[1]; if (y[0] !== i && g >= 4 && (!mv || g > mv[1])) mv = [y, g]; } if (mv && t > start + 300) tw('qMover', [['lead', 1, 'qMover', { ...base, a: nm(mv[0][0]), n: CM_NUM[mv[1]] || mv[1], pos: mv[0][1], st: cmSay.grid(F.grid[mv[0][0]]) }], [ex(), 1, 'qMoverB', { ...base, a: nm(mv[0][0]) }, 0.7]], 0.8); }
       { const cars = (F.at(t)?.f || []).filter(y => y[7] === 2), n = cars.filter(y => y[8] > 0).length; if (n >= 3 && n <= cars.length - 3 && !sc) tw('qPits', [['lead', 1, 'qPits', { ...base, n: CM_NUM[n] || n, yet: CM_NUM[cars.length - n] || cars.length - n }], [ex(), 1, 'qPitsB', base, 0.6]], 0.7); }
-      if (F.lap(t) >= 3) tw('qLap', [['lead', 1, 'qLap', { ...base, lap: F.lap(t), left: F.total - F.lap(t) + 1 }]], 0.5);
+      if (F.lap(t) >= 3) if (F.total - F.lap(t) >= 2) tw('qLap', [['lead', 1, 'qLap', { ...base, lap: F.lap(t), left: F.total - F.lap(t) + 1, after: F.total - F.lap(t) }]], 0.5);
       if (F.wetAt(t) > 0.3) tw('qWet', [['lead', 1, 'qWet', base], [ex(), 1, 'qWetB', base, 0.7]], 1);
       { const bit = two && cmBit(F, X, true); if (bit) tw('qTrack', [[ex(), 1, 'qTrack', { bit, trackBit: bit }]], 0.5); }
-      if (two) { const w1 = X.rnd() < 0.5 ? ex() : 'lead', w2 = w1 === 'lead' ? ex() : X.seats.find(z => z !== w1 && z !== 'lead') || 'lead'; { const bk = ['qBanter', 'qBanter', 'qBanter', 'qBanterCity', 'qBanterLap', 'qBanterJob', 'qBanterFood'][Math.floor(X.rnd() * 7)]; /* (each kind of remark with its own kind of reply) */ tw('qBanter', [[w1, 1, bk, base], [w2, 1, bk + 'B', base, 0.85, true]], 0.5); } tw('qMemory', [[ex(), 1, 'qMemory', base], ['lead', 1, 'qMemoryB', base, 0.8]], 0.3); }
+      if (two) { const w1 = X.rnd() < 0.5 ? ex() : 'lead', w2 = w1 === 'lead' ? ex() : X.seats.find(z => z !== w1 && z !== 'lead') || 'lead'; { const bks = ['qBanter', 'qBanter', 'qBanter', 'qBanterCity', 'qBanterLap', 'qBanterJob', 'qBanterFood'].filter(k => k === 'qBanter' || !bantDone.has(k)), bk = bks[Math.floor(X.rnd() * bks.length)]; /* (each kind of remark with its own kind of reply) */ tw('qBanter', [[w1, 1, bk, base], [w2, 1, bk + 'B', base, 0.85, true]], 0.5); } tw('qMemory', [[ex(), 1, 'qMemory', base], ['lead', 1, 'qMemoryB', base, 0.8]], 0.3); }
     }
-    const dk = (k) => k + '@' + i, fresh = opts.filter(([k]) => !(last[k] != null && t - last[k] < (QGAP[k] || 200)) && !(last[dk(k)] != null && t - last[dk(k)] < (QGAP[k] || 200) * 2.5 + 200)); if (!fresh.length) return false;
+    const dk = (k) => k + '@' + i, gen = (k) => /^q(Sc|Banter|Memory|Track|Lap|Wet|Leader|Catch|Mover|Pits)/.test(k), fresh = opts.filter(([k]) => !(last[k] != null && t - last[k] < (QGAP[k] || 200)) && (gen(k) || !(last[dk(k)] != null && t - last[dk(k)] < (QGAP[k] || 200) * 2.5 + 200))); /* (gen: about the race, not the car on screen) */ if (!fresh.length) return false;
     let r = X.rnd() * fresh.reduce((q, z) => q + z[2], 0), ch = fresh[0]; for (const z of fresh) { r -= z[2]; if (r <= 0) { ch = z; break; } }
-    if (put(t, ch[1], 10, 1, lim)) { last[ch[0]] = t; last[dk(ch[0])] = t; if (ch[0] === 'qTrack') (F.bits ||= new Set()).add(ch[1][0][3].bit); if (ch[0].startsWith('lore:')) { const [, g, bk] = ch[0].split(':'); loreDone.add((bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || F.idOf(i)) : F.idOf(i)) + ':' + g); loreN[bk] = (loreN[bk] || 0) + 1; loreT = t; } return true; } last[ch[0]] = t - (QGAP[ch[0]] || 200) + 30; return false;
+    if (put(t, ch[1], 10, 1, lim)) { last[ch[0]] = t; last[dk(ch[0])] = t; for (const z of ch[1]) { const kk = /^qAsk/.test(z[2] || '') ? 'qAsk' : /^qRace/.test(z[2] || '') ? 'qRace' : /^qTyre/.test(z[2] || '') ? 'qTyre' : null; if (kk) { last[kk] = t; last[dk(kk)] = t; } } if (ch[0] === 'qBanter') bantDone.add(ch[1][0][2]); if (SP && ch[0] === 'qScPit') SP.pitN = ch[1][0][3].cnt; if (SP && ch[0] === 'qScRun') (SP.run ||= new Set()).add(ch[1][0][3].id); /* (said once: the count of stops until it grows, each car further back once) */ if (ch[0] === 'qTrack') (F.bits ||= new Set()).add(ch[1][0][3].bit); if (ch[0].startsWith('lore:')) { const [, g, bk] = ch[0].split(':'); loreDone.add((bk === 'lH2H' ? 'team:' + (F.tm(i)?.id || F.idOf(i)) : F.idOf(i)) + ':' + g); loreN[bk] = (loreN[bk] || 0) + 1; loreT = t; loreD[F.idOf(i)] = t; } return true; } last[ch[0]] = t - (QGAP[ch[0]] || 200) + 30; return false;
   };
   lines.sort((a, b) => a.t - b.t);
   for (const S of shots) {
