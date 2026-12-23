@@ -19,18 +19,35 @@ let cache = null;
 /** The face in a folder, or null: { base, nV, P (Float32Array nV x 3), eyes [[x,y,z],[x,y,z]], tex () => { w, h, data } } */
 function loadFace(dir) {
   try {
-    const j = path.join(dir, 'face.json'), b = path.join(dir, 'face.bin'), t = path.join(dir, 'head_d.png'), dp = path.join(dir, 'detail.png'), dst = (() => { try { return fs.statSync(dp).mtimeMs; } catch { return 0; } })(); const st = fs.statSync(b).mtimeMs + ':' + fs.statSync(t).mtimeMs + ':' + dst;
+    const j = path.join(dir, 'face.json'), b = path.join(dir, 'face.bin'), t = path.join(dir, 'head_d.png'), dp = path.join(dir, 'detail.png'), dst = (() => { try { return fs.statSync(dp).mtimeMs; } catch { return 0; } })(); const st = fs.statSync(j).mtimeMs + ':' + fs.statSync(b).mtimeMs + ':' + fs.statSync(t).mtimeMs + ':' + dst;
     if (cache?.dir === dir && cache.st === st) return cache.face;
     const J = JSON.parse(fs.readFileSync(j, 'utf8')), B = fs.readFileSync(b), F = new Float32Array(B.buffer.slice(B.byteOffset, B.byteOffset + B.length)); if (!J.base || F.length !== J.nV * 3 + 6) return null;
-    let tex = null, det, at = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, eyeColour: Array.isArray(J.eyeColour) && J.eyeColour.length === 3 ? J.eyeColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)),
-      skinDetail: Number.isFinite(J.skinDetail) ? Math.max(0, Math.min(3, J.skinDetail)) : 1,
+    let tex = null, det, at = null, sc = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, eyeColour: Array.isArray(J.eyeColour) && J.eyeColour.length === 3 ? J.eyeColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)),
+      skinDetail: Number.isFinite(J.skinDetail) ? Math.max(0, Math.min(3, J.skinDetail)) : 1, skinTone: Number.isFinite(J.skinTone) ? Math.max(-1, Math.min(1, J.skinTone)) : 0, scalp: J.scalp === 'hair',
       /* the colours with the skin's fine detail (pores, freckles: detail.png, 128 = as it is, 1/400 a step) laid over them, s times as
-         strongly as made (0: none); the last strength asked for is kept */
-      skin(s) { const T = face.tex(); if (det === undefined) det = dst ? pngRead(fs.readFileSync(dp)) : null; if (!det || !(s > 0) || det.w !== T.w || det.h !== T.h) return T; if (at?.s === s) return at.T;
-        const d = Buffer.alloc(T.data.length), D = det.data; for (let i = 0; i < d.length; i += 4) { for (let q = 0; q < 3; q++) d[i + q] = Math.max(0, Math.min(255, Math.round(T.data[i + q] * (1 + s * (D[i + q] - 128) / 400)))); d[i + 3] = T.data[i + 3]; }
-        at = { s, T: { w: T.w, h: T.h, data: d } }; return at.T; } };
+         strongly as made (0: none), and the skin made lighter or darker (tone, -1 to 1: a quarter either way); with hair
+         ({ of, get () => its head's colours, colour }), the hair that head has painted on its scalp, in the hair's colour. The last asked for is kept */
+      skin(s, tone = 0, hair = null) { const T0 = face.tex(); if (det === undefined) det = dst ? pngRead(fs.readFileSync(dp)) : null; const ds = det && det.w === T0.w && det.h === T0.h && s > 0 ? s : 0, k = 1 + 0.25 * (Math.max(-1, Math.min(1, tone || 0))), hk = hair ? hair.of + JSON.stringify(hair.colour) : '';
+        if (sc?.hk !== hk) { const ht = hair?.get(); sc = { hk, T: ht ? paintScalp(T0, ht, hair.colour) : T0 }; at = null; } const T = sc.T; if (!ds && k === 1) return T; if (at?.s === ds && at.k === k) return at.T;
+        const d = Buffer.alloc(T.data.length), D = det?.data; for (let i = 0; i < d.length; i += 4) { for (let q = 0; q < 3; q++) d[i + q] = Math.max(0, Math.min(255, Math.round(T.data[i + q] * k * (ds ? 1 + ds * (D[i + q] - 128) / 400 : 1)))); d[i + 3] = T.data[i + 3]; }
+        at = { s: ds, k, T: { w: T.w, h: T.h, data: d } }; return at.T; } };
     cache = { dir, st, face }; return face;
   } catch { return null; }
+}
+
+/** Paints the face's scalp with the short hair a head has painted on its own (its texture, in the layout every head shares): where
+    it's darker or greyer than that head's cheeks, in the hair's colour (as the hair's material takes it, linear: drawn about 2.4 times
+    darker) and as light or dark as that head paints it. The brows, eyes and cheeks stay the face's own. */
+function paintScalp(T, ht, colour) {
+  const N = T.w, out = Buffer.from(T.data), HC = colour ? colour.map(x => Math.round(255 * Math.min(1, (v => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)(x / 2.4)))) : [60, 44, 34];
+  const at = (u, v) => { const o = (Math.min(ht.h - 1, Math.floor(v * ht.h)) * ht.w + Math.min(ht.w - 1, Math.floor(u * ht.w))) * 4; return [ht.data[o], ht.data[o + 1], ht.data[o + 2]]; }, chroma = (c) => (c[0] - c[2]) / (c[0] + c[1] + c[2] + 1), lum = (c) => c[0] + c[1] + c[2];
+  let sk = [0, 0, 0], n0 = 0; for (const [u0, v0] of [[0.37, 0.5], [0.63, 0.5]]) for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) { const c = at(u0 + i * 0.002, v0 + j * 0.002); sk = sk.map((x, q) => x + c[q]); n0++; } sk = sk.map(x => x / n0);
+  const SL = lum(sk), SC = chroma(sk), keep = (u, v) => { if (v > 0.62) return 1; const r = Math.hypot((u - 0.5) / 0.19, (v - 0.47) / 0.2); return r <= 1 ? 1 : r >= 1.15 ? 0 : 1 - (r - 1) / 0.15; }; // (the face itself, an oval: brows, eyes, cheeks)
+  const mask = new Float32Array(N * N); let sl = 0, sn = 0;
+  for (let k = 0; k < N * N; k++) { const u = (k % N + 0.5) / N, v = (Math.floor(k / N) + 0.5) / N; const kw = keep(u, v); if (kw >= 1) continue; const c = at(u, v), m = Math.min(1, Math.max(0, (0.66 - lum(c) / SL) / 0.14, (SC - 0.035 - chroma(c)) / 0.03)) * (1 - kw); mask[k] = m; if (m > 0.9) { sl += lum(c); sn++; } }
+  { const r = Math.max(1, Math.round(N / 1024)), M2 = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0, c = 0; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; s += mask[Y * N + X]; c++; } M2[y * N + x] = s / c; } mask.set(M2); } // (soft at the edges)
+  const ml = sl / Math.max(1, sn); for (let k = 0; k < N * N; k++) { const m = mask[k]; if (m <= 0) continue; const c = at((k % N + 0.5) / N, (Math.floor(k / N) + 0.5) / N), t = Math.min(1.5, Math.max(0.5, (c[0] + c[1] + c[2]) / ml)); for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(out[k * 4 + q] * (1 - m) + Math.min(255, HC[q] * t) * m); }
+  return { w: T.w, h: T.h, data: out };
 }
 
 /** Where everything near the face goes as the skin moves: each place moved as the skin around it (gaussian, sigma) does.
@@ -71,4 +88,4 @@ function eyeMiddles(buf) {
     return [b[0] / M[0][0], b[1] / M[1][1], b[2] / M[2][2]]; };
   const L = [], R = []; for (let i = 0; i + 12 <= buf.length; i += 12) { const p = [buf.readFloatLE(i), buf.readFloatLE(i + 4), buf.readFloatLE(i + 8)]; (p[0] > 0 ? L : R).push(p); } return [fit(L), fit(R)];
 }
-module.exports = { loadFace, mover, normals, pngRead, eyeMiddles, uvLocator, faceDir: (dataDir) => path.join(dataDir, 'face') };
+module.exports = { paintScalp, loadFace, mover, normals, pngRead, eyeMiddles, uvLocator, faceDir: (dataDir) => path.join(dataDir, 'face') };

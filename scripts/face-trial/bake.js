@@ -175,7 +175,7 @@ const TAME = +opt('--tame', '0'); if (TAME > 0) { const lin = (x) => x <= 0.0404
   log('highlights tamed', n); }
 /* above the hairline (a fixed line in the layout, a little higher at the temples): the real hair, caught grey-blue by the ceiling light,
    made dark brown (what shows between the hair's strands) */
-const HF = opt('--hair-from'); if (HF) { /* the chosen hair's own head shows where to paint hair on the scalp (all heads share the layout): its painted hair is grey-brown, its skin peach */
+const HF = opt('--hair-from'), NOSCALP = process.argv.includes('--no-scalp'); if (NOSCALP) log('scalp left to the hair (Pitwall paints it)'); else if (HF) { /* the chosen hair's own head shows where to paint hair on the scalp (all heads share the layout): its painted hair is grey-brown, its skin peach */
   const HA = H.readHead(HF), ht = H.readTex(HA.A || HA, HF + '_head_d'), HC = (opt('--hair-rgb', '60,44,34')).split(',').map(Number); let sl = 0, sn = 0; const at = (k) => G.sample(ht, (k % N + 0.5) / N, (Math.floor(k / N) + 0.5) / N), chroma = (c) => (c[0] - c[2]) / (c[0] + c[1] + c[2] + 1);
   const mask = new Float32Array(N * N); for (let k = 0; k < N * N; k++) { const u = (k % N + 0.5) / N, v = (Math.floor(k / N) + 0.5) / N; if (v > 0.62 || (v > 0.24 && F.faceW(u, v) > 0.5)) continue; const c = at(k), m = Math.min(1, Math.max(0, (0.125 - chroma(c)) / 0.03)); mask[k] = m; if (m > 0.9) { sl += c[0] + c[1] + c[2]; sn++; } }
   const ml = sl / Math.max(1, sn); let n = 0; for (let k = 0; k < N * N; k++) { const m = mask[k]; if (m <= 0) continue; const c = at(k), t = Math.min(1.5, Math.max(0.5, (c[0] + c[1] + c[2]) / ml)); for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(out[k * 4 + q] * (1 - m) + Math.min(255, HC[q] * t) * m); n++; }

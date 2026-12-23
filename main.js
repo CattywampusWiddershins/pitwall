@@ -395,6 +395,7 @@ ipcMain.handle('engineer:record', devOnly((_e, x) => { try { replays.radio(x); }
 */
 const helmetEd = require('./helmet-editor')({ dataDir });
 const driverModels = require('./driver-models')({ dataDir, findGame: () => helmetEd.findGame() });
+const faceMaker = require('./face-maker')({ dataDir, findGame: () => helmetEd.findGame(), send: (ch, x) => toWindow(ch, x) });
 const trackModels = require('./replay-3d')({ dataDir, findGame: () => helmetEd.findGame() });
 // the editor, for everyone (BETA): helmets, the Sticker maker and My Team car liveries
 const edOpen = (fn) => fn;
@@ -435,6 +436,21 @@ ipcMain.handle('drivers:options', () => driverModels.options());
 ipcMain.handle('swofty:logos', (_e, year) => { const y = Math.trunc(+year); if (!(y >= 2010 && y <= 2024)) return {}; try { const game = helmetEd.findGame(); return game ? require('./swofty').seasonLogos(game, y) : {}; } catch { return {}; } });
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
 ipcMain.handle('drivers:picture', (_e, key) => driverModels.picture(key));
+ipcMain.handle('drivers:face', (_e, which) => driverModels.face(which === 'new' ? 'new' : null));
+ipcMain.handle('drivers:face-set', (_e, patch, which) => driverModels.faceSet(patch, which === 'new' ? 'new' : null));
+// making your face from a video (see face-maker.js)
+ipcMain.handle('face:state', () => faceMaker.state());
+ipcMain.handle('face:begin', () => faceMaker.begin());
+ipcMain.handle('face:frame', (_e, name, bytes) => faceMaker.frame(name, bytes));
+ipcMain.handle('face:points', (_e, v) => faceMaker.points(v));
+ipcMain.handle('face:model', () => faceMaker.model());
+ipcMain.handle('face:model-pic', (_e, file) => faceMaker.modelPic(file));
+ipcMain.handle('face:model-points', (_e, found) => faceMaker.modelPoints(found));
+ipcMain.handle('face:make', (_e, o) => faceMaker.make(o));
+ipcMain.handle('face:keep', () => faceMaker.keep());
+ipcMain.handle('face:drop', () => faceMaker.drop());
+ipcMain.handle('face:stop', () => faceMaker.stop());
+ipcMain.handle('drivers:face-remove', () => driverModels.faceRemove());
 ipcMain.handle('drivers:keep', (_e, key, bytes) => driverModels.keep(key, bytes));
 ipcMain.handle('drivers:tidy', (_e, ends) => Array.isArray(ends) && ends.length > 0 && driverModels.tidy(ends.map(String)));
 ipcMain.handle('editor:save', edOpen((_e, d) => helmetEd.save(d)));

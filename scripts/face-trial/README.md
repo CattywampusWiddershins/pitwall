@@ -96,8 +96,9 @@ drawn by Pitwall's own driver models. Your photos and video stay outside the rep
    stubble into a haze); under the chin, where the video sees mostly shadow, the beard is made from how thick it is on the chin and
    jaw, thinning out down the throat to `--beard-line` (0.79 in the layout) over the neck's own skin. `--strands 1.5` draws it as short
    thin hairs over a thinned wash. `--neck 0.74` paints further down the neck for a video filmed from below (default 0.68); nothing bluer
-   than skin is taken low on the neck (a collar, the wall). Video 2 used `--level 0.15 --despec 1 --even 0.3 --sat 0.95 --beard 1.5
-   --strands 1.5 --tame 0.75 --neck 0.74`.
+   than skin is taken low on the neck (a collar, the wall). The app uses `--level 0.15 --despec 1 --even 0.3 --sat 0.95 --beard 1.5
+   --strands 1.5 --tame 0.75 --neck 0.74 --no-scalp`. `--no-scalp` leaves the scalp to Pitwall: it paints the short hair the chosen
+   hair's own head has painted on its scalp, in the hair's colour, when it draws the face (face.json `scalp: "hair"`), so any hair fits.
    The bake also writes `detail.png`: the game skin's pores, freckles and mottling (its colour over its own blur, `--detail-r` texels),
    not where the game face has its eyes, brows, lips or hair. Pitwall lays it over the colours as strongly as `skinDetail` says
    (face.json, 0 to 3, default 1; the model's `faceDetail` overrides it), and the skin's relief map with it.
@@ -106,3 +107,12 @@ drawn by Pitwall's own driver models. Your photos and video stay outside the rep
    with the skin. Another head's hair is matched through the texture layout, kept as far out from the skin as it was, and
    tinted (`hairColour`).
 7. `preview.js` draws the painted head beside the video from the same cameras.
+
+### In the app (Editor > Drivers > Face > You, dev mode for now)
+
+`face-maker.js` runs steps 1 to 6 for the player: the window reads the video five frames a second (never copied: only the sharp
+frames it uses go to the data folder's `face-making/` while it works), finds the points, the room's white balance (its pale, colourless
+parts) and the hair's and eyes' colours (frames facing the camera). Once on each computer it makes the shape model from the player's own
+game (`face-model/`, about a minute; `log.txt` there has what each step printed). Then `fit-me.js` (the lens found by the fit, every
+sharp frame) and `bake.js`, each a process of its own. The face waits in `face-new/` until it's kept (the one before goes to
+`face-before/`). Not in the installer yet: `src/lib/mediapipe`, `src/face-worker.js` and these scripts are left out (package.json).

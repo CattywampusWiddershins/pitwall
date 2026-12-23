@@ -3,7 +3,7 @@ const fs = require('fs');
 const W = require('path').join(__dirname, '..', '..');
 const src = fs.readFileSync(W + '/helmet-editor.js', 'utf8'), top = src.slice(0, src.indexOf('module.exports = function createHelmetEditor'));
 const names = ['readErp', 'zstdRead', 'zstdWrite', 'zipFolder', 'fragOf', 'lz4Block', 'lz4Compress', 'bc1Decode', 'bc1Encode', 'halve', 'bc3Decode', 'pngEncode', 'half2float', 'crc32'];
-const L = new Function('require', top + '\nreturn {' + names.filter(n => new RegExp('(function|const) ' + n + '\\b').test(top)).join(',') + '};')(require);
+const L = new Function('require', top + '\nreturn {' + names.filter(n => new RegExp('(function|const) ' + n + '\\b').test(top)).join(',') + '};')((m) => require(m.startsWith('./') ? require('path').join(W, m) : m)); /* (its own files: beside it, at the top) */
 if (!L.half2float) L.half2float = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e === 0 ? s * 2 ** -14 * (f / 1024) : e === 31 ? (f ? NaN : s * Infinity) : s * 2 ** (e - 15) * (1 + f / 1024); };
 L.float2half = (v) => { const f = new Float32Array(1), u = new Uint32Array(f.buffer); f[0] = v; const x = u[0], s = (x >>> 16) & 0x8000; let e = ((x >>> 23) & 255) - 127 + 15, m = x & 0x7fffff; if (e <= 0) { if (e < -10) return s; m |= 0x800000; const t = 14 - e; return s | ((m >> t) + ((m >> (t - 1)) & 1)); } if (e >= 31) return s | 0x7c00; return s | (e << 10) | ((m >> 13) + ((m >> 12) & 1)); };
 /* a PNG read (8-bit RGB or RGBA, not interlaced): { w, h, px RGBA } */

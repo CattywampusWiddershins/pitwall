@@ -739,4 +739,4 @@ module.exports = function createHelmetEditor({ dataDir }) {
   return { gameTexture, carNumberTex, load, carLoad, carModel, teamCar, teamCars, classicSlots, carExport, carNumber, findGame, setGame, setTarget, exportMod, list, save, open, remove, exportDesign, importDesign, _bc1Encode: bc1Encode, _bc1Decode: bc1Decode };
 };
 // (the archive reading, for driver-models.js)
-module.exports.lib = { readErp, fragOf, lz4Block, bc3Decode, half2float, NUM_TEAMS };
+module.exports.lib = { readErp, fragOf, lz4Block, bc1Decode, bc3Decode, half2float, NUM_TEAMS };

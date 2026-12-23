@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const { readErp, fragOf, lz4Block, bc3Decode, half2float } = require('./helmet-editor').lib;
+const { readErp, fragOf, lz4Block, bc1Decode, bc3Decode, half2float } = require('./helmet-editor').lib;
 const SW = require('./swofty'); // (add-ons installed with the SWOFTY launcher: older seasons' suits)
 const FD = require('./face-data'); // (the player's own face, made from a video: see face-data.js)
 
@@ -270,21 +270,24 @@ function build(game, spec) {
 
   const all = [own, pattern, S, H, M, common, CS].filter(Boolean); const FMT = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 69: 'bc7', 70: 'bc7', 63: 'bc5', 64: 'bc5', 65: 'bc5', 66: 'bc5' };
   function texture(name, most = 2048) {
-    if (out.tex[name]) return;
-    for (const A of all) {
+    if (out.tex[name]) return; let o = texRaw(name, most); if (!o) return;
+    if (o.fmt === 'bc5') o = { ...o, fmt: 'rgba', data: bc5Decode(o.data, o.w, o.h) };
+    else if (o.fmt === 'bc3' && /hair|lash/.test(name)) o = { ...o, fmt: 'rgba', data: Buffer.from(bc3Decode(o.data, o.w, o.h)) }; // (so the strands can be drawn from smaller copies too)
+    out.tex[name] = { fmt: o.fmt, w: o.w, h: o.h, b: pack(Buffer.from(o.data)) };
+  }
+  /** A texture as it's kept ({ fmt, w, h, data }), the biggest up to `most` across, from the first of the archives that has it. */
+  function texRaw(name, most = 2048, from = all) {
+    for (const A of from) {
       const r = A.E.res.find(x => x.type === 'GfxSurfaceRes' && x.id.endsWith('/' + name + '.tif.image')); if (!r) continue;
-      const h = frag(A, r, 0), fmt = FMT[h.readUInt32LE(8)]; if (!fmt) return; const w0 = h.readUInt32LE(12), h0 = h.readUInt32LE(16);
+      const h = frag(A, r, 0), fmt = FMT[h.readUInt32LE(8)]; if (!fmt) return null; const w0 = h.readUInt32LE(12), h0 = h.readUInt32LE(16);
       const size = (w, hh) => Math.max(1, w / 4) * Math.max(1, hh / 4) * (fmt === 'bc1' ? 8 : 16); let o = null;
       // the bigger sizes are in a file of their own next to the archive
       if (r.frags[2]) try {
         const meta = frag(A, r, 2), m0 = 1 + meta[0], n = meta[m0 + 1], mm = fs.readFileSync(SW.where(game, meta.toString('latin1', 1, m0))); /* (an add-on's suit keeps its own next to it) */
         for (let k = 0; k < n; k++) { const w = w0 << (n - k), hh = h0 << (n - k); if (w > most && k < n - 1) continue; const e = m0 + 6 + 26 * k, of = Number(meta.readBigUInt64LE(e + 1)), pk = Number(meta.readBigUInt64LE(e + 9)), sz = Number(meta.readBigUInt64LE(e + 17)); if (sz !== size(w, hh)) break; const raw = mm.subarray(of, of + pk); o = { fmt, w, h: hh, data: pk === sz ? raw : lz4Block(raw, 0, sz)[0] }; break; }
       } catch { o = null; }
-      o ||= { fmt, w: w0, h: h0, data: frag(A, r, 1).subarray(0, size(w0, h0)) };
-      if (fmt === 'bc5') o = { ...o, fmt: 'rgba', data: bc5Decode(o.data, o.w, o.h) };
-      else if (fmt === 'bc3' && /hair|lash/.test(name)) o = { ...o, fmt: 'rgba', data: Buffer.from(bc3Decode(o.data, o.w, o.h)) }; // (so the strands can be drawn from smaller copies too)
-      out.tex[name] = { fmt: o.fmt, w: o.w, h: o.h, b: pack(Buffer.from(o.data)) }; return;
-    }
+      return o || { fmt, w: w0, h: h0, data: frag(A, r, 1).subarray(0, size(w0, h0)) };
+    } return null;
   }
   /** The numbers in a material: rows of 36 bytes (the name, its size, where its value is), then the values. */
   function matVals(A, nm) {
@@ -345,7 +348,9 @@ function build(game, spec) {
   for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if ((/_(d|n|m|da)$/.test(t) || (k === 'head_cutscene' && /_head_s$/.test(t))) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
   if (!helmet) for (const t of out.mats.eye_shadow || []) need.add(t);
   if (cup) { out.cup = {}; for (const [k, t] of Object.entries(out.mats)) if (k.startsWith('trophy_')) { out.cup[/_main_a$/.test(k) ? 'trophy' : /_detail_a$/.test(k) ? 'trophy_plate' : 'trophy_ribbon'] = t; for (const x of t) if (/_[dn]$/.test(x)) need.add(x); } }
-  if (skin) for (const t of out.mats.head_cutscene || []) if (/_head_d$/.test(t)) { const T = faced.skin(spec.faceDetail ?? faced.skinDetail); out.tex[t] = { fmt: 'rgba', w: T.w, h: T.h, b: pack(Buffer.from(T.data)) }; } // (the face's own colours)
+  // (the face's own colours; with the hair painted on the scalp as the hair's own head has it, when the face leaves that to the hair)
+  const scalp = () => { if (!faced.scalp) return null; const A = hairOf === who ? H : at(`${HEADS}/${hairOf}.erp`, false), o = A && texRaw(hairOf + '_head_d', 2048, [A]); return o?.fmt === 'bc1' ? { key: hairOf + o.w, w: o.w, h: o.h, data: bc1Decode(o.data, o.w, o.h) } : null; };
+  if (skin) for (const t of out.mats.head_cutscene || []) if (/_head_d$/.test(t)) { const T = faced.skin(spec.faceDetail ?? faced.skinDetail, faced.skinTone, faced.scalp ? { of: hairOf, get: scalp, colour: spec.faceHairColour?.[0] || faced.hairColour?.[0] || null } : null); out.tex[t] = { fmt: 'rgba', w: T.w, h: T.h, b: pack(Buffer.from(T.data)) }; } // (the face's own colours)
   for (const t of need) texture(t, /_head_s$/.test(t) ? 1024 : 2048); // (how shiny the head is: needn't be sharp)
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
   if (skin && M && (spec.faceHairColour || faced.hairColour)) { const c = spec.faceHairColour || faced.hairColour, K = ['me_MatBaseColour', 'me_MatBaseColour1', 'me_MatBaseColour2'];
@@ -394,19 +399,34 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     return new Promise((ok, no) => { const id = ++n; wait.set(id, { ok, no, game, spec }); worker.postMessage({ id, game, spec }); });
   }
   const dir = () => path.join(dataDir(), 'editor', 'drivers'); const fileOf = (key) => /^[\w~.-]{3,160}$/.test(key) ? path.join(dir(), key + '.webp') : null;
+  const faceDirOf = (which) => FD.faceDir(dataDir()) + (which === 'new' ? '-new' : ''); // (your face, or the one just made and not kept yet)
   return {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim, faceDir: spec?.face ? FD.faceDir(dataDir()) : null, faceHair: spec?.faceHair || null, faceHairColour: Array.isArray(spec?.faceHairColour) && spec.faceHairColour.length <= 3 && spec.faceHairColour.every(c => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) ? spec.faceHairColour : null, faceDetail: Number.isFinite(spec?.faceDetail) ? Math.max(0, Math.min(3, spec.faceDetail)) : null };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim, faceDir: spec?.face ? faceDirOf(spec.face) : null, faceHair: spec?.faceHair || null, faceHairColour: Array.isArray(spec?.faceHairColour) && spec.faceHairColour.length <= 3 && spec.faceHairColour.every(c => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) ? spec.faceHairColour : null, faceDetail: Number.isFinite(spec?.faceDetail) ? Math.max(0, Math.min(3, spec.faceDetail)) : null };
       if ([s.head, s.suit, s.design, s.trophy, s.faceHair, ...s.caps].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
+    /** Your face (made from a video, in the data folder's face/): its settings, or face: null when there's none. */
+    face(which) { const d = faceDirOf(which); try { const J = JSON.parse(fs.readFileSync(path.join(d, 'face.json'), 'utf8')); if (!FD.loadFace(d)) return { ok: true, face: null };
+      return { ok: true, face: { base: J.base, made: J.made || null, hair: J.hair || J.base, hairColour: J.hairColour || null, eyeColour: J.eyeColour || null, skinDetail: Number.isFinite(J.skinDetail) ? J.skinDetail : 1, skinTone: Number.isFinite(J.skinTone) ? J.skinTone : 0 } }; } catch { return { ok: true, face: null }; } },
+    /** Changes your face's settings: hair (a head's name), hairColour ([[r, g, b]], linear 0 to 1; null: the hair's own), eyeColour ([r, g, b]), skinDetail (0 to 3), skinTone (-1 to 1). */
+    faceSet(patch, which) { const d = faceDirOf(which), f = path.join(d, 'face.json'), p = patch || {}, col = (c) => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1);
+      let J; try { J = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { ok: false, error: 'No face yet' }; }
+      if ('hair' in p) { if (p.hair && !okName(p.hair)) return { ok: false, error: 'Bad request' }; J.hair = p.hair || J.base; }
+      if ('hairColour' in p) { if (p.hairColour && !(Array.isArray(p.hairColour) && p.hairColour.length >= 1 && p.hairColour.length <= 3 && p.hairColour.every(col))) return { ok: false, error: 'Bad request' }; if (p.hairColour) J.hairColour = p.hairColour; else delete J.hairColour; }
+      if ('eyeColour' in p) { if (p.eyeColour && !col(p.eyeColour)) return { ok: false, error: 'Bad request' }; if (p.eyeColour) J.eyeColour = p.eyeColour; else delete J.eyeColour; }
+      if ('skinDetail' in p) { if (!Number.isFinite(p.skinDetail)) return { ok: false, error: 'Bad request' }; J.skinDetail = Math.max(0, Math.min(3, p.skinDetail)); }
+      if ('skinTone' in p) { if (!Number.isFinite(p.skinTone)) return { ok: false, error: 'Bad request' }; J.skinTone = Math.max(-1, Math.min(1, p.skinTone)); }
+      const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(J)); fs.renameSync(tmp, f); return this.face(which); },
+    /** Puts your face away (kept as face-removed, the one before it gone), so a mistake can still be undone by hand. */
+    faceRemove() { const d = FD.faceDir(dataDir()), old = d + '-removed'; try { if (!fs.existsSync(d)) return { ok: true }; fs.rmSync(old, { recursive: true, force: true }); fs.renameSync(d, old); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; } },
     /** A finished picture, as bytes, or null. */
     picture(key) { const f = fileOf(String(key)); try { return f ? fs.readFileSync(f) : null; } catch { return null; } },
     keep(key, bytes) { const f = fileOf(String(key)); if (!f) return false; fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(f, Buffer.from(bytes)); return true; },
     /** Throws away the drivers' pictures made with other settings than these (the ends of their names). */
-    tidy(ends) { try { for (const f of fs.readdirSync(dir())) if (f.endsWith('.webp') && !f.startsWith('car~') && !ends.some(x => f.endsWith(`${x}.webp`))) fs.rmSync(path.join(dir(), f), { force: true }); } catch { } return true; },
+    tidy(ends) { try { for (const f of fs.readdirSync(dir())) if (f.endsWith('.webp') && !f.startsWith('car~') && !f.startsWith('hair~') && !ends.some(x => f.endsWith(`${x}.webp`))) fs.rmSync(path.join(dir(), f), { force: true }); } catch { } return true; },
     clear() { try { fs.rmSync(dir(), { recursive: true, force: true }); } catch { } return true; },
   };
 };

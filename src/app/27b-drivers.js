@@ -153,16 +153,17 @@ const _dmLogo = new Map(); const dmLogoKey = (u) => { if (!u) return ''; if (!_d
 function dmSpec(c, id, s, with_ = null) {
   if (!DM.opt) return null; const T = dmTeam(c, s, id); if (!T) return null;
   const L = with_ || dmCfg().list?.[bodyKey(c, id)] || {}; if (L.off) return null;
-  const head = L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id), T.year);
+  const mine = id === PLAYER && L.head === 'me' ? dmMine() : null; // (your own face, made from a video: on your driver only)
+  const head = mine ? mine.base : L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id), T.year);
   // (an add-on's face: most have no hair, so the team's cap unless the driver's switch says otherwise)
-  const cap = !!head && (L.cap ?? (DM_CAPS.has(head) || dmOld(head))), su = dmSuit(c, T.t, T.year, dmName(c, id));
+  const cap = !!head && (L.cap ?? (!mine && (DM_CAPS.has(head) || dmOld(head)))), su = dmSuit(c, T.t, T.year, dmName(c, id));
   // (an older season's, or a painted suit: where else the cap can come from, and its colour when from nowhere)
-  return { head, cap, ...su, ...(cap && (T.year <= 2024 || !su.suit) ? { caps: dmCaps(c, T.t, T.year, su.suit), capColor: su.colors?.[0] || T.t.color || '#5E6A82' } : {}) };
+  return { head, ...(mine ? { face: dmMineSig(mine) } : {}), cap, ...su, ...(cap && (T.year <= 2024 || !su.suit) ? { caps: dmCaps(c, T.t, T.year, su.suit), capColor: su.colors?.[0] || T.t.color || '#5E6A82' } : {}) };
 }
 const dmTurned = (pose, kind) => dmCfg().turn?.[`${kind === 'head' ? 'head' : 'full'}|${pose}`]; // (a graphic's pose is turned as the full body is)
 const dmLook = (pose, kind) => `v${DM_V}${dmHash(JSON.stringify([dmLightNow(), dmTurned(pose, kind) ?? null]))}`;
 /** A picture's name: who, in what, in which pose ('full' or 'head' of it), in the light and turned as they are now. */
-const dmKey = (sp, pose, kind, cup) => [(sp.head || 'helmet') + (sp.cap ? '-cap' + (sp.caps ? dmHash(sp.caps.join() + sp.capColor) : '') : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', '') + (dmHolding(sp, pose, cup).trophy || '').replace(/^trophy_(country_career_champion_)?|_a$/g, '').replace(/^(?=.)/, '-'), kind, dmLook(pose, kind)].join('~');
+const dmKey = (sp, pose, kind, cup) => [(sp.face ? 'me' + sp.face : sp.head || 'helmet') + (sp.cap ? '-cap' + (sp.caps ? dmHash(sp.caps.join() + sp.capColor) : '') : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', '') + (dmHolding(sp, pose, cup).trophy || '').replace(/^trophy_(country_career_champion_)?|_a$/g, '').replace(/^(?=.)/, '-'), kind, dmLook(pose, kind)].join('~');
 
 // ---- the pictures
 /** Reads once what the game (or, on a phone, the computer) has. */
@@ -172,7 +173,7 @@ function dmOptions() {
     DM.optWait = null; if (!r?.ok) { DM.err = r; return null; }
     r.old ||= {}; r.byName = {}; r.oldBy = {}; for (const h of r.heads) if (!dmIsMade(h) && !r.old[h]) r.byName[dmPlain(h.replace(/_malerig$/, '').replace(/-jr$/, 'jr'))] = h;
     for (const [h, o] of Object.entries(r.old)) for (const k of o.k || []) (r.oldBy[k] ||= []).push(h); // (an add-on's faces, by whose they are)
-    DM.opt = r; DM.err = null; return r;
+    DM.opt = r; DM.err = null; return dmMineRead().then(() => r);
   }).catch(() => { setTimeout(() => { DM.optWait = null; }, 15000); return null; });
 }
 /**
@@ -282,7 +283,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim, face: !!sp.face, faceHair: sp.faceHair || null, faceHairColour: sp.faceHairColour || null, faceDetail: Number.isFinite(sp.faceDetail) ? sp.faceDetail : null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim, face: sp.face === 'new' ? 'new' : !!sp.face, faceHair: sp.faceHair || null, faceHairColour: sp.faceHairColour || null, faceDetail: Number.isFinite(sp.faceDetail) ? sp.faceDetail : null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -523,7 +524,7 @@ function dmTabMount(root) {
   dmBuild();
 }
 function dmBuild() {
-  const c = career(); if (DMT.career !== c.id) { DMT.career = c.id; DMT.id = PLAYER; DMT.year = null; }
+  const c = career(); if (DMT.career !== c.id) { DMT.career = c.id; DMT.id = PLAYER; DMT.year = null; } DMT.hairRun = null; const own = { hair: dmHairPage, make: dmMakePage, making: dmMakingPage, check: dmCheckPage }[DMT.page]; if (own) return own();
   const poses = DMT.page === 'poses', range = (k, n, min, max) => `<div class="he-prow"><span>${n}</span><input type="range" data-dmlight="${k}" min="${min}" max="${max}" step="1"><span class="v" data-dmlv="${k}"></span></div>`;
   DM.tab.innerHTML = `<div class="dm-ed ${poses ? 'dm-poses' : ''}">
     ${poses ? '' : `<section class="panel he-panel"><div class="he-ph"><span class="label">Driver</span></div><div class="he-pb"><input class="he-search" id="dm-find" placeholder="Find a driver" value="${esc(DMT.find)}"><div id="dm-list"></div></div></section>`}
@@ -532,7 +533,7 @@ function dmBuild() {
       <div class="he-msg" id="dm-msg"></div><div class="he-foot dm-foot"><span class="he-hint" id="dm-hint"></span><button class="btn sm" data-dm="straight" title="Back to the face looking at the camera">Reset angle</button></div></section>
     ${poses ? `<section class="panel he-panel dm-plist"><div class="he-ph"><span class="label">Poses</span><button class="btn sm" data-dm="back">Back to the drivers</button></div><div class="he-pb"><div class="dm-ph"><span></span>${DM_USES.map(([, n, tip]) => `<b title="${esc(tip)}">${n}</b>`).join('')}</div><div id="dm-poses"></div></div><div class="he-ph he-bt"><span class="muted he-small">Every driver shares these. Tick as many as you like: each driver gets one of the ticked ones at random, and “Make the whole grid” deals them out again. Wins, titles and poles pick one of theirs at random. A win has that race’s trophy, and a title the drivers’ one.</span></div></section>`
     : `<section class="panel he-panel"><div class="he-ph"><span class="label">Face</span><span class="muted he-small" id="dm-face"></span></div><div class="he-pb dm-facebox"><div class="he-row"><button class="btn sm" data-dm="prev" title="Previous face">‹</button><button class="btn sm" data-dm="next" title="Next face">›</button><button class="btn sm ghost" data-dm="auto" id="dm-auto">Automatic</button></div><input class="he-search" id="dm-ffind" placeholder="Find a face" value="${esc(DMT.faces)}"><div id="dm-faces"></div></div>
-      <div class="he-ph he-bt"><label class="he-chk"><input type="checkbox" id="dm-cap"> Wears the team cap</label></div><div class="he-pb dm-part" id="dm-design"></div>
+      <div class="he-ph he-bt"><label class="he-chk"><input type="checkbox" id="dm-cap"> Wears the team cap</label></div><div id="dm-mine"></div><div class="he-pb dm-part" id="dm-design"></div>
       ${r3Can() ? '<div id="dm-helmet"></div>' : ''}<div class="he-ph he-bt"><span class="label">Light, for every driver</span><button class="btn sm ghost" data-dm="light0">Reset</button></div><div class="he-pb dm-part">${range('bright', 'Brightness', -50, 50)}${range('contrast', 'Contrast', -50, 50)}${range('colour', 'Colour', -50, 50)}${range('warm', 'Warmth', -50, 50)}${range('side', 'Side', -100, 100)}</div>
       <div class="he-ph he-bt"><button class="btn" data-dm="poses" style="flex:1">Poses…</button></div></section>`}</div>
     <div class="he-bottom"><label class="he-chk"><input type="checkbox" id="dm-on"> <b>Show these in Pitwall</b> <span class="muted he-small">in place of the drivers’ own pictures</span></label>
@@ -555,7 +556,7 @@ function dmPanels() {
   const c = career(), q = (x) => DM.tab.querySelector(x), L = dmChoice(); if (DMT.page === 'poses') dmPoseList(); else { dmList(); dmFaces(); }
   const sp = dmSpec(c, DMT.id, dmSeasonShown(), { ...L, off: false }); q('#dm-hint').textContent = `${dmPoseName(dmShown())} · drag to turn: every ${DMT.zoom === 'head' ? 'profile' : 'full-body'} picture in this pose uses this angle`;
   q('#dm-on').checked = !!dmCfg().on; q('#dm-off').checked = !!L.off; DM.tab.querySelectorAll('[data-dmzoom]').forEach(b => b.classList.toggle('on', b.dataset.dmzoom === DMT.zoom)); dmYears(c, sp); if (DMT.page === 'poses') return; dmLights();
-  q('#dm-cap').checked = !!sp?.cap; q('#dm-cap').disabled = !sp?.head; q('#dm-face').textContent = sp ? dmHeadName(sp.head) : '';
+  q('#dm-cap').checked = !!sp?.cap; q('#dm-cap').disabled = !sp?.head; q('#dm-face').textContent = sp ? (sp.face ? 'Your face' : dmHeadName(sp.head)) : ''; dmMinePanel(sp);
   q('#dm-auto').classList.toggle('on', !L.head); q('#dm-auto').title = dmHeadOf(dmName(c, DMT.id)) ? 'Their own face' : 'The game has no face for this driver: a black helmet';
   dmHelmets(L);
   // My Team's suit: one of the game's patterns, in its colours
@@ -585,9 +586,10 @@ function dmList() {
 const dmFaceList = () => ['helmet', ...DM.opt.heads.filter(h => !dmIsMade(h) && !dmOld(h)).sort(), ...DM.opt.heads.filter(dmOld).sort((a, b) => dmHeadName(a).localeCompare(dmHeadName(b))), ...DM.opt.heads.filter(dmIsMade)];
 function dmFaces() {
   const cur = dmChoice().head || dmHeadOf(dmName(career(), DMT.id)) || 'helmet', f = dmPlain(DMT.faces);
-  const row = (h) => `<button class="dm-who ${h === cur ? 'on' : ''}" data-face="${h}"><span>${esc(dmHeadName(h === 'helmet' ? null : h))}</span></button>`; const all = dmFaceList().filter(h => !f || dmPlain(dmHeadName(h === 'helmet' ? null : h)).includes(f));
+  const row = (h) => `<button class="dm-who ${h === cur ? 'on' : ''}" data-face="${h}"><span>${h === 'me' ? 'Your face' : esc(dmHeadName(h === 'helmet' ? null : h))}</span></button>`; const all = dmFaceList().filter(h => !f || dmPlain(dmHeadName(h === 'helmet' ? null : h)).includes(f));
   const part = (n, L) => L.length ? `<div class="he-group"><span class="label">${n}</span></div>${L.map(row).join('')}` : '';
-  const el = DM.tab.querySelector('#dm-faces'), top = el.scrollTop; el.innerHTML = (all.includes('helmet') ? row('helmet') : '') + part('Made-up faces', all.filter(dmIsMade)) + part('Real drivers', all.filter(h => h !== 'helmet' && !dmIsMade(h) && !dmOld(h))) + part('Older faces, from add-ons', all.filter(dmOld)); el.scrollTop = top;
+  const el = DM.tab.querySelector('#dm-faces'), top = el.scrollTop; const me = DMT.id === PLAYER && DEV_MODE && !f ? `<div class="he-group"><span class="label">You</span></div>${dmMine() ? row('me') : ''}<button class="dm-who" data-dm="make"><span class="muted">${dmMine() ? 'Make a new one from a video…' : 'Make your face from a video…'}</span></button>` : '';
+  el.innerHTML = me + (all.includes('helmet') ? row('helmet') : '') + part('Made-up faces', all.filter(dmIsMade)) + part('Real drivers', all.filter(h => h !== 'helmet' && !dmIsMade(h) && !dmOld(h))) + part('Older faces, from add-ons', all.filter(dmOld)); el.scrollTop = top;
 }
 /** Reads and shows the driver being dressed (the last one asked for wins). */
 async function dmShow() {
@@ -604,7 +606,10 @@ function dmPaint() {
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const g = cv.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(DM.R.domElement, 0, 0);
 }
 async function dmClick(e) {
-  const t = e.target.closest('[data-dm],[data-who],[data-face],[data-dmzoom],[data-pose]'); if (!t) return;
+  const t = e.target.closest('[data-dm],[data-who],[data-face],[data-dmzoom],[data-pose],[data-mhc],[data-mec],[data-hair]'); if (!t) return;
+  if (t.dataset.mhc) { dmMineSet({ hairColour: [t.dataset.mhc.split(',').map(Number)] }); return; }
+  if (t.dataset.mec) { dmMineSet({ eyeColour: t.dataset.mec.split(',').map(Number) }); return; }
+  if (t.dataset.hair) { if (t.dataset.hair !== dmFaceNow()?.hair) dmMineSet({ hair: t.dataset.hair }); return; }
   if (t.dataset.who) { DMT.id = t.dataset.who; DMT.year = null; dmPanels(); dmShow(); return; }
   if (t.dataset.face) { const f = t.dataset.face; dmChoose({ head: f === (dmHeadOf(dmName(career(), DMT.id)) || 'helmet') ? undefined : f }); return; }
   if (t.dataset.dmzoom) { DMT.zoom = t.dataset.dmzoom; dmPanels(); dmShow(); return; }
@@ -614,10 +619,16 @@ async function dmClick(e) {
   if (a === 'auto') dmChoose({ head: undefined });
   if (a === 'straight' && DM.cur) { const d = dmSet(); if (d.turn) delete d.turn[`${DMT.zoom}|${DM.cur.pose}`]; dmPaint(); dmChanged(); }
   if (a === 'light0') { delete dmSet().light; dmLights(); dmPaint(); dmChanged(); }
-  if (a === 'poses' || a === 'back') { DMT.page = a === 'poses' ? 'poses' : 'driver'; DMT.pose = null; dmBuild(); }
+  if (a === 'poses' || a === 'back') { DMT.page = a === 'poses' ? 'poses' : DMT.page === 'hair' && DMT.which === 'new' ? 'check' : 'driver'; if (DMT.page === 'driver') DMT.which = null; DMT.pose = null; dmBuild(); }
   if (a === 'game') { const r = await edApi().pickGame(); if (r?.ok) { DM.opt = null; dmTabMount(ED.root); } else if (r?.error) toast(r.error); }
   if ((a === 'save-full' || a === 'save-head') && DM.cur) { const cv = await dmStill(DM.cur, a.slice(5)); const b = await new Promise(r => cv.toBlob(r, 'image/png')); if (await edApi().savePng(new Uint8Array(await b.arrayBuffer()), dmName(career(), DMT.id) + (a === 'save-head' ? ' profile' : ''))) toast('Picture saved'); }
   if (a === 'grid') dmGrid();
+  if (a === 'hair' && dmFaceNow()) { DMT.page = 'hair'; dmBuild(); }
+  if (a === 'make-stop') { DMF.stopped = true; dmMaker()?.stop(); }
+  if (a === 'make-keep') dmMakeKeep();
+  if (a === 'make-again') { await dmMaker()?.drop(); dmMakeReset(); DMT.page = 'make'; dmBuild(); }
+  if (a === 'mine-off') confirmBox('Remove your face?', 'Your driver goes back to the face picked for them. The face is put aside in Pitwall’s data folder (face-removed) until you make another.', 'Remove', async () => { const r = await dmApi().faceRemove(); if (!r?.ok) { toast(r?.error || 'Couldn’t remove your face'); return; } DM.face = null; dmChoose({ head: undefined }); });
+  if (a === 'make') dmMake();
 }
 function dmChange(e) {
   const t = e.target, c = career();
@@ -630,10 +641,262 @@ function dmChange(e) {
   if (t.id === 'dm-on') { dmSet().on = t.checked; store.save(); toast(t.checked ? 'Drivers now wear their team’s suit across Pitwall' : 'Back to the drivers’ own pictures'); }
   if (t.id === 'dm-off') dmChoose({ off: t.checked || undefined });
   if (t.id === 'dm-pattern') { c.myTeam.suit = t.value; store.save(); dmPanels(); dmShow(); }
+  if (t.dataset.mine) dmMineSet({ [t.dataset.mine]: t.dataset.mine === 'skinTone' ? -t.value : +t.value });
+  if (t.matches('[data-mhcc]')) dmMineSet({ hairColour: [dmLinear(t.value)] });
+  if (t.matches('[data-mecc]')) dmMineSet({ eyeColour: dmLinear(t.value) });
 }
 /** Makes the latest season's whole grid, so every page has its pictures ready, and turns them on. */
 async function dmGrid() {
   if (DMT.busy) return; DMT.busy = 1; const c = career(), s = latestSeason(), ids = gridIds(s), st = (t) => { const x = DM.tab.querySelector('#dm-status'); if (x) x.textContent = t; }; dmSet().on = true; if (dmUse('full').length > 1 || dmUse('head').length > 1) dmSet().roll = (dmCfg().roll || 0) + 1; store.save(); dmPanels(); let bad = 0; // (each driver's pose is drawn again)
   for (const [i, d] of ids.entries()) { st(`${dmName(c, d)} (${i + 1} of ${ids.length})`); if (!await modelPicReady(c, d, s) && !dmCfg().list?.[bodyKey(c, d)]?.off) bad++; }
   DMT.busy = 0; st(''); toast(bad ? `The grid is ready, except ${plural(bad, 'driver')}` : 'The whole grid is ready');
+}
+
+// ---- your face
+/*
+  Made from a video of you turning round (see the face maker): a head shaped and painted to match yours, worn by your
+  driver only, and kept in Pitwall's data folder (face/), never anywhere else. Its hair can be any face's in the game (moved
+  to your head's shape), in any colour; the eyes take their colour, and the skin can be made lighter or darker and its
+  pores stronger or softer.
+*/
+const DM_HAIRC = [[[0.012, 0.010, 0.009], 'Black'], [[0.045, 0.030, 0.022], 'Dark brown'], [[0.10, 0.07, 0.053], 'Brown'], [[0.21, 0.13, 0.075], 'Light brown'], [[0.46, 0.32, 0.16], 'Blond'], [[0.30, 0.09, 0.035], 'Red'], [[0.30, 0.29, 0.28], 'Grey']];
+const DM_EYEC = [[[0.24, 0.25, 0.255], 'Grey'], [[0.10, 0.20, 0.38], 'Blue'], [[0.11, 0.19, 0.09], 'Green'], [[0.20, 0.14, 0.05], 'Hazel'], [[0.09, 0.04, 0.015], 'Brown'], [[0.03, 0.015, 0.008], 'Dark brown']];
+/** Your face, when there's one the game can draw: { base, made, hair, hairColour, eyeColour, skinDetail, skinTone }, else null. */
+const dmMine = () => (DM.face && DM.opt?.heads.includes(DM.face.base) ? DM.face : null);
+const dmMineSig = (f) => dmHash(JSON.stringify([f.made, f.hair, f.hairColour, f.eyeColour, f.skinDetail, f.skinTone]));
+async function dmMineRead() { try { DM.face = (await dmApi().face?.())?.face || null; } catch { DM.face = null; } return DM.face; }
+/** A colour as light (0 to 1) as the screen shows it (#rrggbb), and back. */
+const dmSrgb = (c) => '#' + c.map(x => Math.max(0, Math.min(255, Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)))).toString(16).padStart(2, '0')).join('');
+const dmLinear = (h) => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return +(v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)).toFixed(4); });
+/** Changes your face (hair, hairColour, eyeColour, skinDetail, skinTone) and shows it. */
+async function dmMineSet(patch) {
+  const nu = DMT.which === 'new', r = await dmApi().faceSet(patch, nu ? 'new' : undefined); if (!r?.ok) { toast(r?.error || 'Couldn’t change your face'); return; } if (nu) DMF.face = r.face; else { DM.face = r.face; DM.pics.clear(); }
+  if (!DM.tab?.isConnected || ED.tab !== 'driver') return; if (DMT.page === 'hair' || DMT.page === 'check') dmBuild(); else { dmPanels(); dmShow(); }
+}
+/** The face being set: the one just made (while you check it), else yours. */
+const dmFaceNow = () => (DMT.which === 'new' ? DMF.face : dmMine());
+/** Your driver wearing it (null: they haven't raced for a team yet). */
+function dmFaceSpec() {
+  const f = dmFaceNow(); if (!f) return null; const sp = dmSpec(career(), PLAYER, dmSeasonShown(), { ...dmChoice(), head: undefined, cap: false, off: false }); if (!sp) return null;
+  return { ...sp, head: f.base, face: DMT.which === 'new' ? 'new' : dmMineSig(f), cap: false };
+}
+/** Colour swatches (k: what a click sets), the one in use marked, and any other colour. */
+function dmSwatches(k, L, cur) {
+  const same = (a, b) => Array.isArray(a) && a.every((x, i) => Math.abs(x - b[i]) < 0.002);
+  return '<div class="dm-sw">' + L.map(([c, n]) => '<button data-' + k + '="' + c.join(',') + '" title="' + n + '" aria-label="' + n + '" style="background:' + dmSrgb(c) + '" class="' + (same(cur, c) ? 'on' : '') + '"></button>').join('') + '<label class="btn sm ghost" title="Any colour">Other…<input type="color" data-' + k + 'c value="' + dmSrgb(cur || L[0][0]) + '"></label></div>';
+}
+const dmMineRow = (n, body) => '<div class="dm-mrow"><span class="muted he-small">' + n + '</span>' + body + '</div>';
+const dmHairName = (h) => esc(dmHeadName(h)) + '’s';
+const dmRange = (k, a, b, min, max, step, v) => '<div class="he-row"><span class="muted he-small">' + a + '</span><input type="range" class="dm-grow" data-mine="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '"><span class="muted he-small">' + b + '</span></div>';
+const dmSkinRows = (f) => dmMineRow('Skin', dmRange('skinTone', 'lighter', 'darker', -1, 1, 0.05, -f.skinTone)) + dmMineRow('Skin detail', dmRange('skinDetail', 'smooth', 'pores', 0, 3, 0.1, f.skinDetail));
+function dmMinePanel(sp) {
+  const el = DM.tab.querySelector('#dm-mine'); if (!el) return; const f = sp?.face && dmMine(); el.closest('section')?.classList.toggle('dm-scroll', !!f); if (!f) { el.innerHTML = ''; return; }
+  const made = f.made ? 'made ' + new Date(f.made).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', from a video' : 'from a video';
+  el.innerHTML = '<div class="he-ph he-bt"><span class="label">Your face</span><span class="muted he-small">' + esc(made) + '</span></div><div class="he-pb dm-part dm-mine">'
+    + dmMineRow('Hair', '<div class="he-row"><span class="dm-grow">' + dmHairName(f.hair) + '</span><button class="btn sm" data-dm="hair">Change…</button></div>')
+    + dmMineRow('Hair colour', dmSwatches('mhc', DM_HAIRC, f.hairColour?.[0] || null)) + dmMineRow('Eyes', dmSwatches('mec', DM_EYEC, f.eyeColour))
+    + dmSkinRows(f) + '<div class="he-row dm-mbtn"><button class="btn sm" data-dm="make">New video…</button><button class="btn sm ghost" data-dm="mine-off">Remove</button></div></div>';
+}
+/** Every hair that can go on your face: the one you wear, the real drivers', then the made-up faces' (a man's or a woman's, as yours is). */
+function dmHairs(f) {
+  const all = DM.opt.heads.filter(h => !dmOld(h) && !DM_CAPS.has(h) && (!dmIsMade(h) || h[0] === f.base[0]));
+  return [...new Set([f.hair, ...all.filter(h => !dmIsMade(h)).sort((a, b) => dmHeadName(a).localeCompare(dmHeadName(b))), ...all.filter(dmIsMade)])];
+}
+/** The hair page: every hair on your face, a click wears it. The pictures are made one at a time and kept. */
+function dmHairPage() {
+  const f = dmFaceNow(); if (!f) { DMT.page = DMT.which === 'new' ? 'make' : 'driver'; return dmBuild(); } const L = dmHairs(f);
+  DM.tab.innerHTML = '<div class="dm-ed"><section class="panel he-panel dm-dim"><div class="he-ph"><span class="label">Driver</span></div><div class="he-pb"><div class="dm-who on"><span>' + esc(dmName(career(), PLAYER)) + '</span></div></div></section>'
+    + '<section class="panel he-view dm-hairs" id="dm-view"><div class="dm-hh"><span class="label">Hair</span><span class="muted he-small">every hair in F1 25, on your face · ' + L.length + ' styles</span></div><div class="dm-hgrid">'
+    + L.map(h => '<button class="dm-hcell ' + (h === f.hair ? 'on' : '') + '" data-hair="' + h + '"><span class="dm-himg" data-hk="' + h + '"><span class="spinner"></span></span><span class="dm-hname">' + dmHairName(h) + '</span></button>').join('') + '</div></section>'
+    + '<section class="panel he-panel"><div class="he-ph"><span class="label">Hair</span><button class="btn sm" data-dm="back">' + (DMT.which === 'new' ? 'Back' : 'Back to the drivers') + '</button></div><div class="he-pb dm-mine">'
+    + dmMineRow('Style', '<span>' + dmHairName(f.hair) + '</span>') + dmMineRow('Colour', dmSwatches('mhc', DM_HAIRC, f.hairColour?.[0] || null))
+    + '<p class="muted he-small">Any face’s hair fits yours: Pitwall moves it to your head’s shape. These pictures are made once, then kept.</p></div></section></div>';
+  dmHairShots(L, f);
+}
+async function dmHairShots(L, f) {
+  const run = DMT.hairRun = {}, live = () => run === DMT.hairRun && DM.tab?.isConnected, tag = dmHash(JSON.stringify([4, f.made, f.base, f.hairColour]));
+  const sp = dmFaceSpec(); if (!sp) return;
+  const put = (h, u) => { const el = DM.tab.querySelector('[data-hk="' + h + '"]'); if (el) el.innerHTML = u ? '<img src="' + u + '" alt="">' : '<span class="muted he-small">Couldn’t draw it</span>'; };
+  const todo = []; for (const h of L) { const u = await dmOne('hair~' + tag + '~' + h).catch(() => null); if (!live()) return; if (u) put(h, u); else todo.push(h); }
+  for (const h of todo) {
+    const key = 'hair~' + tag + '~' + h; let u = null;
+    try {
+      u = await dmQueue(async () => {
+        if (!live()) return null; const M = await dmModel({ ...dmHolding(sp, DM_POSE, null), faceHair: h }); try {
+          const turn = -0.9 * M.look + 0.6, s = document.createElement('canvas'); dmDraw(M, 512, 512, { h: 0.33, y: M.top - 0.12, x: dmHeadX(M, turn), turn }); s.width = s.height = 256; const g = s.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(DM.R.domElement, 0, 0, 256, 256); /* (the head at three-quarters, the hair's shape plain) */
+          const b = await new Promise(r => s.toBlob(r, 'image/webp', 0.85)); await dmApi().keep(key, new Uint8Array(await b.arrayBuffer())); const x = dmUrl(b); (DM.urls ||= new Map()).set(key, x); return x;
+        } finally { M.dispose(); }
+      });
+    } catch (e) { console.warn('hair picture', h, e.message); }
+    if (!live()) return; put(h, u);
+  }
+}
+
+// ---- making your face from a video
+/*
+  Three screens: how to film it, with the video dropped in (make); the steps while it's made (making); then does it look
+  like you (check): your video beside the new face from the same side, its eyes, hair and skin to set, and keep it or try
+  another video. The video is read here, frame by frame, and never copied: the frames used and the points found on them
+  go to face-maker.js, which fits and paints the head. The light's colour comes from the room's greys, the hair's and
+  eyes' from the frames that face the camera.
+*/
+const DMF = { run: 0 };
+const dmMaker = () => dmApi()?.maker || null;
+function dmMakeReset() { DMF.run++; for (const k of ['made', 'face', 'check', 'at', 'frames', 'info', 'step', 'pct', 'text', 'found', 'err', 'eyeName', 'busy', 'stopped', 'needModel', 'shot']) DMF[k] = null; DMF.model?.dispose(); DMF.model = null; DMF.modelKey = null; DMT.which = null; }
+/** Opens the maker where it is: the steps while it's working, the check while a face waits (one made before Pitwall closed too, without its video), else the start. */
+async function dmMake() {
+  if (!DMF.busy && !DMF.made && (await dmMaker()?.state())?.waiting) { const face = (await dmApi().face('new'))?.face; if (face) Object.assign(DMF, { face, made: { frames: [] }, check: [-60, -45, -30, -15, 0, 15, 30, 45, 60].map(yaw => ({ t: null, yaw })), at: 6, yaws: [-60, 60], info: { name: '' } }); }
+  DMT.page = DMF.busy ? 'making' : DMF.made && DMF.face ? 'check' : 'make'; if (DMT.page !== 'make') DMT.which = 'new'; else DMT.which = null; dmBuild(); }
+/** Finds the faces in a picture (an ImageBitmap, handed over): { ok, w, h, faces: [{ pts, box }] }. */
+function dmFinder() {
+  if (!DMF.fw) { DMF.fw = new Worker('face-worker.js'); DMF.fn = 0; DMF.fwait = new Map(); DMF.fw.onmessage = (e) => { const w = DMF.fwait.get(e.data.id); if (w) { DMF.fwait.delete(e.data.id); w(e.data); } }; }
+  return (bitmap) => new Promise((ok) => { const id = ++DMF.fn; DMF.fwait.set(id, ok); DMF.fw.postMessage({ id, bitmap }, [bitmap]); });
+}
+const dmBiggest = (r) => (r?.ok ? r.faces.slice().sort((a, b) => (b.box[2] - b.box[0]) - (a.box[2] - a.box[0]))[0] || null : null);
+const dmMedian = (L) => { const s = L.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+const dmLin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+
+function dmMakePage() {
+  DM.tab.innerHTML = '<div class="dm-ed"><section class="panel he-panel"><div class="he-ph"><span class="label">How to film it</span></div><div class="he-pb"><ol class="dm-tips">'
+    + '<li><b>Soft, even light.</b> Outside in the shade, or an overcast day. Not one lamp above you.</li><li><b>Phone at face height,</b> propped up, about an arm’s length away.</li>'
+    + '<li><b>Turn slowly on the spot,</b> all the way round, in 20 to 30 seconds.</li><li><b>Head level, face relaxed,</b> mouth closed.</li><li><b>No glasses or cap.</b> Hair as you usually wear it.</li></ol></div></section>'
+    + '<section class="panel he-view dm-make" id="dm-view"><label class="dm-drop" id="dm-drop"><span class="dm-dropt">Drop your video here</span><span class="btn primary">Choose video…</span><input type="file" id="dm-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><span class="muted he-small">A video from your phone (MP4 or MOV). It stays on this computer.</span></label>'
+    + (DMF.err ? '<div class="dm-err">' + esc(DMF.err) + '</div>' : '') + '</section>'
+    + '<section class="panel he-panel"><div class="he-ph"><span class="label">Make your face</span><button class="btn sm" data-dm="back">Back</button></div><div class="he-pb dm-copy"><p>Pitwall finds your face in the video, shapes a head to match it and paints it from the video. It takes about 5 minutes.</p><p>Only the finished face is kept, in Pitwall’s data folder. The video isn’t copied anywhere.</p><p>Your face is only for your driver. Everyone else keeps their own.</p></div></section></div>';
+  const z = DM.tab.querySelector('#dm-drop'), go = (f) => { if (f) dmMakeStart(f); };
+  z.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.add('on'); }); z.addEventListener('dragleave', () => z.classList.remove('on'));
+  z.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.remove('on'); go(e.dataTransfer.files?.[0]); });
+  DM.tab.querySelector('#dm-vid').addEventListener('change', (e) => go(e.target.files?.[0]));
+}
+async function dmMakeStart(file) {
+  dmMakeReset(); const run = DMF.run; Object.assign(DMF, { busy: true, step: 'find', pct: 0, found: 0, info: { name: file.name } }); DMT.page = 'making'; DMT.which = 'new'; dmBuild();
+  try { await dmMakeRun(run, file); }
+  catch (e) {
+    if (run !== DMF.run) return; const stop = e.message === 'Stopped'; await dmMaker()?.drop(); dmMakeReset(); DMF.err = stop ? null : e.message; DMT.page = 'make';
+    if (DM.tab?.isConnected && ED.tab === 'driver') dmBuild(); else if (!stop) toast('Your face couldn’t be made: ' + e.message);
+  }
+}
+async function dmMakeRun(run, file) {
+  const mk = dmMaker(), live = () => { if (run !== DMF.run || DMF.stopped) throw new Error('Stopped'); }; if (!mk) throw new Error('This copy of Pitwall can’t make faces.');
+  if (!DMF.hooked) { DMF.hooked = true; mk.onProgress?.((p) => { if (!DMF.busy || p.step === 'done') return; if (DMF.step !== 'find') { DMF.step = p.step; DMF.pct = p.pct; DMF.text = p.text; dmMakingPaint(); } }); }
+  const st = await mk.state(); if (!st?.can) throw new Error('This copy of Pitwall can’t make faces yet.'); if (!st.game) throw new Error('Pitwall couldn’t find F1 25 on this computer.'); DMF.needModel = !st.model;
+  // the video, five frames a second
+  const url = URL.createObjectURL(file), v = DMF.video = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url;
+  await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('Pitwall can’t read this video. Try an MP4 straight from your phone.')); });
+  const dur = v.duration, k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k);
+  if (!(dur >= 5)) throw new Error('The video is too short: turn all the way round, in 20 to 30 seconds.'); if (dur > 300) throw new Error('The video is too long: 20 to 30 seconds is plenty.');
+  DMF.info = { name: file.name, dur, W: v.videoWidth, H: v.videoHeight, k }; dmMakingPaint();
+  const b0 = await mk.begin(); if (!b0?.ok) throw new Error(b0?.error || 'Couldn’t start');
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true }), find = dmFinder();
+  const seek = (t) => new Promise(ok => { v.onseeked = ok; v.currentTime = t; }), frames = DMF.frames = [], room = [0, 0, 0, 0], hair = [], iris = []; let sharpN = 0;
+  for (let i = 0; i * 0.2 <= dur - 0.05; i++) {
+    live(); const t = +(i * 0.2).toFixed(1); await seek(t); g.drawImage(v, 0, 0, W, H); const fc = dmBiggest(await find(await createImageBitmap(cv))); DMF.pct = 100 * t / dur;
+    if (fc) {
+      const d = g.getImageData(0, 0, W, H).data, sharp = dmSharp(d, W, H, fc.box); frames.push({ t, sharp, box: fc.box.map(Math.round), pts: Array.from(fc.pts, x => Math.round(x * 10) / 10) }); DMF.found = frames.length;
+      if (sharp >= 25) { const b = await new Promise(r => cv.toBlob(r, 'image/png')), ok = await mk.frame(t.toFixed(1), new Uint8Array(await b.arrayBuffer())); if (!ok?.ok) throw new Error(ok?.error || 'Couldn’t keep a frame'); sharpN++; }
+      if (i % 5 === 0) dmRoom(d, W, H, fc.box, room); if (sharp >= 25 && dmFrontal(fc.pts)) { dmHairAt(d, W, H, fc.pts, hair); dmIrisAt(d, W, H, fc.pts, iris); }
+      if (i % 2 === 0) dmMakingShot(cv, fc);
+    }
+    dmMakingPaint();
+  }
+  if (sharpN < 20) throw new Error('Pitwall found your face in too few sharp frames. Try more light, and turn more slowly.');
+  const p0 = await mk.points({ W, H, frames }); if (!p0?.ok) throw new Error(p0?.error || 'Couldn’t keep the points');
+  const wb = dmWb(room), hc = dmHairColour(hair, wb), eye = dmEyeColour(iris, wb); DMF.eyeName = eye?.[1] || null;
+  // once on each computer: the game's heads
+  live(); Object.assign(DMF, { step: 'model', pct: 0, text: '' }); dmMakingPaint(); let m = await mk.model(); if (!m?.ok) throw new Error(m?.stopped ? 'Stopped' : m?.error || 'Couldn’t read the game’s heads');
+  if (!m.ready) {
+    const found = []; for (const [i, f] of m.views.entries()) {
+      live(); const b = await mk.modelPic(f); if (!b) continue; const fc = dmBiggest(await find(await createImageBitmap(new Blob([b], { type: 'image/png' })))); found.push({ file: f, pts: fc ? Array.from(fc.pts, x => Math.round(x * 10) / 10) : null });
+      DMF.pct = 75 + 14 * i / m.views.length; DMF.text = 'Finding the face points on them'; dmMakingPaint();
+    }
+    m = await mk.modelPoints(found); if (!m?.ok) throw new Error(m?.stopped ? 'Stopped' : m?.error || 'Couldn’t learn the game’s heads');
+  }
+  // the fit and the painting
+  live(); Object.assign(DMF, { step: 'fit', pct: 0, text: '' }); dmMakingPaint();
+  const made = await mk.make({ f: Math.max(W, H), wb, hairColour: hc, eyeColour: eye?.[0] || null }); if (!made?.ok) throw new Error(made?.stopped ? 'Stopped' : made?.error || 'Couldn’t make the face');
+  live(); const face = (await dmApi().face('new'))?.face; if (!face) throw new Error('The new face couldn’t be read');
+  const ys = made.frames.map(x => x.yaw); Object.assign(DMF, { made, face, busy: false, check: made.frames.slice().sort((a, b) => a.yaw - b.yaw), yaws: [Math.min(...ys), Math.max(...ys)] });
+  DMF.at = DMF.check.reduce((b, x, i) => (Math.abs(x.yaw - 30) < Math.abs(DMF.check[b].yaw - 30) ? i : b), 0); DMT.page = 'check';
+  if (DM.tab?.isConnected && ED.tab === 'driver') dmBuild(); else toast('Your face is made: see Editor › Drivers to check it');
+}
+/** How sharp a face is: how much its edges stand out (the fit uses frames of 25 and over). */
+function dmSharp(d, W, H, box) {
+  const [x0, y0, x1, y1] = box.map(Math.round), xa = Math.max(1, x0), ya = Math.max(1, y0), xb = Math.min(W - 1, x1), yb = Math.min(H - 1, y1), L = (x, y) => { const o = (y * W + x) * 4; return 0.3 * d[o] + 0.59 * d[o + 1] + 0.11 * d[o + 2]; };
+  let s = 0, s2 = 0, c = 0; for (let y = ya + 1; y < yb - 1; y++) for (let x = xa + 1; x < xb - 1; x++) { const q = 4 * L(x, y) - L(x - 1, y) - L(x + 1, y) - L(x, y - 1) - L(x, y + 1); s += q; s2 += q * q; c++; } return c ? +(s2 / c - (s / c) ** 2).toFixed(1) : 0;
+}
+/** The room's greys (pale and colourless, away from you: walls, ceiling, door frames): what they lean to is the light's colour. */
+function dmRoom(d, W, H, box, acc) {
+  const [x0, y0, x1, y1] = box, bw = x1 - x0, bh = y1 - y0;
+  for (let y = 0; y < Math.min(H, y1); y += 3) for (let x = 0; x < W; x += 3) { if (x > x0 - 0.5 * bw && x < x1 + 0.5 * bw && y > y0 - 0.7 * bh) continue; const o = (y * W + x) * 4, r = d[o], g = d[o + 1], b = d[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx < 70 || mx > 250 || mx - mn > 0.18 * mx) continue; acc[0] += r; acc[1] += g; acc[2] += b; acc[3]++; }
+}
+const dmWb = (acc) => { if (acc[3] < 500) return [1, 1, 1]; const m = acc.slice(0, 3).map(x => x / acc[3]), a = (m[0] + m[1] + m[2]) / 3, w = m.map(x => Math.max(0.85, Math.min(1.18, a / x))), s = (w[0] + w[1] + w[2]) / 3; return w.map(x => +(x / s).toFixed(3)); };
+/** Facing the camera: the nose tip halfway between the face's sides. */
+const dmFrontal = (p) => { const a = p[3] - p[234 * 3], b = p[454 * 3] - p[3]; return a > 0 && b > 0 && Math.abs(a - b) / (a + b) < 0.12; };
+const dmPx = (d, W, x, y) => { const o = (Math.round(y) * W + Math.round(x)) * 4; return [d[o], d[o + 1], d[o + 2]]; };
+/** The hair above the forehead (darker than the cheeks), when there's enough of it. */
+function dmHairAt(d, W, H, p, out) {
+  const P = (i) => [p[i * 3], p[i * 3 + 1]], top = P(10), fw = P(454)[0] - P(234)[0], fh = P(152)[1] - top[1]; if (!(fw > 20 && fh > 20)) return;
+  const ck = [P(50), P(280)].map(([x, y]) => dmPx(d, W, x, y)), sl = ck.reduce((s, c) => s + 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], 0) / 2; let all = 0; const px = [];
+  for (let y = Math.round(top[1] - 0.22 * fh); y < top[1] - 0.05 * fh; y += 2) for (let x = Math.round(top[0] - 0.25 * fw); x < top[0] + 0.25 * fw; x += 2) { if (y < 0 || x < 0 || x >= W || y >= H) continue; all++; const c = dmPx(d, W, x, y), l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; if (l < 0.62 * sl && l > 6) px.push(c); }
+  if (all && px.length > 0.3 * all) out.push([0, 1, 2].map(i => dmMedian(px.map(c => c[i]))));
+}
+/** The irises, without the pupil, the lids' shadow or the catchlight. */
+function dmIrisAt(d, W, H, p, out) {
+  for (const [c, a] of [[468, 469], [473, 474]]) {
+    const cx = p[c * 3], cy = p[c * 3 + 1]; let r = 0; for (let k = 0; k < 4; k++) r += Math.hypot(p[(a + k) * 3] - cx, p[(a + k) * 3 + 1] - cy); r /= 4; if (!(r >= 3)) continue;
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) { const q = Math.hypot(x - cx, y - cy) / r; if (q < 0.4 || q > 0.85 || x < 0 || y < 0 || x >= W || y >= H) continue; const v = dmPx(d, W, x, y), l = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]; if (l > 12 && l < 200) out.push(v); }
+  }
+}
+/** The hair's colour as the hair's material takes it (its strands are drawn about 2.4 times darker), a third of the way to grey (the skin and the room's light round it read warmer than the hair is), or null. */
+function dmHairColour(L, wb) { if (L.length < 3) return null; const c = [0, 1, 2].map(i => 2.4 * dmLin(Math.min(1, dmMedian(L.map(q => q[i])) * wb[i] / 255))), y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return c.map(x => +Math.max(0.005, Math.min(1, x + 0.35 * (y - x))).toFixed(4)); }
+/** The eyes' colour, as the nearest of the swatches: [colour, name], or null. */
+function dmEyeColour(px, wb) {
+  if (px.length < 60) return null; const m = [0, 1, 2].map(i => dmMedian(px.map(q => q[i])) * wb[i]), mx = Math.max(...m), mn = Math.min(...m), s = mx ? (mx - mn) / mx : 0, l = (0.3 * m[0] + 0.59 * m[1] + 0.11 * m[2]) / 255;
+  let h = 0; if (mx > mn) { const [r, g, b] = m; h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
+  const name = s < 0.16 ? 'Grey' : h >= 170 && h < 260 ? 'Blue' : h >= 75 && h < 170 ? 'Green' : h >= 38 && h < 75 ? 'Hazel' : l < 0.12 ? 'Dark brown' : 'Brown'; return DM_EYEC.find(x => x[1] === name);
+}
+/** The frame being read, around the face, with the points found on it. */
+function dmMakingShot(cv, fc) {
+  const [x0, y0, x1, y1] = fc.box, s = Math.max(x1 - x0, y1 - y0) * 1.7, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, N = 480, k = N / s, o = DMF.shot ||= document.createElement('canvas'); o.width = o.height = N;
+  const g = o.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.drawImage(cv, cx - s / 2, cy - s / 2, s, s, 0, 0, N, N); g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--team').trim() || '#e10600';
+  for (let i = 0; i < 468; i++) g.fillRect((fc.pts[i * 3] - cx + s / 2) * k - 1, (fc.pts[i * 3 + 1] - cy + s / 2) * k - 1, 2, 2);
+  const el = DM.tab?.querySelector('#dm-mcv'); if (el) { el.width = el.height = N; el.getContext('2d').drawImage(o, 0, 0); }
+}
+function dmMakingPage() {
+  DM.tab.innerHTML = '<div class="dm-ed"><section class="panel he-panel"><div class="he-ph"><span class="label">Your video</span></div><div class="he-pb dm-copy" id="dm-vinfo"></div></section>'
+    + '<section class="panel he-view dm-make" id="dm-view"><canvas id="dm-mcv" class="dm-mcv" width="480" height="480"></canvas><span class="muted he-small">the points Pitwall follows on your face, frame by frame</span></section>'
+    + '<section class="panel he-panel"><div class="he-ph"><span class="label">Making your face</span></div><div class="he-pb" id="dm-steps"></div></section></div>';
+  if (DMF.shot) DM.tab.querySelector('#dm-mcv').getContext('2d').drawImage(DMF.shot, 0, 0); dmMakingPaint();
+}
+function dmMakingPaint() {
+  const vi = DM.tab?.querySelector('#dm-vinfo'), st = DM.tab?.querySelector('#dm-steps'); if (!vi || !st) return; const I = DMF.info || {};
+  vi.innerHTML = '<b>' + esc(I.name || '') + '</b>' + (I.dur ? '<br><span class="muted">' + Math.round(I.dur) + ' seconds · ' + I.W + ' × ' + I.H + '</span>' : '') + '<div class="he-group"><span class="label">Your face found in</span></div><div>' + plural(DMF.found || 0, 'frame') + '</div>';
+  const S = [['find', 'Finding your face in the video'], ...(DMF.needModel ? [['model', 'Getting ready: learning F1 25’s heads (only the first time)']] : []), ['fit', 'Shaping your head'], ['paint', 'Painting your skin']], at = S.findIndex(x => x[0] === DMF.step);
+  st.innerHTML = S.map(([k, n], i) => { const s = i < at ? 'done' : i === at ? 'now' : 'wait'; return '<div class="dm-step ' + s + '"><span>' + (s === 'done' ? '✓' : s === 'now' ? '●' : '○') + '</span><div><div>' + n + '</div>' + (s === 'now' ? (DMF.text ? '<div class="muted he-small">' + esc(DMF.text) + '</div>' : '') + '<div class="dm-bar"><i style="width:' + Math.round(DMF.pct || 0) + '%"></i></div>' : '') + '</div></div>'; }).join('')
+    + '<p class="muted he-small">This takes about 5 minutes. You can use the rest of Pitwall meanwhile.</p><button class="btn sm ghost" data-dm="make-stop">Stop</button>';
+}
+function dmCheckPage() {
+  const f = DMF.face, M = DMF.made; if (!f || !M) { DMT.page = 'make'; DMT.which = null; return dmBuild(); } DMT.which = 'new'; const I = DMF.info || {};
+  DM.tab.innerHTML = '<div class="dm-ed"><section class="panel he-panel"><div class="he-ph"><span class="label">Your video</span></div><div class="he-pb dm-copy">' + (M.frames.length ? '<b>' + esc(I.name || '') + '</b><br><span class="muted">' + plural(M.frames.length, 'frame') + ' used, turned from ' + Math.abs(Math.round(DMF.yaws[0])) + '° one way to ' + Math.abs(Math.round(DMF.yaws[1])) + '° the other</span><p class="muted he-small">Drag Turn to compare from every side.</p>' : '<p>Your new face is waiting: Pitwall was closed before you kept it. The video isn’t open any more, so there’s nothing to compare it with, but you can still turn it, set it and keep it.</p>') + '</div></section>'
+    + '<section class="panel he-view dm-make" id="dm-view"><div class="dm-cmp"><figure><canvas id="dm-cvid" width="400" height="400"></canvas><figcaption class="muted he-small">Your video</figcaption></figure><figure><canvas id="dm-cface" width="400" height="400"></canvas><figcaption class="muted he-small">Your face, from the same side</figcaption></figure></div>'
+    + '<div class="dm-turn"><span class="muted he-small">Turn</span><input type="range" id="dm-cturn" class="dm-grow" min="0" max="' + (DMF.check.length - 1) + '" step="1" value="' + DMF.at + '"><span class="muted he-small" id="dm-cdeg"></span></div></section>'
+    + '<section class="panel he-panel"><div class="he-ph"><span class="label">Does it look like you?</span></div><div class="he-pb dm-mine">' + dmMineRow('Eyes', dmSwatches('mec', DM_EYEC, f.eyeColour)) + (DMF.eyeName ? '<p class="muted he-small dm-from">From your video: ' + DMF.eyeName.toLowerCase() + '</p>' : '')
+    + dmMineRow('Hair', '<div class="he-row"><span class="dm-grow">' + dmHairName(f.hair) + '</span><button class="btn sm" data-dm="hair">Change…</button></div>') + dmMineRow('Hair colour', dmSwatches('mhc', DM_HAIRC, f.hairColour?.[0] || null)) + dmSkinRows(f)
+    + '<div class="he-row dm-mbtn"><button class="btn primary dm-grow" data-dm="make-keep">Keep this face</button></div><div class="he-row"><button class="btn sm ghost dm-grow" data-dm="make-again">Try another video</button></div></div></section></div>';
+  DM.tab.querySelector('#dm-cturn').addEventListener('input', (e) => { DMF.at = +e.target.value; dmCheckDraw(); }); dmCheckDraw();
+}
+/** Your video and the new face, from the side the Turn slider says. */
+async function dmCheckDraw() {
+  const fr = DMF.check?.[DMF.at]; if (!fr) return; const n = DMF.drawN = (DMF.drawN || 0) + 1, q = (s) => DM.tab?.querySelector(s);
+  q('#dm-cdeg').textContent = Math.abs(fr.yaw) < 3 ? 'facing' : Math.abs(fr.yaw) + '° ' + (fr.yaw < 0 ? 'left' : 'right');
+  const v = DMF.video, sc = fr.t != null && DMF.frames?.find(x => x.t === fr.t); if (!sc) { const el = q('#dm-cvid'); if (el) { const g = el.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 400, 400); g.fillStyle = '#8a8f9c'; g.font = '15px sans-serif'; g.textAlign = 'center'; g.fillText('The video isn’t open any more', 200, 205); } }
+  if (v && sc) { await new Promise(ok => { v.onseeked = ok; v.currentTime = fr.t; }); if (n !== DMF.drawN) return; const k = DMF.info.k || 1, [x0, y0, x1, y1] = sc.box.map(x => x / k), s = Math.max(x1 - x0, y1 - y0) * 1.7, el = q('#dm-cvid'); if (el) { const g = el.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 400, 400); g.drawImage(v, (x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s, s, 0, 0, 400, 400); } }
+  const sp = dmFaceSpec(); if (!sp) return; const key = JSON.stringify([sp, DMF.face]);
+  if (DMF.modelKey !== key) { DMF.modelKey = key; const el = q('#dm-cface'); if (el) { const g = el.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 400, 400); g.fillStyle = '#8a8f9c'; g.font = '15px sans-serif'; g.textAlign = 'center'; g.fillText('Drawing your face…', 200, 205); } const M = await dmModel(dmHolding(sp, DM_POSE, null)); if (DMF.modelKey !== key) { M.dispose(); return; } DMF.model?.dispose(); DMF.model = M; }
+  if (n !== DMF.drawN) return; const M = DMF.model, el = q('#dm-cface'); if (!M || !el) return; const turn = fr.yaw * Math.PI / 180 - M.look;
+  dmDraw(M, 800, 800, { h: 0.34, y: M.top - 0.15, x: dmHeadX(M, turn), turn }); const g = el.getContext('2d'); g.clearRect(0, 0, 400, 400); g.drawImage(DM.R.domElement, 0, 0, 400, 400);
+}
+async function dmMakeKeep() {
+  const r = await dmMaker()?.keep(); if (!r?.ok) { toast(r?.error || 'Couldn’t keep the face'); return; }
+  await dmMineRead(); dmMakeReset(); DM.pics.clear(); DMT.page = 'driver'; DMT.id = PLAYER; dmBuild(); dmChoose({ head: 'me', cap: undefined }); toast('Your driver now has your face');
 }
