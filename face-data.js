@@ -19,10 +19,16 @@ let cache = null;
 /** The face in a folder, or null: { base, nV, P (Float32Array nV x 3), eyes [[x,y,z],[x,y,z]], tex () => { w, h, data } } */
 function loadFace(dir) {
   try {
-    const j = path.join(dir, 'face.json'), b = path.join(dir, 'face.bin'), t = path.join(dir, 'head_d.png'); const st = fs.statSync(b).mtimeMs + ':' + fs.statSync(t).mtimeMs;
+    const j = path.join(dir, 'face.json'), b = path.join(dir, 'face.bin'), t = path.join(dir, 'head_d.png'), dp = path.join(dir, 'detail.png'), dst = (() => { try { return fs.statSync(dp).mtimeMs; } catch { return 0; } })(); const st = fs.statSync(b).mtimeMs + ':' + fs.statSync(t).mtimeMs + ':' + dst;
     if (cache?.dir === dir && cache.st === st) return cache.face;
     const J = JSON.parse(fs.readFileSync(j, 'utf8')), B = fs.readFileSync(b), F = new Float32Array(B.buffer.slice(B.byteOffset, B.byteOffset + B.length)); if (!J.base || F.length !== J.nV * 3 + 6) return null;
-    let tex = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, eyeColour: Array.isArray(J.eyeColour) && J.eyeColour.length === 3 ? J.eyeColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)) };
+    let tex = null, det, at = null; const face = { base: J.base, hair: J.hair || null, hairColour: Array.isArray(J.hairColour) ? J.hairColour : null, eyeColour: Array.isArray(J.eyeColour) && J.eyeColour.length === 3 ? J.eyeColour : null, nV: J.nV, P: F.subarray(0, J.nV * 3), eyes: [Array.from(F.subarray(J.nV * 3, J.nV * 3 + 3)), Array.from(F.subarray(J.nV * 3 + 3))], tex: () => tex ||= pngRead(fs.readFileSync(t)),
+      skinDetail: Number.isFinite(J.skinDetail) ? Math.max(0, Math.min(3, J.skinDetail)) : 1,
+      /* the colours with the skin's fine detail (pores, freckles: detail.png, 128 = as it is, 1/400 a step) laid over them, s times as
+         strongly as made (0: none); the last strength asked for is kept */
+      skin(s) { const T = face.tex(); if (det === undefined) det = dst ? pngRead(fs.readFileSync(dp)) : null; if (!det || !(s > 0) || det.w !== T.w || det.h !== T.h) return T; if (at?.s === s) return at.T;
+        const d = Buffer.alloc(T.data.length), D = det.data; for (let i = 0; i < d.length; i += 4) { for (let q = 0; q < 3; q++) d[i + q] = Math.max(0, Math.min(255, Math.round(T.data[i + q] * (1 + s * (D[i + q] - 128) / 400)))); d[i + 3] = T.data[i + 3]; }
+        at = { s, T: { w: T.w, h: T.h, data: d } }; return at.T; } };
     cache = { dir, st, face }; return face;
   } catch { return null; }
 }

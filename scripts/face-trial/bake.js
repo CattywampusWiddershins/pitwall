@@ -30,7 +30,7 @@ if (DEL) { const obs = [], ids = []; for (let y = 0; y < N; y += 6) for (let x =
 const shadeAt = (Rt, n) => { if (!Lsh) return 1; const nc = [0, 1, 2].map(r => Rt[r * 3] * n[0] + Rt[r * 3 + 1] * n[1] + Rt[r * 3 + 2] * n[2]); return Math.max(0.25, sh(...nc).reduce((t, v, p) => t + v * Lsh[p], 0)); };
 /* each frame: what of the head it sees, and how square on */
 const acc = new Float32Array(N * N * 3), wsum = new Float32Array(N * N), best = new Float32Array(N * N);
-const region = (u, v) => v < 0.68 ? 1 : v > 0.75 ? 0 : (0.75 - v) / 0.07; /* not the lower neck (the shirt's collar) */
+const NECK = +opt('--neck', '0.68'), region = (u, v) => v < NECK ? 1 : v > NECK + 0.07 ? 0 : (NECK + 0.07 - v) / 0.07; /* not the lower neck (the shirt's collar); --neck lower for a video that sees under the chin */
 /* each frame's picture nudged so its face points land where the fitted head has them: a smooth field of the points' leftovers (gaussian, 5% of the face) */
 const PV = PTS ? JSON.parse(fs.readFileSync(PTS, 'utf8')) : null;
 const warpOf = (fr) => { if (!fr.left) return null; const obs = PV && PV.frames.find(x => Math.abs(x.t - fr.t) < 0.01); if (!obs) return null; const pts = [], fwid = obs.box[2] - obs.box[0], lim = 0.06 * fwid, sg = 0.05 * fwid, st = 4, gw = Math.ceil(FIT.W / st) + 1, gh = Math.ceil(FIT.H / st) + 1, D = new Float32Array(gw * gh * 2);
@@ -50,6 +50,7 @@ for (const fr of FIT.frames) {
     const vx = eye[0] - x, vy = eye[1] - y, vz = eye[2] - z, vl = Math.hypot(vx, vy, vz), cs = (vx * NRM[k * 3] + vy * NRM[k * 3 + 1] + vz * NRM[k * 3 + 2]) / vl; if (cs < 0.2) continue;
     const u = (k % N + 0.5) / N, v = (Math.floor(k / N) + 0.5) / N, w = cs ** 8 * region(u, v); if (w <= 0) continue; const sd = 1 / shadeAt(Rt, [NRM[k * 3], NRM[k * 3 + 1], NRM[k * 3 + 2]]);
     const dd = wp ? wp(s[0], s[1]) : [0, 0], fx = s[0] + dd[0] - 0.5, fy = s[1] + dd[1] - 0.5; if (fx < 0 || fy < 0 || fx >= I.w - 1 || fy >= I.h - 1) continue; const ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy, val = [0, 1, 2].map(q => { const p = (yy, xx) => I.px[(yy * I.w + xx) * 4 + q]; return sd * WB[q] * ((1 - ay) * ((1 - ax) * p(iy, ix) + ax * p(iy, ix + 1)) + ay * ((1 - ax) * p(iy + 1, ix) + ax * p(iy + 1, ix + 1))); });
+    if (v > NECK - 0.08 && val[2] > 0.95 * val[0]) continue; /* low on the neck, nothing bluer than skin: the shirt's collar, the wall behind */
     let w2 = w; if (M0 && M0[k] > 0) { const r = (0.3 * val[0] + 0.59 * val[1] + 0.11 * val[2]) / M0[k]; w2 *= r < 1.06 ? 1 : r > 1.3 ? 0.03 : 1 - 0.97 * (r - 1.06) / 0.24; }
     for (let q = 0; q < 3; q++) acc[k * 3 + q] += w2 * val[q]; wsum[k] += w2; best[k] = Math.max(best[k], cs); }
 } }
@@ -69,8 +70,28 @@ const game = (k) => G.sample(tex0, (k % N + 0.5) / N, (Math.floor(k / N) + 0.5) 
 for (let k = 0; k < N * N; k++) { if (wsum[k] <= 0 || best[k] < 0.8) continue; const u = (k % N + 0.5) / N, v = (Math.floor(k / N) + 0.5) / N; if (F.faceW(u, v) < 1) continue; const g = game(k); for (let q = 0; q < 3; q++) { const a = acc[k * 3 + q] / wsum[k]; st[0][q] += a; st[1][q] += a * a; st[2][q] += g[q]; st[3][q] += g[q] * g[q]; } n++; }
 const mv = [0, 1, 2].map(q => st[0][q] / n), sv = [0, 1, 2].map(q => Math.sqrt(Math.max(1, st[1][q] / n - mv[q] ** 2))), mg = [0, 1, 2].map(q => st[2][q] / n), sg = [0, 1, 2].map(q => Math.sqrt(Math.max(1, st[3][q] / n - mg[q] ** 2)));
 log('skin: video', mv.map(Math.round).join(','), 'game', mg.map(Math.round).join(','));
-const out = Buffer.alloc(N * N * 4), cov = Buffer.alloc(N * N * 4);
-for (let k = 0; k < N * N; k++) { const g = game(k), gs = [0, 1, 2].map(q => mv[q] + (g[q] - mg[q]) * Math.min(1.3, sv[q] / sg[q])); const a = wsum[k] > 0 ? Math.min(1, Math.max(0, (best[k] - 0.35) / 0.3)) : 0, c = a > 0 ? [0, 1, 2].map(q => acc[k * 3 + q] / wsum[k]) : gs;
+/* push-pull: values carried on from where they are known (weight W, 0 to 1) to everywhere: averaged over ever larger squares, then filled
+   back down. V: n x n x ch values, returns the filled values */
+const pushPull = (V, W, ch) => { const lv = [{ n: N, C: new Float32Array(N * N * ch), A: Float32Array.from(W) }]; for (let k = 0; k < N * N; k++) for (let q = 0; q < ch; q++) lv[0].C[k * ch + q] = V[k * ch + q] * W[k];
+  while (lv[lv.length - 1].n > 1) { const p = lv[lv.length - 1], n = p.n >> 1, C = new Float32Array(n * n * ch), A = new Float32Array(n * n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = y * n + x; let a = 0; const c = new Array(ch).fill(0); for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const j = (2 * y + dy) * p.n + 2 * x + dx; a += p.A[j]; for (let q = 0; q < ch; q++) c[q] += p.C[j * ch + q]; } const sc = a > 1 ? 1 / a : 1; A[k] = a * sc; for (let q = 0; q < ch; q++) C[k * ch + q] = c[q] * sc; }
+    lv.push({ n, C, A }); }
+  { const t = lv[lv.length - 1]; if (t.A[0] > 0) for (let q = 0; q < ch; q++) t.C[q] /= t.A[0]; t.A[0] = 1; }
+  for (let l = lv.length - 2; l >= 0; l--) { const p = lv[l + 1], c = lv[l]; for (let y = 0; y < c.n; y++) for (let x = 0; x < c.n; x++) { const k = y * c.n + x, m = 1 - Math.min(1, c.A[k]); if (m <= 0) { if (c.A[k] > 0) for (let q = 0; q < ch; q++) c.C[k * ch + q] /= c.A[k]; c.A[k] = 1; continue; }
+    const fx = Math.max(0, Math.min(p.n - 1.001, (x + 0.5) / 2 - 0.5)), fy = Math.max(0, Math.min(p.n - 1.001, (y + 0.5) / 2 - 0.5)), ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy, ix1 = Math.min(p.n - 1, ix + 1), iy1 = Math.min(p.n - 1, iy + 1);
+    for (let q = 0; q < ch; q++) c.C[k * ch + q] += m * ((1 - ay) * ((1 - ax) * p.C[(iy * p.n + ix) * ch + q] + ax * p.C[(iy * p.n + ix1) * ch + q]) + ay * ((1 - ax) * p.C[(iy1 * p.n + ix) * ch + q] + ax * p.C[(iy1 * p.n + ix1) * ch + q])); c.A[k] = 1; } }
+  return lv[0].C; };
+const out = Buffer.alloc(N * N * 4), cov = Buffer.alloc(N * N * 4), AW = new Float32Array(N * N); for (let k = 0; k < N * N; k++) AW[k] = wsum[k] > 0 ? Math.min(1, Math.max(0, (best[k] - 0.35) / 0.3)) * region((k % N + 0.5) / N, (Math.floor(k / N) + 0.5) / N) : 0; /* (faded out down the neck as the video's share is) */
+/* where the video did not see (under the middle of the chin, behind the ears, the lips, the back of the head): the video's own colours
+   carried on from where it did see (push-pull: averaged over ever larger squares, then filled back down), with the game skin's fine detail
+   on top (its colour over its own blur, about 1% of the layout), so no seam shows where one meets the other. --game-fill: the old way,
+   the game's skin brought to the video's colours */
+let FILL = null, GDET = () => 1; if (!process.argv.includes('--game-fill')) { const V0 = new Float32Array(N * N * 3); for (let k = 0; k < N * N; k++) if (wsum[k] > 0) for (let q = 0; q < 3; q++) V0[k * 3 + q] = acc[k * 3 + q] / wsum[k]; const PP = pushPull(V0, AW, 3);
+  const r = Math.max(2, Math.round(N * 0.01)), bx = (A) => { const B = new Float32Array(N * N), C = new Float32Array(N * N); for (let y = 0; y < N; y++) { let s = 0; for (let x = -r; x <= r; x++) s += A[y * N + Math.min(N - 1, Math.max(0, x))]; for (let x = 0; x < N; x++) { B[y * N + x] = s / (2 * r + 1); s += A[y * N + Math.min(N - 1, x + r + 1)] - A[y * N + Math.max(0, x - r)]; } }
+    for (let x = 0; x < N; x++) { let s = 0; for (let y = -r; y <= r; y++) s += B[Math.min(N - 1, Math.max(0, y)) * N + x]; for (let y = 0; y < N; y++) { C[y * N + x] = s / (2 * r + 1); s += B[Math.min(N - 1, y + r + 1) * N + x] - B[Math.max(0, y - r) * N + x]; } } return C; };
+  const gch = [0, 1, 2].map(() => new Float32Array(N * N)); for (let k = 0; k < N * N; k++) { const g = game(k); for (let q = 0; q < 3; q++) gch[q][k] = g[q]; } const gb = gch.map(c => bx(bx(c)));
+  GDET = (k, q) => Math.min(1.6, Math.max(0.6, gch[q][k] / Math.max(1, gb[q][k]))); FILL = (k, q) => PP[k * 3 + q] * GDET(k, q); log('filled from the video where it did not see'); }
+for (let k = 0; k < N * N; k++) { const a = AW[k]; let gs; if (FILL) gs = [0, 1, 2].map(q => FILL(k, q)); else { const g = game(k); gs = [0, 1, 2].map(q => mv[q] + (g[q] - mg[q]) * Math.min(1.3, sv[q] / sg[q])); } const c = a > 0 ? [0, 1, 2].map(q => acc[k * 3 + q] / wsum[k]) : gs;
   for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.max(0, Math.min(255, Math.round(c[q] * a + gs[q] * (1 - a)))); out[k * 4 + 3] = 255; cov[k * 4] = cov[k * 4 + 1] = cov[k * 4 + 2] = Math.round(a * 255); cov[k * 4 + 3] = 255; }
 /* brought to the game skin's brightness: the video was filmed in a dim room (in linear light, with a soft top so nothing burns out);
    the colour kept part way between the video's and the game's (--level, 0 the video's, 1 the game's) */
@@ -101,6 +122,48 @@ const EVEN = +opt('--even', '0'), SAT = +opt('--sat', '1'); { const lin = (x) =>
     for (let k = 0; k < N * N; k++) { if (W[k] <= 0 || B[k] < 1e-3) continue; const yb = A[k] / B[k], ratio = T / Math.max(1e-4, yb), f0 = ratio ** (ratio < 1 ? EVEN : EVEN * 0.3), f = 1 + (f0 - 1) * W[k]; for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(255 * srgb(Math.min(1, lin(out[k * 4 + q] / 255) * f))); n++; }
     log('evened', n, 'to', Math.round(srgb(T) * 255)); }
   if (SAT !== 1) for (let k = 0; k < N * N; k++) { const c = [0, 1, 2].map(q => lin(out[k * 4 + q] / 255)), y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(255 * srgb(Math.max(0, Math.min(1, y + (c[q] - y) * SAT)))); } }
+/* the beard brought back (--beard, how much): blending many frames smears stubble into a light haze, so on the lower face (below the nose,
+   not the lips) whatever is darker than the skin is made darker in proportion: brightness = skin x (its share of the skin's)^(1 + beard),
+   no darker than hair (about 0.15 of the skin). Skin itself is left as it is.
+   Under the chin and jaw the video sees mostly shadow, so there the beard is made instead: its density as the video saw it on the chin and
+   jaw (facing the camera, well lit) carried on underneath, thinning out down the throat to --beard-line (in the layout, 0.79), over the
+   neck's own skin colour; below that line, the neck's skin. No seam where the beard meets the neck */
+const BEARD = +opt('--beard', '0'); if (BEARD > 0) { const lin = (x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4, srgb = (x) => x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055, Yl = (k) => 0.2126 * lin(out[k * 4] / 255) + 0.7152 * lin(out[k * 4 + 1] / 255) + 0.0722 * lin(out[k * 4 + 2] / 255);
+  const sm = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))), aOf = (k) => wsum[k] > 0 ? Math.min(1, Math.max(0, (best[k] - 0.35) / 0.3)) : 0, UV = (k) => [(k % N + 0.5) / N, (Math.floor(k / N) + 0.5) / N]; let st = 0, sn = 0;
+  for (let k = 0; k < N * N; k += 5) { const [u, v] = UV(k); if (wsum[k] <= 0 || best[k] < 0.8 || F.faceW(u, v) < 1 || v < 0.36 || v > 0.46) continue; st += Math.log(Yl(k) + 1e-4); sn++; } /* the cheeks' skin */
+  const T = Math.exp(st / sn), Yh = 0.15 * T, BL = +opt('--beard-line', '0.79');
+  /* how much a place faces down (under the chin and jaw), only between the ears */
+  const under = (k) => { const [u, v] = UV(k); return Math.min(1, Math.max(0, (-NRM[k * 3 + 1] - 0.2) / 0.3)) * sm(0.55, 0.6, v) * sm(0.17, 0.23, u) * (1 - sm(0.77, 0.83, u)); };
+  let n = 0; for (let k = 0; k < N * N; k++) { const [u, v] = UV(k), a = aOf(k); if (a <= 0 || u < 0.16 || u > 0.84) continue;
+    const zone = sm(0.45, 0.5, v) * (1 - sm(NECK + 0.02, NECK + 0.07, v)) * (1 - (Math.abs(u - 0.5) < 0.075 && v < 0.51 ? 1 : 0)) * (1 - sm(0.8, 1, 1 - Math.hypot((u - 0.5) / 0.08, (v - 0.57) / 0.022))) * a * (1 - under(k)); if (zone <= 0) continue;
+    const y = Yl(k), r = y / T; if (r >= 1) continue; const f = Math.max(r ** (BEARD * zone), Math.min(1, 0.15 / r)); for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(255 * srgb(lin(out[k * 4 + q] / 255) * f)); n++; }
+  log('beard darkened', n, 'skin', Math.round(srgb(T) * 255));
+  const D0 = new Float32Array(N * N), W0 = new Float32Array(N * N), S0 = new Float32Array(N * N * 3), SW = new Float32Array(N * N), bc = [0, 0, 0]; let bn = 0;
+  for (let k = 0; k < N * N; k++) { const [u, v] = UV(k), a = aOf(k); if (a < 0.5 || v < 0.45 || u < 0.12 || u > 0.88) continue; const y = Yl(k), d = Math.min(1, Math.max(0, (T - y) / (T - Yh))), un = under(k);
+    if (un < 0.4 && v > 0.5 && v < NECK + 0.04 && d > 0.3) { D0[k] = d; /* (beard only: the skin round it would thin it out) */ W0[k] = a * (1 - un / 0.4); if (d > 0.7) { for (let q = 0; q < 3; q++) bc[q] += lin(out[k * 4 + q] / 255); bn++; } }
+    if (d < 0.15 && un < 0.5) { for (let q = 0; q < 3; q++) S0[k * 3 + q] = lin(out[k * 4 + q] / 255); SW[k] = a; } }
+  for (let q = 0; q < 3; q++) bc[q] /= Math.max(1, bn); const Dp = pushPull(D0, W0, 1), Sp = pushPull(S0, SW, 3); let m = 0;
+  for (let k = 0; k < N * N; k++) { const [u, v] = UV(k); if (v < 0.55) continue; const w = Math.max(under(k), sm(BL - 0.01, BL + 0.04, v)); if (w <= 0) continue; const d = Math.min(1, Dp[k] * 1.1) * (1 - sm(BL - 0.05, BL + 0.01, v));
+    for (let q = 0; q < 3; q++) { const t = (Sp[k * 3 + q] * (1 - d) + bc[q] * d) * GDET(k, q), o = lin(out[k * 4 + q] / 255); out[k * 4 + q] = Math.round(255 * srgb(Math.min(1, o * (1 - w) + t * w))); } m++; }
+  log('under the chin and the neck made', m, 'beard', bc.map(x => Math.round(srgb(x) * 255)).join(','), 'from', bn);
+  /* the beard as hairs (--strands, how much): painted from blended frames the beard is a smooth wash, so it is made of short thin strokes in
+     the beard's colours, as many as the beard is thick, growing down the face (towards the chin at the sides, down the throat under it),
+     over the wash thinned towards the skin by about as much as they cover: as dark as it was on the whole, but made of hairs */
+  const STR = +opt('--strands', '0'); if (STR > 0) { const Dn = new Float32Array(N * N); let x0 = N, x1 = 0, y0 = N, y1 = 0, area = 0;
+    for (let k = 0; k < N * N; k++) { const [u, v] = UV(k); if (v < 0.44 || v > BL + 0.03 || u < 0.12 || u > 0.88) continue; if (Math.abs(u - 0.5) < 0.075 && v < 0.51) continue; if (Math.hypot((u - 0.5) / 0.08, (v - 0.57) / 0.022) < 1) continue;
+      const d = Math.min(1, Math.max(0, (T - Yl(k)) / (T - Yh))); if (d <= 0.04) continue; Dn[k] = d; const x = k % N, y = Math.floor(k / N); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    { const r = Math.max(1, Math.round(N / 2048 * 5)), bx = (A) => { const B = new Float32Array(N * N), C = new Float32Array(N * N); for (let y = 0; y < N; y++) { let s = 0; for (let x = -r; x <= r; x++) s += A[y * N + Math.min(N - 1, Math.max(0, x))]; for (let x = 0; x < N; x++) { B[y * N + x] = s / (2 * r + 1); s += A[y * N + Math.min(N - 1, x + r + 1)] - A[y * N + Math.max(0, x - r)]; } }
+      for (let x = 0; x < N; x++) { let s = 0; for (let y = -r; y <= r; y++) s += B[Math.min(N - 1, Math.max(0, y)) * N + x]; for (let y = 0; y < N; y++) { C[y * N + x] = s / (2 * r + 1); s += B[Math.min(N - 1, y + r + 1) * N + x] - B[Math.max(0, y - r) * N + x]; } } return C; };
+      const Sm = bx(bx(Dn)); for (let k = 0; k < N * N; k++) { Dn[k] = Sm[k] ** 1.3; if (Dn[k] > 0.04) area++; } } /* (smoothed, so the beard's edge thins out rather than stops) */
+    for (let k = 0; k < N * N; k++) { const d = Dn[k]; if (d <= 0.02) continue; const t = Math.min(0.5, STR * 0.35 * d); for (let q = 0; q < 3; q++) { const o = lin(out[k * 4 + q] / 255), s = Sp[k * 3 + q] * GDET(k, q); out[k * 4 + q] = Math.round(255 * srgb(Math.min(1, o * (1 - t) + s * t))); } }
+    let seed = 7; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const SA = new Float32Array(N * N), SC = new Float32Array(N * N * 3), sc = N / 2048, want = Math.round(area * STR * 0.05 / sc); let made = 0;
+    for (let tries = 0; made < want && tries < want * 8; tries++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0), k = Math.floor(y) * N + Math.floor(x), d = Dn[k]; if (d <= 0 || rnd() > d) continue; made++;
+      const u = (x + 0.5) / N, un = under(k), side = (0.5 - u) * 1.1 * (1 - un), th = Math.atan2(1, side) + (rnd() - 0.5) * 0.8, L = (3 + 7 * rnd()) * sc, al = Math.min(1, (0.25 + 0.4 * rnd()) * Math.min(1, STR)), sh = 0.55 + 0.75 * rnd(), cv = (rnd() - 0.5) * 0.06;
+      let px = x, py = y, a = th; for (let s = 0; s < L; s += 0.5) { a += cv; px += Math.cos(a) * 0.5; py += Math.sin(a) * 0.5; const w = al * (1 - 0.6 * s / L), ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
+        for (const [dx, dy, ww] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) { const X = ix + dx, Y = iy + dy; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; const j = Y * N + X, aa = w * ww; SA[j] += aa; for (let q = 0; q < 3; q++) SC[j * 3 + q] += aa * bc[q] * sh; } } }
+    for (let j = 0; j < N * N; j++) { const a = Math.min(1, SA[j]); if (a <= 0) continue; for (let q = 0; q < 3; q++) { const o = lin(out[j * 4 + q] / 255); out[j * 4 + q] = Math.round(255 * srgb(Math.min(1, o * (1 - a) + (SC[j * 3 + q] / SA[j]) * a))); } }
+    log('beard hairs', made, 'over', area); } }
 /* highlights tamed (--tame, how much): where the skin is brighter than the skin round it (blurred about 2% of the layout), brought most
    of the way down; darker detail (beard, brows) is left as it is */
 const TAME = +opt('--tame', '0'); if (TAME > 0) { const lin = (x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4, srgb = (x) => x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055;
@@ -119,4 +182,15 @@ const HF = opt('--hair-from'); if (HF) { /* the chosen hair's own head shows whe
   log('hair painted from', HF, n); }
 else if (!process.argv.includes('--keep-scalp')) { const HC = [46, 33, 26]; let n = 0; for (let k = 0; k < N * N; k++) { const v = (Math.floor(k / N) + 0.5) / N; if (v > 0.3) continue; const u = (k % N + 0.5) / N, R = out[k * 4], G2 = out[k * 4 + 1], B = out[k * 4 + 2], vh = 0.172 - 0.02 * Math.min(1, ((u - 0.5) / 0.2) ** 2), hm = Math.min(1, Math.max(0, (vh - v) / 0.03)); if (hm <= 0) continue; const l = (R + G2 + B) / 3 / 120, t = 0.75 + 0.5 * Math.min(1, l);
   for (let q = 0; q < 3; q++) out[k * 4 + q] = Math.round(out[k * 4 + q] * (1 - hm) + HC[q] * t * hm); n++; } log('scalp texels', n); }
+/* the skin's fine detail, for Pitwall to lay over the colours as strongly as the player likes (detail.png, 128 = as it is, 1/400 a step):
+   the game skin's pores, freckles and mottling (its colour over its own blur, about 1.5 mm: --detail-r texels at 2048), softly capped, and not where the game face has
+   its eyes, brows, nostrils, lips or hair (darker or redder than its skin over about 6 mm), which the video's face has in its own places */
+{ const g = [0, 1, 2].map(() => new Float32Array(N * N)); for (let k = 0; k < N * N; k++) { const c = game(k); for (let q = 0; q < 3; q++) g[q][k] = c[q]; }
+  const bx = (A, r) => { const B = new Float32Array(N * N), C = new Float32Array(N * N); for (let y = 0; y < N; y++) { let s = 0; for (let x = -r; x <= r; x++) s += A[y * N + Math.min(N - 1, Math.max(0, x))]; for (let x = 0; x < N; x++) { B[y * N + x] = s / (2 * r + 1); s += A[y * N + Math.min(N - 1, x + r + 1)] - A[y * N + Math.max(0, x - r)]; } }
+    for (let x = 0; x < N; x++) { let s = 0; for (let y = -r; y <= r; y++) s += B[Math.min(N - 1, Math.max(0, y)) * N + x]; for (let y = 0; y < N; y++) { C[y * N + x] = s / (2 * r + 1); s += B[Math.min(N - 1, y + r + 1) * N + x] - B[Math.max(0, y - r) * N + x]; } } return C; };
+  const r1 = Math.max(1, Math.round(N / 2048 * +opt('--detail-r', '4'))), r2 = Math.max(2, Math.round(N / 2048 * 7)), gb = g.map(c => bx(bx(bx(c, r1), r1), r1)), Yb = (() => { const Y = new Float32Array(N * N); for (let k = 0; k < N * N; k++) Y[k] = 0.3 * g[0][k] + 0.59 * g[1][k] + 0.11 * g[2][k]; return bx(bx(bx(Y, r2), r2), r2); })();
+  const rd = (k) => (gb[0][k] - gb[1][k]) / (gb[0][k] + gb[1][k] + gb[2][k] + 1); let sy = [], sr = []; for (let k = 0; k < N * N; k += 11) { const u = (k % N + 0.5) / N, v = (Math.floor(k / N) + 0.5) / N; if (F.faceW(u, v) > 0.9 && v > 0.36 && v < 0.46) { sy.push(Yb[k]); sr.push(rd(k)); } }
+  sy.sort((a, b) => a - b); sr.sort((a, b) => a - b); const sY = sy[sy.length >> 1], sR = sr[sr.length >> 1], det = Buffer.alloc(N * N * 4), cap = (x) => 0.2 * Math.tanh(x / 0.2);
+  for (let k = 0; k < N * N; k++) { const m = Math.min(1, Math.max(0, (Yb[k] / sY - 0.72) / 0.15)) * (1 - Math.min(1, Math.max(0, (rd(k) - sR - 0.03) / 0.04))); for (let q = 0; q < 3; q++) det[k * 4 + q] = Math.max(0, Math.min(255, Math.round(128 + 400 * cap((g[q][k] / Math.max(1, gb[q][k]) - 1) * m)))); det[k * 4 + 3] = 255; }
+  fs.writeFileSync(path.join(outDir, 'detail.png'), L.pngEncode(det, N, N)); log('skin detail written'); }
 fs.writeFileSync(path.join(outDir, 'head_d.png'), L.pngEncode(out, N, N)); fs.writeFileSync(path.join(outDir, 'coverage.png'), L.pngEncode(cov, N, N)); log('wrote', outDir);

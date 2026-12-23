@@ -90,8 +90,19 @@ drawn by Pitwall's own driver models. Your photos and video stay outside the rep
    A video in soft, even light (open shade, an overcast day) needs much less of this: white-balance on something grey or
    white in the room, and use `--level 0.15 --despec 1 --even 0.3 --sat 0.95 --tame 0.75` (no --flat), which keeps your own
    skin colour at the game's brightness. --level near 1 takes the game skin's colour, only for a video in coloured light.
-6. The face goes in the data folder's `face/`: `face.json` { base, nV, hair, hairColour }, `face.bin` (the fitted shape),
-   `head_d.png`, and `eyeColour` (linear, the iris takes it). `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
+   Where the video didn't see (under the middle of the chin, behind the ears, the lips) its own colours are carried on from round
+   about, with the game skin's fine detail on top, so nothing shows a seam (`--game-fill`: the old way, the game's skin).
+   The beard: `--beard 1.5` makes whatever is darker than the skin on the lower face darker in proportion (blending frames smears
+   stubble into a haze); under the chin, where the video sees mostly shadow, the beard is made from how thick it is on the chin and
+   jaw, thinning out down the throat to `--beard-line` (0.79 in the layout) over the neck's own skin. `--strands 1.5` draws it as short
+   thin hairs over a thinned wash. `--neck 0.74` paints further down the neck for a video filmed from below (default 0.68); nothing bluer
+   than skin is taken low on the neck (a collar, the wall). Video 2 used `--level 0.15 --despec 1 --even 0.3 --sat 0.95 --beard 1.5
+   --strands 1.5 --tame 0.75 --neck 0.74`.
+   The bake also writes `detail.png`: the game skin's pores, freckles and mottling (its colour over its own blur, `--detail-r` texels),
+   not where the game face has its eyes, brows, lips or hair. Pitwall lays it over the colours as strongly as `skinDetail` says
+   (face.json, 0 to 3, default 1; the model's `faceDetail` overrides it), and the skin's relief map with it.
+6. The face goes in the data folder's `face/`: `face.json` { base, nV, hair, hairColour, skinDetail }, `face.bin` (the fitted
+   shape), `head_d.png`, `detail.png`, and `eyeColour` (linear, the iris takes it). `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
    with the skin. Another head's hair is matched through the texture layout, kept as far out from the skin as it was, and
    tinted (`hairColour`).
 7. `preview.js` draws the painted head beside the video from the same cameras.

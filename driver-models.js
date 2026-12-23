@@ -345,7 +345,7 @@ function build(game, spec) {
   for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if ((/_(d|n|m|da)$/.test(t) || (k === 'head_cutscene' && /_head_s$/.test(t))) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
   if (!helmet) for (const t of out.mats.eye_shadow || []) need.add(t);
   if (cup) { out.cup = {}; for (const [k, t] of Object.entries(out.mats)) if (k.startsWith('trophy_')) { out.cup[/_main_a$/.test(k) ? 'trophy' : /_detail_a$/.test(k) ? 'trophy_plate' : 'trophy_ribbon'] = t; for (const x of t) if (/_[dn]$/.test(x)) need.add(x); } }
-  if (skin) for (const t of out.mats.head_cutscene || []) if (/_head_d$/.test(t)) { const T = faced.tex(); out.tex[t] = { fmt: 'rgba', w: T.w, h: T.h, b: pack(Buffer.from(T.data)) }; } // (the face's own colours)
+  if (skin) for (const t of out.mats.head_cutscene || []) if (/_head_d$/.test(t)) { const T = faced.skin(spec.faceDetail ?? faced.skinDetail); out.tex[t] = { fmt: 'rgba', w: T.w, h: T.h, b: pack(Buffer.from(T.data)) }; } // (the face's own colours)
   for (const t of need) texture(t, /_head_s$/.test(t) ? 1024 : 2048); // (how shiny the head is: needn't be sharp)
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
   if (skin && M && (spec.faceHairColour || faced.hairColour)) { const c = spec.faceHairColour || faced.hairColour, K = ['me_MatBaseColour', 'me_MatBaseColour1', 'me_MatBaseColour2'];
@@ -353,6 +353,7 @@ function build(game, spec) {
     if (c.length >= 3) K.forEach((k, i) => { out.hair = { ...out.hair, [k]: c[i] }; }); else { const lum = (x) => Array.isArray(x) ? 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2] : 0, L = K.map(k => lum(out.hair?.[k])), mx = Math.max(...L) || 1; out.hair = { ...out.hair }; K.forEach((k, i) => { out.hair[k] = c[0].map(x => x * (L[i] || mx) / mx); }); } }
   if (spec.cap && !helmet && !capped && !CS) out.capPaint = true;
   if (skin && faced.eyeColour) out.eyeColour = faced.eyeColour; // (the player's own eyes' colour, linear)
+  if (skin) out.skinDetail = spec.faceDetail ?? faced.skinDetail; // (how strongly the skin's pores show: its relief too)
   out.bin = new Uint8Array(off); let o = 0; for (const b of bins) { out.bin.set(b, o); o += b.length; }
   return out;
 }
@@ -397,7 +398,7 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim, faceDir: spec?.face ? FD.faceDir(dataDir()) : null, faceHair: spec?.faceHair || null, faceHairColour: Array.isArray(spec?.faceHairColour) && spec.faceHairColour.length <= 3 && spec.faceHairColour.every(c => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) ? spec.faceHairColour : null };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim, faceDir: spec?.face ? FD.faceDir(dataDir()) : null, faceHair: spec?.faceHair || null, faceHairColour: Array.isArray(spec?.faceHairColour) && spec.faceHairColour.length <= 3 && spec.faceHairColour.every(c => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) ? spec.faceHairColour : null, faceDetail: Number.isFinite(spec?.faceDetail) ? Math.max(0, Math.min(3, spec.faceDetail)) : null };
       if ([s.head, s.suit, s.design, s.trophy, s.faceHair, ...s.caps].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },

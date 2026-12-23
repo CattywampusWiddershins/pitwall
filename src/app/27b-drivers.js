@@ -282,7 +282,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim, face: !!sp.face, faceHair: sp.faceHair || null, faceHairColour: sp.faceHairColour || null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim, face: !!sp.face, faceHair: sp.faceHair || null, faceHairColour: sp.faceHairColour || null, faceDetail: Number.isFinite(sp.faceDetail) ? sp.faceDetail : null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -308,7 +308,7 @@ async function dmModel(sp) {
   };
   // the head: the hair the game paints on the scalp is matte (its shine map's second channel says how rough each part is; the skin keeps its own)
   const head = (n) => {
-    const s = T(pick(n, '_head_s')), m = std({ map: T(pick(n, '_head_d'), true), normalMap: T(pick(n, '_head_n')), normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.62, envMapIntensity: 0.7, ...(s ? { roughnessMap: s } : {}) }); if (!s) return m;
+    const s = T(pick(n, '_head_s')), m = std({ map: T(pick(n, '_head_d'), true), normalMap: T(pick(n, '_head_n')), normalScale: new THREE.Vector2(1, 1).multiplyScalar(J.skinDetail != null ? 0.65 * (0.6 + 0.4 * J.skinDetail) : 0.65), roughness: 0.62, envMapIntensity: 0.7, ...(s ? { roughnessMap: s } : {}) }); if (!s) return m;
     m.customProgramCacheKey = () => 'head'; m.onBeforeCompile = (q) => { q.fragmentShader = q.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,1.,smoothstep(.8,.98,texture2D(roughnessMap,vUv).g));'); }; return m;
   };
   // eyes: the iris (the middle of the texture) a little fuller
