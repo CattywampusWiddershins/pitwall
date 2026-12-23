@@ -111,6 +111,12 @@ const vidRes = () => localStorage.getItem('pw.vidRes') || 'screen';
 function clipScreenSize() { const r = window.devicePixelRatio || 1, e = (v) => Math.max(2, Math.round(v / 2) * 2); return [e(screen.width * r), e(screen.height * r)]; }
 /** The size videos are saved: the screen's, or a height at 16:9. [w, h] */
 function clipSize() { if (clipSize.force) return clipSize.force.slice(); /* (a phone's own size, while a video's made for it: phone-render.js) */ const v = vidRes(); if (v === 'screen') { const [w, h] = clipScreenSize(); return w * h > 3840 * 2400 ? [Math.round(w * 2160 / h / 2) * 2, 2160] : [w, h]; } const h = +v || 1080; return [Math.round(h * 16 / 9 / 2) * 2, h]; } // (bigger than 4K: brought down to 4K's height)
+/** The broadcast's pictures made beforehand: the full-screen size, 1080 high at most (sharp in full screen, scaled down in the window). */
+function preScreenWH() { const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch); return [Math.round(cw * k / 2) * 2, Math.round(ch * k / 2) * 2]; }
+/** One size for a picture made beforehand that the broadcast and a video both show (the tyres, the globe), where they're the same shape: the bigger of the two, up to 1440 high. Made for one, the other uses it (the user's ask); w × h, its own, where they aren't. */
+function preShared(w, h) { if (clipSize.force) return [w, h]; const A = preScreenWH(), V = clipSize(), big = A[1] >= V[1] ? A : V; return Math.abs(A[0] / A[1] - V[0] / V[1]) < 0.01 && big[1] <= 1440 ? big : [w, h]; }
+/** The season's racing shots and the logo for the broadcast: a video's size (they're kept on this PC at each size, so one made for a video is there for the broadcast, and the other way round), 1920 × 1080 past 1440 high. */
+function preReelWH() { const V = clipSize.force ? null : clipSize(); return V && V[1] <= 1440 ? V : [1920, 1080]; }
 /** The words along the bottom, drawn into a picture of the video (as clipCaption shows them over the view). */
 function clipCapDraw(g, W, H) {
   const w = clipWords(); if (!w) return; const fs = Math.round(H * 0.028), lh = Math.round(fs * 2), y = H - Math.round(H * 0.06) - lh, pad = Math.round(fs * 0.75), font = getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';

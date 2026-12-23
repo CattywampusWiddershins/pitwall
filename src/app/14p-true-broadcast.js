@@ -474,7 +474,7 @@ async function tbEndBuf(E) {
 function tbToggle() {
   TB.on = !TB.on; TB.rpl = null; TB.end = null; TB.tail = null; TB.tailGo = false; tbEndSong();
   if (TB.on) { TB.was = { cam: R3.cam, focus: R3.focus, mode: TV.mode, cast: R3.cast }; R3.cam = { view: 'cast', ...R3_VIEWS.cast[1] }; R3.cast = null; if (RP && RP.T < 2 && !RP.pred) tbOpenStart(); }
-  else { tbOpenEnd(false); tbPreDrop(); const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were) */
+  else { tbOpenEnd(false); { const O = tbPre(); try { O?.src?.stop(); } catch { } if (O) O.src = null; } const w = TB.was; TB.was = null; if (w) { R3.cam = w.cam; R3.focus = w.focus; TV.mode = w.mode; R3.cast = w.cast; R3.headSet = false; } } /* (off: the viewer's own view and controls back as they were; the opening made for the race kept, for Broadcast back on or a video: let go of once the replay's closed or another's opened) */
   R3.el?.classList.toggle('tb-on', TB.on && tbOk()); R3.el?.querySelector('.tb')?.replaceChildren(); r3Tv(true); R3.dirty = true;
 }
 
@@ -502,7 +502,8 @@ async function tbShowdown(s, B, w, h, say) {
   race's timeline, ahead of the race, so it pauses, goes back and on like the race; Skip, or the end of the grid, starts the race.
 */
 async function tbOpenStart() {
-  if (TB.open || !RP?.s || !RP.r) return; const rp = RP, O = TB.open = { loading: true, segs: [], t: 0, rp };
+  if (TB.open || !RP?.s || !RP.r) return; const K = tbPre(); if (K?.B) { TB.open = K; K.paused = 0; K.wait = true; K.seg = null; K.t = 0; K.gone = null; RP.playing = false; try { tbPlan(RP); } catch (e) { console.warn('broadcast', e); } tbOpenUi(); tbOpenLoop(K); replayBar(); return; } /* (made already for this race: Broadcast turned off and on again) */
+  const rp = RP, O = TB.open = { loading: true, segs: [], t: 0, rp };
   try {
     const T0 = await thLoad('race').catch(() => null), T1 = rp.k === 'SPR' ? await thLoad(thFor(true)).catch(() => null) : T0; if (TB.open !== O) return;
     const B = await bcPrep(rp.s, rp.r.id, rp.k || 'R'); if (!B || TB.open !== O || RP !== rp) { if (TB.open === O) TB.open = null; return; }
@@ -510,15 +511,15 @@ async function tbOpenStart() {
     // made beforehand, so it plays without a hitch: the season's racing shots (filmed once a season, see noir.js) and the intro's circuit
     const box = R3.el?.parentElement, note = document.createElement('div'); note.className = 'tb-prep'; note.innerHTML = '<b>Pre-rendering the opening</b><i></i><small>Getting ready…</small>'; box?.appendChild(note); const say = (x) => { note.lastChild.textContent = x; }; /* (dims the screen: the pictures are made in the 3D under it) */
     try {
-      try { B.noirReel = await noirReel(rp.s, 1920, 1080, say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
+      try { B.noirReel = await noirReel(rp.s, ...preReelWH(), say); } catch (e) { console.warn('noir', e); B.noirReel = null; } if (TB.open !== O) return;
       if (B.decider) { try { B.sd = await tbShowdown(rp.s, B, 1920, 1080, say); } catch (e) { console.warn('showdown', e); B.sd = null; } if (TB.open !== O) return; if (B.sd) { head = dl + B.sd.dur; B.head = head; B.lgFrom = B.sd.lg ? { w: B.sd.w, h: B.sd.h, r: B.sd.lg } : null; } } /* (a decider: the title showdown after the title sequence, its gantry fading to the intro all but its logo, as the extended highlights have it) */
       if (!R3.el?.isConnected || !R3.src) r3Mount(); /* (filming them took the 3D away: this race's back) */ const t0 = performance.now();
       while (TB.open === O && !(R3.ready && R3.src && R3.world?.tid === trackOf(rp.r)) && performance.now() - t0 < 120e3) { say('Reading the track…'); await r3Settle(); } if (TB.open !== O || RP !== rp) return;
-      const r = Math.min(2, devicePixelRatio || 1), cw = (screen.width || 1920) * r, ch = (screen.height || 1080) * r, k = Math.min(1, 1080 / ch), pw = Math.round(cw * k / 2) * 2, ph = Math.round(ch * k / 2) * 2; /* (the full-screen size, 1080 high at most: sharp in full screen, scaled down in the window) */
+      const [pw, ph] = preScreenWH(), [sw, sh] = preShared(pw, ph); /* (the full-screen size; the tyres and the globe at a video's too, where it's the same shape: shared) */
       try { O.gt = await gtPrep(B, pw, ph, say); } catch (e) { console.warn('circuit', e); O.gt = null; } if (TB.open !== O) return;
-      try { RP.T = 0; R3.src?.seek(0); B.ty = await tyPrep(B, pw, ph, say, rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
-      try { B.lg = await op3Logo(1920, 1080, (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (one size: kept on this PC for each logo) */
-      try { B.globe = await op3Globe(B, pw, ph, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; } if (TB.open !== O) return;
+      try { RP.T = 0; R3.src?.seek(0); B.ty = await tyPrep(B, sw, sh, say, rp.data.samples[0]?.f.find(x => x[1] === 1)?.[0] ?? 0); } catch (e) { console.warn('tyres', e); B.ty = null; } if (TB.open !== O) return;
+      try { B.lg = await op3Logo(...preReelWH(), (f) => say(`Making the logo… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('logo', e); B.lg = null; } if (TB.open !== O) return; /* (kept on this PC for each logo and size) */
+      try { B.globe = await op3Globe(B, sw, sh, (f) => say(`Making the globe… ${Math.round(f * 100)}%`)); } catch (e) { console.warn('globe', e); B.globe = null; } if (TB.open !== O) return;
       try { B.pf = await pfFilm(rp, pw, ph, say); } catch (e) { console.warn('parc fermé', e); B.pf = null; } /* (the parc fermé after the race, filmed now: it plays without a hitch) */
       if (B.lg) await Promise.all(B.lg.frames.slice(0, 8).map(preBitmap)); /* (its first pictures read: it opens the opening) */
     } finally { note.remove(); } if (TB.open !== O || RP !== rp) return;
@@ -573,11 +574,11 @@ function tbOpenGo(O, t, play) {
 /** Out of the opening, the timeline gone on past it: kept, to go back to. */
 function tbOpenLeave(O) { if (TB.open !== O) return; TB.open = null; try { O.src?.stop(); } catch { } O.src = null; O.paused = O.t; O.wait = false; R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true; }
 /** Lets go of the opening made for a race (its song's player with it). */
-function tbPreDrop() { const O = TB.pre; TB.pre = null; if (!O || TB.open === O) return; try { O.src?.stop(); O.ctx?.close(); } catch { } }
+function tbPreDrop() { const O = TB.pre; TB.pre = null; if (typeof TY !== 'undefined' && TY.mem?.race !== RP?.data?.meta?.key) TY.mem = null; /* (the tyres: another race, or none) */ if (!O || TB.open === O) return; try { O.src?.stop(); O.ctx?.close(); } catch { } }
 /** The opening's over (go: the race starts). */
 function tbOpenEnd(go) {
   const O = TB.open; if (!O) return; TB.open = null; try { O.src?.stop(); } catch { } O.src = null; O.paused = 0; O.wait = false;
-  if (!go || O.loading) { if (TB.pre === O) TB.pre = null; try { O.ctx?.close(); } catch { } } /* (played through or skipped, it's kept: the timeline can go back to it) */
+  if (O.loading) { if (TB.pre === O) TB.pre = null; try { O.ctx?.close(); } catch { } } else if (!go) O.ctx?.suspend().catch(() => { }); /* (made, it's kept, played through, skipped or turned off: the timeline can go back to it, Broadcast on again opens with it) */
   if (go && !O.loading) tbOpenTail(); else R3.el?.querySelector('.tb-open')?.remove(); R3.el?.classList.remove('tb-air'); R3.dirty = true;
   if (RP && !O.loading) { RP.T = 0; R3.src?.seek(0); if (go) { RP.playing = true; replayLoop(); } else RP.playing = false; replayShow?.(); }
 }
@@ -627,7 +628,7 @@ function tbTailGo(on) {
 }
 /** Each tick: the results' run let go of once the race's gone back to, and the opening once it's another race's. */
 function tbTailTick() {
-  if (TB.pre && TB.pre.rp !== RP) tbPreDrop();
+  if (TB.pre && TB.pre.rp !== RP) tbPreDrop(); if (typeof TY !== 'undefined' && TY.mem && TY.mem.race !== RP?.data?.meta?.key) TY.mem = null;
   if (TB.tail != null && RP.T < RP.dur - 0.01) { TB.tail = null; TB.tailGo = false; }
 }
 /** The intro's last shot: from Turn 1, looking back at the grid (as the highlights'). */

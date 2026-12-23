@@ -265,24 +265,24 @@ async function op3Globe(B, w, h, say) {
 }
 
 /* ---- the tyres: on the main straight, one rolls past, the three roll in side by side, their graphics come in ---- */
-const TY = { rec: null, cam: null };
+const TY = { rec: null, cam: null, mem: null }; // (mem: the tyres made for the race open, kept while it is)
 const TY_STOP = 3.6, TY_DIVE = 2.7, TY_HOLE = 0.038, TY_END = 0.02; /* (when the three have stopped; the last s: into the middle tyre's wheel nut and through it, its hole (m; every tyre has one) showing the Turn 1 shot behind; m off it at the end, when the hole is the whole picture) */
 const tyLen = () => BCI.air - BCI.tyres;
-/** A car's left rear wheel, as the replay draws it: the tyres are made from it. */
-function tyWheel() { const c = R3.drawn?.find(x => x.b?.wheels?.length && x.b.wall); return c ? { c, wh: c.b.wheels.find(w => !w.front && w.turn.position.x < 0) || c.b.wheels[0] } : null; }
+/** A car's left rear wheel, as the replay draws it: the tyres are made from it. Always Ferrari's (the user's choice: in every season, never renamed), any car's only where there's none. */
+function tyWheel(own = false) { const ok = (x) => x.b?.wheels?.length && x.b.wall, c = R3.drawn?.find(x => ok(x) && x.c?.root === 'ferrari') || (own ? null : R3.drawn?.find(ok)); return c ? { c, wh: c.b.wheels.find(w => !w.front && w.turn.position.x < 0) || c.b.wheels[0], fer: c.c?.root === 'ferrari' } : null; }
 const tyOk = (B) => gtOk(B) && !!(R3.world?.ty || tyWheel());
 /** Is the 3D under the tyres' graphics: made beforehand, or being filmed for a video. */
 const tyLive = (B) => !!(B.ty || TY.rec);
 /** The three tyres in the track's 3D (made once a track), and the straight they're on. */
 function tySet(W) {
-  if (W.ty) return W.ty; const src = tyWheel(); if (!src || !W.lap) return null; const { c, wh } = src, r = wh.r || 0.354, rim = new THREE.MeshStandardMaterial({ color: 0x0e0f11, metalness: 0.55, roughness: 0.42, envMap: R3.env, envMapIntensity: 0.6 });
+  if (W.ty && (W.ty.fer || !tyWheel(true))) return W.ty; if (W.ty) { for (const T of W.ty.tyres) W.S.remove(T.G); W.ty = null; } /* (made from another team's while Ferrari's car was still being read: made again) */ const src = tyWheel(); if (!src || !W.lap) return null; const { c, wh } = src, r = wh.r || 0.354, rim = new THREE.MeshStandardMaterial({ color: 0x0e0f11, metalness: 0.55, roughness: 0.42, envMap: R3.env, envMapIntensity: 0.6, side: THREE.DoubleSide }); /* (both sides, as the car's own: some wheels (2021's) are made of faces seen from either side) */
   const tyres = [16, 17, 18].map(k => { const g = wh.roll.clone(true), m = r3Wall(c.b.wall.map); m.userData.u.uCol.value.set(R3_TYRE[k]).convertSRGBToLinear(); g.traverse(o => { if (!o.isMesh) return; o.material = o.material === c.b.wall ? m : rim; o.castShadow = true; o.layers.enable(R3_SHADOW_LAYER); }); const G = new THREE.Group(); G.add(g); G.visible = false; W.S.add(G); return { G, g, m }; });
   const L = W.length || W.len, at = (d) => { const s = W.dist ? r3Dist(W, d) : d, p = r3At(W, W.lap, s, 0), q = r3At(W, W.lap, W.dist ? r3Dist(W, d + 2) : d + 2, 0), dx = q.x - p.x, dz = q.z - p.z, n = Math.hypot(dx, dz) || 1; return { x: p.x, y: p.y, z: p.z, dx: dx / n, dz: dz / n }; };
   const bb = new THREE.Box3().setFromObject(tyres[1].g), hub = { x: bb.min.x < 0 ? -bb.min.x : (bb.max.x - bb.min.x) / 2, y: (bb.min.y + bb.max.y) / 2, z: (bb.min.z + bb.max.z) / 2 }; /* (the outer face, towards the camera: the tyre's own -x side) */
   { /* the wheel nut is set in from the tyre's edge: its depth found by looking in, just outside it, all round */ const M = []; tyres[1].g.traverse(o => { if (o.isMesh) M.push(o); }); tyres[1].G.updateMatrixWorld(true); const ray = new THREE.Raycaster(), xs = [];
     for (let j = 0; j < 12; j++) { const a = j / 12 * Math.PI * 2; ray.set(new THREE.Vector3(bb.min.x - 0.3, hub.y + Math.cos(a) * (TY_HOLE + 0.008), hub.z + Math.sin(a) * (TY_HOLE + 0.008)), new THREE.Vector3(1, 0, 0)); const h = ray.intersectObjects(M, false)[0]; if (h && h.point.x < 0) xs.push(h.point.x); } /* (on the outer half: the axle is at x 0) */
     if (bb.min.x < 0 && xs.length >= 6) { xs.sort((a, b) => a - b); hub.x = -xs[Math.floor(xs.length / 2)]; } }
-  const d0 = L - 55, P0 = at(d0); return (W.ty = { tyres, r, d0, at, hub, lat: new THREE.Vector3(-P0.dz, 0, P0.dx), on: false });
+  const d0 = L - 55, P0 = at(d0); return (W.ty = { tyres, r, d0, at, hub, lat: new THREE.Vector3(-P0.dz, 0, P0.dx), on: false, fer: src.fer });
 }
 /** At t seconds: each tyre's [distance, turn, blur] (null: not in it), and the camera's place. */
 function tyPose(Y, t) {
@@ -314,7 +314,7 @@ function tyFrame(W) {
 function op3NoPeople() { if (typeof DRV !== 'undefined') for (const x of DRV.meshes.values()) x.mesh.visible = false; if (typeof CREW !== 'undefined') for (const rig of CREW.rigs) rig.g.visible = false; }
 /** The Broadcast mode opening's tyres made beforehand, w × h, or null (no 3D of this track, or no car to take them from). */
 async function tyPrep(B, w, h, say, pole) {
-  if (!tyOk(B) || !R3.ready) return null; const fps = OP3.fps, n = Math.ceil((BCI.air - BCI.tyres) * fps), ratio = R3.R.getPixelRatio(); R3.busy = true;
+  if (!tyOk(B) || !R3.ready) return null; const mk = `${RP?.data?.meta?.key}:${R3.world?.tid}:${pole}:${w}x${h}`; if (TY.mem?.key === mk) return TY.mem.v; /* (made already for this race: the broadcast's for a video, or a video's for the broadcast) */ for (let i = 0; i < 60 && !tyWheel(true) && R3.src?.cars?.some(x => x.root === 'ferrari'); i++) await new Promise(r => setTimeout(r, 250)); /* (Ferrari's car read first: its wheels) */ const fps = OP3.fps, n = Math.ceil((BCI.air - BCI.tyres) * fps), ratio = R3.R.getPixelRatio(); R3.busy = true;
   try {
     R3.R.setPixelRatio(1); R3.R.setSize(w, h, false); R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix(); if (!tySet(R3.world)) return null;
     const hole = [], Y = R3.world.ty, v = new THREE.Vector3();
@@ -322,7 +322,7 @@ async function tyPrep(B, w, h, say, pole) {
       hole[f] = tyPose(Y, t).tyres.map((x, k) => { if (!x) return null; const L = tyHub(Y, k, x[0]).ring.map(q => { v.copy(q).project(R3.camera); return v.z < 1 ? [(v.x + 1) / 2, (1 - v.y) / 2] : null; }); return L.every(Boolean) ? L : null; }); } /* (every tyre's, where it is in the picture) */, (f) => say?.(`Getting the tyres ready… ${Math.round(f * 75)}%`));
     if (!frames) return null; let t1 = null; /* (then the Turn 1 shot the hole shows: the cars on the grid, as the next shot starts) */
     if (pole != null) { const was = R3.focus; R3.focus = pole; R3.headSet = false; try { t1 = await op3Film(Math.ceil(TY_DIVE * fps) + 1, w, h, (g, f) => { TY.rec = { t1: -TY_DIVE + f / fps }; r3Draw(f ? 1 / fps : 0); g.drawImage(R3.R.domElement, 0, 0, w, h); }, (f) => say?.(`Getting the tyres ready… ${75 + Math.round(f * 25)}%`)); } finally { R3.focus = was; } }
-    return { fps, w, h, frames, hole, t1 };
+    const made = { fps, w, h, frames, hole, t1 }; TY.mem = { key: mk, race: RP?.data?.meta?.key, v: made }; return made;
   } finally { TY.rec = null; if (R3.world) tyFrame(R3.world); R3.busy = false; R3.R.setPixelRatio(ratio); r3Size(); R3.dirty = true; }
 }
 /** A video's frame of the tyres: the 3D drawn (true), or not (false: the flat graphics instead). */

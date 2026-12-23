@@ -732,7 +732,7 @@ Object.assign(actions, {
   async 'rp-open'(el) { const item = replaysHere(career()).find(x => x.x.key === el.dataset.k); if (item) await openReplay(item); },
   'rp-flt'(el) { if (RP) replayToggle(+el.dataset.i); },
   'rp-flt-mode'(el) { if (!RP) return; RP.flt = { mode: el.dataset.v, hide: new Set() }; replayTrack(); },
-  'rp-close'() { if (RP) clearInterval(RP.timer); RP = null; render(); },
+  'rp-close'() { if (RP) clearInterval(RP.timer); RP = null; if (typeof tbPreDrop === 'function') tbPreDrop(); render(); }, /* (the broadcast's opening made for it let go of with it) */
   'r3-mode'(el) { ui.r3 = !!el.dataset.v; if (ui.r3 && RP?.speed === 5) RP.speed = 1; render(); }, // (3D plays at 1x to start with)
   'rp-play'() { if (!RP) return; if (tbPlay()) { replayBar(); return; } if (RP.T >= RP.dur) RP.T = 0; RP.playing = !RP.playing; replayLoop(); replayShow(); },
   async 'rp-del-season'(el) {
