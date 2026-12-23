@@ -246,6 +246,7 @@ function pfZone(C) { const p = C?.parts?.find(x => x.pf); return p ? { at: p.at,
 /** Gets a video's parc fermé ready, its race in view; where there can't be one (no place for it at the track), its part is taken out. */
 async function pfClipPrep(C) {
   const k = C.parts.findIndex(x => x.pf); if (k < 0) return; const p = C.parts[k]; if (p.key && p.key !== RP?.data?.meta?.key) clipTo(p.at); if (!await clipReady(C)) return;
+  if (typeof tbPlan === 'function' && typeof tbChampPrep === 'function' && !RP.data.meta.lapByLap) await tbChampPrep(tbPlan(RP) && RP); /* (a race that decides the title: the world champion's card ready too) */
   const R = await pfPrep(RP); if (R || R3.clip !== C) return;
   C.parts.splice(k, 1); for (const q of C.parts.slice(k)) q.at -= PFX.dur; C.dur -= PFX.dur; if (C.end) C.end.at -= PFX.dur;
 }
