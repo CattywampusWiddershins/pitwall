@@ -3,7 +3,7 @@
   heads. The game head keeps its own mesh (vertices, texture layout, bones), so its rig and expressions still work; its
   face is moved onto the imported head's shape, the imported texture is baked into its layout, and both are written
   back as a SWOFTY addon. Usage: node wrap.js <game head> <head.obj> <texture.png, or - to take it from the OBJ's material> <out folder>
-  [--write] [--debug] [--no-features] [--truth file] (F1_GAME: the game folder). How to make a head from photos: README.md.
+  [--write] [--debug] [--no-features] [--even-light] [--truth file] (F1_GAME: the game folder). How to make a head from photos: README.md.
   A proof of concept, run by hand, never part of the app: what it writes holds game files, for the user's own game only.
   Test with a stand-in: node mkstand.js lewis_hamilton (a game head written out as stand.obj + stand.png), or node mkstand2.js
   lewis_hamilton --other (a harder one, with stand2.truth.bin for --truth), then node wrap.js male_ls766 stand2.obj stand2.png out
@@ -230,6 +230,16 @@ for (const [k, Q] of Object.entries(newPos)) {
 
 /* ---- the texture: the imported one baked into the game head's layout over the face, the rest kept (its skin brought to the new tone) */
 const { wt, wf, got } = bakeFrom(P1), bake = Buffer.from(T0.px);
+if (process.argv.includes('--even-light')) { /* one side of the face lit more than the other in the photos: the broad brightness of each side
+  brought to the mean of the two (the layout is the same both sides, mirrored about u 0.498); the fine detail is kept */
+  const E = 8, EW = TW / E, EH = TH / E, Y = new Float32Array(EW * EH), M = new Float32Array(EW * EH);
+  for (let k = 0; k < TW * TH; k++) if (wt[k] > 0.9) { const q = ((k / TW | 0) >> 3) * EW + ((k % TW) >> 3); Y[q] += 0.3 * got[k * 3] + 0.59 * got[k * 3 + 1] + 0.11 * got[k * 3 + 2]; M[q]++; }
+  for (let q = 0; q < EW * EH; q++) if (M[q]) { Y[q] /= M[q]; M[q] = 1; }
+  const blur = (a, r) => { let o = Float32Array.from(a), m = Float32Array.from(M); for (const [sx, sy, n1, n2] of [[1, EW, EW, EH], [EW, 1, EH, EW]]) { const o2 = new Float32Array(o.length), m2 = new Float32Array(o.length); for (let l = 0; l < n2; l++) for (let t = 0; t < n1; t++) { let s = 0, sm = 0; for (let d = -r; d <= r; d++) { const u = t + d; if (u < 0 || u >= n1) continue; const q = l * sy + u * sx; s += o[q] * m[q]; sm += m[q]; } const q = l * sy + t * sx; o2[q] = sm ? s / sm : 0; m2[q] = sm ? 1 : 0; } o = o2; m = m2; } return o; };
+  const Yl = blur(Y, 6), fac = new Float32Array(EW * EH).fill(1), ax = 0.498 * EW; let most = 1;
+  for (let y = 0; y < EH; y++) for (let x = 0; x < EW; x++) { const q = y * EW + x, xm = Math.round(2 * ax - x - 1); if (xm < 0 || xm >= EW || !M[q] || !M[y * EW + xm] || !(Yl[q] > 1) || !(Yl[y * EW + xm] > 1)) continue; const f = Math.max(0.6, Math.min(1.6, Math.sqrt(Yl[y * EW + xm] / Yl[q]))); fac[q] = f; most = Math.max(most, f, 1 / f); }
+  const fs_ = blur(fac.map(v => v), 3); for (let k = 0; k < TW * TH; k++) { if (!(wt[k] > 0)) continue; const q = ((k / TW | 0) >> 3) * EW + ((k % TW) >> 3), f = fs_[q] || 1; for (let c = 0; c < 3; c++) got[k * 3 + c] = Math.min(255, got[k * 3 + c] * f); }
+  log('light evened: one side brightened or darkened by up to', Math.round((most - 1) * 100) + '%'); }
 { /* the new skin tone against the old, where the face is whole; the old skin elsewhere brought to it */
   const mN = [0, 0, 0], mO = [0, 0, 0]; let n = 0; for (let k = 0; k < TW * TH; k++) if (wt[k] > 0.95) { for (let c = 0; c < 3; c++) { mN[c] += got[k * 3 + c]; mO[c] += T0.px[k * 4 + c]; } n++; }
   for (let c = 0; c < 3; c++) { mN[c] /= n; mO[c] /= n; } const dl = mN.map((v, c) => v - mO[c]); log('skin tone', mO.map(Math.round), '->', mN.map(Math.round));

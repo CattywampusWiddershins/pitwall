@@ -47,6 +47,12 @@ to the new ones nearby.
 
 `--debug` also writes the feature matches and the hollows as pictures. `--no-features` skips step 3.
 
+`--even-light` is for photos lit more from one side. It evens out the broad brightness of the two sides of the face
+and keeps the fine detail. It is off by default, because a face can have real differences between its sides.
+
+Parts of the texture that are see-through (often what the photos did not show) are not used. The face gets the game's
+colours there, brought to the new ones nearby.
+
 ## 3. Testing without photos
 
 - `node mkstand2.js lewis_hamilton --other` makes a hard stand-in. It is a game head scanned again with a different
