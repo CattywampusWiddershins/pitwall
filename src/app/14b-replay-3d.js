@@ -230,7 +230,7 @@ diffuseColor.rgb *= 1.0 - (${kind === 'grass' ? 0.25 : 0.5}) * uWet; roughnessFa
   const W = { S, sun, hemi, rim, scn, groups, bin, cams: r.cams || [], lap: line(r.lap), pits: r.pits.map(line), len: r.lap.len, dist: r.dist ? L.f(r.dist) : null, length: r.length, wings: r.wings || null, grid: r.grid || null, boxes: r.boxes || null, parc: r.parc || null, across: r.across, gap: r.gap, stats: r.stats };
   // the pit lane's points by where they are along the lap
   // (and where it parts from the racing line and joins it again: more than a car's width off it)
-  for (const p of W.pits) { p.at = new Float32Array(p.n); p.split = null; let prev = null; for (let i = 0; i < p.n; i++) { const n = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2); let s = n.s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; if (Math.abs(n.o) > R3_APART) { if (!p.split) p.split = [s, s]; p.split[1] = s; } } p.split ||= [p.at[0], p.at[p.n - 1]]; }
+  for (const p of W.pits) { p.at = new Float32Array(p.n); p.split = null; let prev = null; for (let i = 0; i < p.n; i++) { const n = r3Near(W, p.P[i * 5], p.P[i * 5 + 1], prev == null ? null : prev + 2); let s = n.s; if (prev != null) { while (s < prev - W.len / 2) s += W.len; while (s > prev + W.len / 2) s -= W.len; s = Math.max(s, prev + 0.01); } p.at[i] = prev = s; if (Math.abs(n.o) > R3_APART) { if (!p.split) p.split = [s, s]; p.split[1] = s; p.side = Math.sign(n.o) || 1; } } /* (side: which side of the racing line the lane meets the track) */ p.split ||= [p.at[0], p.at[p.n - 1]]; }
   W.box = new THREE.Box3(); for (let i = 0; i < W.lap.n; i++) W.box.expandByPoint(new THREE.Vector3(W.lap.P[i * 5], W.lap.H[i * W.across + 12], W.lap.P[i * 5 + 1])); return W;
 }
 /** A point on a line (the lap, or a pit lane): s metres along it and o metres to its right. { x, y, z, dx, dz (the way ahead) } */
@@ -558,6 +558,8 @@ function r3Race(c) {
     if (!visitsOf(i).some(v => T > v.a - R3_PITWAY && T < v.b + R3_PITWAY)) return 0; const l = W.pits.find(q => r3PitAt(q, s0, W.len) != null); if (!l) return 0;
     const q = [s0, s0 + W.len, s0 - W.len].find(x => x >= l.at[0] && x <= l.at[l.n - 1]), e = Math.min(1, Math.max(0, Math.min(q - l.split[0] + R3_PITIN, l.split[1] + R3_PITIN - q) / R3_PITIN)); return e * e * (3 - 2 * e);
   };
+  // leaving the pits: the white line at the exit (the user's rule): the car keeps to the pit side of the road for R3_PITLINE m after the lane meets the track (its place across: o)
+  const pitOut = (W, i, T, s0) => { if (!visitsOf(i).some(v => T > v.b - 5 && T < v.b + R3_PITWAY)) return null; for (const l of W.pits) { if (!l.side || [s0, s0 + W.len, s0 - W.len].every(x => x < l.split[1] - R3_PITIN || x > l.split[1] + R3_PITIN + R3_PITLINE)) continue; const [lo, hi] = r3Lim(W, s0), room = l.side > 0 ? hi : -lo; return l.side * Math.max(0, Math.min(R3_APART + 0.5, room - 0.2)); } return null; };
   let stops = null; const game = s.weekends?.[RP.r?.id]?.sessions?.[RP.k]?.game || null;
   return { key: `race:${D1.meta.key}`, cars, dur: RP.dur, real, moments: (i) => r3Moments(smp, i), pits: () => stops ||= D1.meta.lapByLap ? new Map() : crewStops(smp, cars, game, RP.idOf), pitsKey: D1.meta.key, life: () => D1.meta.lapByLap ? new Map() : drvLife(smp, cars, game, RP.idOf), get note() { if (real && cars.some(x => x.year >= 2026) && smp.some(x => x.q) && RP.aeroOff == null) RP.aeroOff = !smp.some(x => x.q && (/[$%]/.test(x.q.v[6]) || /[$%]/.test(x.q.v[7]))); if (RP.aeroOff) RP.noteAt ||= performance.now(); return D1.meta.sim ? '' : !real ? 'Recorded before 8.0: the cars follow the racing line' : RP.aeroOff && performance.now() - RP.noteAt < 15000 ? 'Active aero is worked out here: F1 25’s UDP Format was set to 2025, not 2026' : ''; },
     time: () => RP.T, speed: () => RP.speed, playing: () => RP?.playing, play: () => actions['rp-play'](), seek: (t) => { RP.T = t; replayShow(true); },
@@ -576,7 +578,7 @@ function r3Race(c) {
         const box = W.grid && a[2] <= 1 && boxOf(W, i), run = box && d - box.d; if (box && run < R3_GRID) { // (in the grid box at the start, and away from it in its column)
           const e = Math.max(0, run) / R3_GRID, q = e * e * (3 - 2 * e); let ds = ((s0 - box.s - Math.max(0, run)) % W.len + W.len * 1.5) % W.len - W.len / 2; const sb = box.s + Math.max(0, run) + ds * q, [l, h] = r3Lim(W, sb); out.set(i, { ...r3OnLine(W, sb, l + box.f * (h - l)), boxed: true, d: dd }); continue; /* (its column: a place across the road, as the plan below keeps it) */
         }
-        const pl = r3OnLine(W, s0, 0, inPits(W, i, T, s0)); pl.d = dd; /* (who's close behind whom) */
+        const pit = inPits(W, i, T, s0), px = pitOut(W, i, T, s0), pl = r3OnLine(W, s0, px ?? 0, pit); pl.d = dd; /* (who's close behind whom) */ if (px != null && !pit) pl.pitX = px; if (A.sc) pl.sc = A.sc;
         if (box && run < box.t1 + R3_START.cap) pl.col = box.f; /* (lap 1, off the grid: its column, as a place across the road) */
         out.set(i, pl);
       }
@@ -585,7 +587,7 @@ function r3Race(c) {
 }
 const R3_GRID = 60, R3_GRID_BACK = 3.1; // m a car goes from its grid box before the plan below takes it on (in its column); m the car's middle is behind the game's slot (the box's front line)
 const R3_START = { cap: 600, side: 9, wait: [0.3, 0.9] }; // off the grid: m past the first corner a car's column can last at most; a car within side m of it (in the race) is alongside; s with none before it falls in line (from, and as much again as a car's own)
-const R3_APART = 2.5, R3_PITIN = 80, R3_PITWAY = 30; // m off the racing line where the pit lane has parted from it; m before that a car moves across to it; s either side of a visit to the pits the car can be on its way in or out
+const R3_APART = 2.5, R3_PITIN = 80, R3_PITWAY = 30, R3_PITLINE = 200; // m off the racing line where the pit lane has parted from it; m before that a car moves across to it; s either side of a visit to the pits the car can be on its way in or out
 /** A place by its distance alone: on the racing line, or in the pit lane (pit: 0 to 1, on its way in or out). */
 function r3OnLine(W, s, o, pit = 0) {
   const a = r3At(W, W.lap, s, o); const p = { ...a, line: W.lap, s, o, w: 0 }; if (!pit) return p; const l = W.pits.find(q => r3PitAt(q, s, W.len) != null); if (!l) return p;
@@ -613,33 +615,40 @@ function r3Aside(W, out, T, key, rawAt) {
   const rawOf = (k) => { let m = P.raw.get(k); if (!m) { m = new Map(); const x = new Map(); for (const [i, p] of rawAt(k * dt)) if (!p.w) { x.set(i, p); if (!p.boxed) m.set(i, p.s); } P.raw.set(k, m); P.rawP.set(k, x); } return m; }, rawP = (k) => (rawOf(k), P.rawP.get(k));
   while (P.k < k1) {
     const k = ++P.k, now = rawOf(k), R = rawP(k), cars = [...now.entries()].map(([i, s]) => { const st = P.st.get(i); return { i, s: s - (st && st.k === k - 1 ? Math.min(2, st.b) : 0) }; }).sort((a, b) => gap(b.s, a.s)), done = []; /* (in the race's own order, not as drawn: a car held back that has got by in the race goes first, and the one it passed makes room; 2 m in hand so two side by side don't keep swapping) */
-    r3Duels(W, P, k, R, gap); // (who's racing whom into the corner coming)
+    r3Duels(W, P, k, R, gap, rawP); // (who's racing whom into the corner coming)
     for (const c of cars) {
       const me = R.get(c.i), D = P.dOf.get(c.i);
       let st = P.st.get(c.i); const fresh = !st || st.k !== k - 1; if (fresh) st = { o: 0, v: 0, b: 0, vb: 0, free: 0, col: me?.col != null, alone: 0 }; // (a car back on the road starts on the line; one off the grid, in its column)
-      if (me?.col == null) st.col = false;
+      if (me?.col == null) st.col = false; if (st.pit && me?.pitX == null) { st.pit = false; st.to = 0; } /* (out past the white line: back to the racing line) */
       // the road over the next seconds, and the cars it'll be beside then
-      let lo = -99, hi = 99; const fut = []; for (let j = 0; j <= n0; j += lk) { const s = rawOf(k + j).get(c.i); if (s == null) continue; fut.push([j, s - st.b]); if (st.col ? j > 0 : D && j > lk) continue; const [l, h] = r3Lim(W, s - st.b); lo = Math.max(lo, l); hi = Math.min(hi, h); } /* (in its grid column or racing a car into a corner: the road's edges only for the next moment, as the line moves across: the place it keeps on the road is its own) */
+      let lo = -99, hi = 99; const fut = []; for (let j = 0; j <= n0; j += lk) { const s = rawOf(k + j).get(c.i); if (s == null) continue; fut.push([j, s - st.b]); if (st.col || me?.pitX != null ? j > 0 : (D || me?.sc || st.blue) && j > lk) continue; const [l, h] = r3Lim(W, s - st.b); lo = Math.max(lo, l); hi = Math.min(hi, h); } /* (in its grid column or racing a car into a corner: the road's edges only for the next moment, as the line moves across: the place it keeps on the road is its own) */
       if (lo > hi) lo = hi = (lo + hi) / 2; const near = [];
       for (const d of done) {
         if (Math.abs(gap(d.s, c.s)) > 60) continue; let g = Infinity, when = 0; for (const [j, s] of fut) { const sd = rawOf(k + j).get(d.i); if (sd == null) continue; const x = Math.abs(gap(sd - d.b, s)); if (x < g) { g = x; when = j; } }
-        const need = g < R3_CAR_L ? R3_CAR_W : g < R3_CAR_L + 14 && !(st.col && d.col) ? R3_CAR_W * (1 - (g - R3_CAR_L) / 14) : 0; /* (off the grid, a column's cars one behind another stay in it) */ if (need > 0) near.push({ d, o: d.o, need, soon: when * dt });
+        const need = g < R3_CAR_L ? R3_CAR_W : g < R3_CAR_L + 14 && !(st.col && d.col) && !(me?.sc && d.sc) ? R3_CAR_W * (1 - (g - R3_CAR_L) / 14) : 0; /* (off the grid, a column's cars one behind another stay in it; behind the safety car they run nose to tail) */ if (need > 0) near.push({ d, o: d.o, need, soon: when * dt });
       }
       const clamp = (o) => Math.max(lo, Math.min(hi, o)), clear = (o) => near.every(x => Math.abs(o - x.o) >= x.need - 1e-6);
       // where it'd be with the road to itself: the racing line; off the grid, its place across the road in its column, until no car's alongside it (then it falls in behind, each in its own time: the user's rule); racing a car into a corner, its side
-      let pref = 0;
+      let pref = 0, fast = D ? R3_DUEL.v / R3_PLAN.v : 1, own = !!D; const v = Math.max(1, gap(rawOf(k + 1).get(c.i) ?? now.get(c.i), now.get(c.i)) / dt); // (m/s along)
       if (st.col) { pref = lo + me.col * (hi - lo); if (fresh) st.o = pref; const by = [...R].some(([j, q]) => j !== c.i && q.d != null && Math.abs(q.d - me.d) < R3_START.side); st.alone = by ? 0 : st.alone + dt; if (st.alone > R3_START.wait[0] + R3_START.wait[1] * r3U(c.i, 'start')) { st.col = false; pref = 0; st.to = 0; } }
+      else if (me?.pitX != null) { pref = clamp(me.pitX); if (fresh) st.o = pref; st.pit = own = true; }
       else if (D) pref = r3DuelPref(D, c.i, me, st, lo, hi, P, k, gap, rawP);
-      st.free = near.length ? 0 : st.free + dt; const home = st.free > R3_PLAN.home || st.col || !!D;
+      else if (me?.sc) { pref = r3Weave(W, c.i, me, lo, hi, k * dt, v); own = true; fast = R3_WEAVE.v / R3_PLAN.v; } // (behind the safety car: weaving to keep the tyres warm)
+      else { // (being lapped: off the racing line on a straight for the car coming through, back on once it's by)
+        let lap = false; for (const [j, q] of R) { if (j === c.i || q.d == null || me?.d == null || q.d - me.d < W.length * 0.5) continue; const g = gap(q.s, me.s); if (g > -Math.max(25, R3_BLUE.t * Math.max(15, v)) && g < R3_CAR_L + 3) { lap = true; break; } }
+        if (!lap) st.blue = 0; else if (!st.blue && r3Straight(W, me.s) > 0.5) st.blue = hi > -lo ? 1 : -1;
+        if (st.blue) { pref = st.blue * Math.max(0, Math.min((st.blue > 0 ? hi : -lo) - 0.2, R3_CAR_W * 1.5)); own = true; fast = R3_BLUE.v / R3_PLAN.v; }
+      }
+      st.free = near.length ? 0 : st.free + dt; const home = st.free > R3_PLAN.home || st.col || own;
       let to = st.to ?? 0; if (home) to = pref; const cand = [to, st.o, pref, ...near.flatMap(x => [x.o - x.need, x.o + x.need])].map(clamp);
       if (!clear(clamp(to)) || home) { const cost = home ? (o) => Math.abs(o - pref) + Math.abs(o - st.o) * 0.3 : (o) => Math.abs(o - st.o) + Math.abs(o - pref) * 0.3; to = cand.filter(clear).sort((a, b) => cost(a) - cost(b))[0] ?? clamp(to); } to = clamp(to); st.to = to; /* (going back: as near its own place as there's room for; moving over for a car: as little as will do) */
       // across, as a car moves across: up to speed and slowing down into place, sooner the sooner it's needed
-      const urgent = near.some(x => x.soon < 1 && Math.abs(st.o - x.o) < x.need), vmax = (D ? R3_DUEL.v : R3_PLAN.v) * (urgent ? 1.6 : 1), want = Math.max(-vmax, Math.min(vmax, (to - st.o) * 2.2)), acc = (D ? R3_DUEL.a : R3_PLAN.a) * (urgent ? 1.6 : 1) * dt; /* (racing into a corner: a quicker move across) */
+      const urgent = near.some(x => x.soon < 1 && Math.abs(st.o - x.o) < x.need), vmax = R3_PLAN.v * fast * (urgent ? 1.6 : 1), want = Math.max(-vmax, Math.min(vmax, (to - st.o) * 2.2)), acc = R3_PLAN.a * Math.max(1, fast * 1.4) * (urgent ? 1.6 : 1) * dt; /* (racing into a corner, letting a car by: a quicker move across) */
       st.v += Math.max(-acc, Math.min(acc, want - st.v)); st.o += st.v * dt;
       // no room beside the car it's on: it eases off behind it, and catches up again once there's room
       let held = 0; for (const x of near) { if (Math.abs(st.o - x.o) >= R3_CAR_W - 0.3) continue; for (const [j, sc] of fut) { const sd = rawOf(k + j).get(x.d.i); if (sd == null) continue; const g = gap(sd - x.d.b, sc); if (g > -R3_CAR_L * 0.5 && g < R3_CAR_L + 0.5) held = Math.max(held, st.b + (R3_CAR_L + 0.5 - g) * (1 - 0.5 * j / Math.max(1, n0))); } } // (looking ahead: it eases off before it closes up, not once it has)
       const wb = Math.max(-R3_PLAN.back * 0.5, Math.min(R3_PLAN.back, (Math.min(30, held) - st.b) * 1.5)), ab = R3_PLAN.backA * dt; st.vb += Math.max(-ab, Math.min(ab, wb - st.vb)); st.b = Math.max(0, st.b + st.vb * dt); if (st.b === 0 && st.vb < 0) st.vb = 0;
-      st.k = k; P.st.set(c.i, st); c.o = st.o; c.b = st.b; c.col = st.col; c.s = now.get(c.i) - st.b; done.push(c);
+      st.k = k; P.st.set(c.i, st); c.o = st.o; c.b = st.b; c.col = st.col; c.sc = me?.sc; c.s = now.get(c.i) - st.b; done.push(c);
       if (!P.slot.has(c.i)) P.slot.set(c.i, P.slot.size); const q = P.slot.get(c.i); let row = P.o[k]; if (!row || row.length < q * 2 + 2) { const r2 = new Float32Array(Math.max(16, q * 2 + 8)).fill(NaN); if (row) r2.set(row); row = P.o[k] = r2; } row[q * 2] = st.o; row[q * 2 + 1] = st.b;
     }
     if (!P.o[k] || cars.length === 0) P.o[k] = new Float32Array(16).fill(NaN); else for (const [i, q] of P.slot) if (!now.has(i) && q * 2 + 1 < P.o[k].length) { P.o[k][q * 2] = NaN; P.o[k][q * 2 + 1] = NaN; }
@@ -667,27 +676,42 @@ function r3Turns(W) {
 }
 /** The next corner (or group of them) from s: { ds (m to where it turns in; a little below 0 just past it), in, G }, or null. */
 function r3NextTurn(W, s) { let best = null; for (const t of r3Turns(W)) { if (t.G.s !== t.s) continue; let ds = ((t.s - s) % W.len + W.len) % W.len; if (ds > W.len - 20) ds -= W.len; if (!best || ds < best.ds) best = { ds, in: t.in, G: t.G }; } return best; }
+/** How straight the road is at s, 0 to 1: 0 from `before` m ahead of a corner group (each corner on its own: each) to its end, rising to 1 over `ramp` m either side. */
+function r3Straight(W, s, before = 120, ramp = 80, each = false) {
+  let m = 1; for (const t of r3Turns(W)) { const G = each ? t : t.G; if (G.s !== t.s) continue; let x = ((s - G.s) % W.len + W.len) % W.len; if (x > W.len / 2) x -= W.len; const len = G.exit - G.s; m = Math.min(m, x < -before ? Math.min(1, (-before - x) / ramp) : x <= len ? 0 : Math.min(1, (x - len) / ramp)); }
+  return m * m * (3 - 2 * m);
+}
+/*
+  Behind the safety car, cars weave to keep their tyres warm (half as much behind the virtual one): between the corners, most stretches but not all,
+  each car its own way (how far, how often), always the same. Being lapped (blue flags): a car moves off the racing line on a straight for the one
+  coming through (within R3_BLUE.t s behind), to the side with more room, and back once it's by. (The user's rules.)
+*/
+const R3_WEAVE = { amp: 2.2, wave: [2.4, 1.4], chunk: 450, often: 0.8, slow: [40, 80, 0.55], v: 6 }, R3_BLUE = { t: 1.2, v: 4.5 }; // m either way at most; s a weave takes (from, and as much again); m stretches, how many of them it weaves on; m/s it weaves fully under, less and less up to, and how much less; m/s across. s behind for blue flags; m/s across
+function r3Weave(W, i, me, lo, hi, T, v) {
+  const Q = R3_WEAVE, ch = Math.floor(me.d / Q.chunk); if (r3U(i, 'weave', ch) > Q.often) return 0; const f = me.d / Q.chunk - ch, e = 1 - Q.slow[2] * Math.max(0, Math.min(1, (v - Q.slow[0]) / (Q.slow[1] - Q.slow[0]))), env = (0.5 - 0.5 * Math.cos(2 * Math.PI * f)) * r3Straight(W, me.s, 0, 30, true) * e, per = Q.wave[0] + Q.wave[1] * r3U(i, 'wl'); /* (less the faster it goes: the game's safety car is quick on the straights) */
+  return Math.max(lo, Math.min(hi, Q.amp * (me.sc === 2 ? 0.5 : 1) * env * Math.sin(2 * Math.PI * T / per + 2 * Math.PI * r3U(i, 'ph'))));
+}
 /** A number from 0 to 1, always the same for the same things: a driver's choice in a duel is the same every time it's watched. */
 function r3U(...a) { let h = 2166136261; for (const x of a) for (const ch of String(x) + '|') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
 /*
   Two cars racing into a corner (recordings before 8.0 and rebuilt races: purely the look of it, who's ahead after is the race's own; the user's rules).
-  A car with another close behind it (R3_DUEL.near m, in the race) as it comes to a corner defends the inside most times (inside), over before the braking
+  A car with another close behind it (R3_DUEL.near s, in the race) as it comes to a corner defends the inside most times (inside), over before the braking
   zone (commit m before it turns in): there it keeps its place, no move under braking. Half the time (block) it goes right over, leaving less than a car and
   a half; otherwise it leaves that much room. The car behind picks its way in the braking zone: into a gap of a car and a half or more now and then (dive;
   most times if the one ahead stayed on the line), otherwise round the outside. Through the corner each keeps its side, through a chicane too. Now and then
   the one that went inside runs deep, and the one outside, on the better line, turns back under it on the way out (a cutback; more often when it does get by).
 */
-const R3_DUEL = { near: 25, keep: 45, from: 380, commit: 150, past: 40, inside: 0.85, block: 0.5, dive: 0.3, cut: 0.45, cutMiss: 0.12, tight: 0.35, v: 5, a: 10 }; // m behind to race; m behind it drops away; m before a corner it starts; the braking zone (m); m past the corner it's over; how often: inside, right over, into the gap, a cutback (got by / not); m left on the inside going right over; m/s and m/s² across
-function r3Duels(W, P, k, R, gap) {
-  const Q = R3_DUEL; P.duel ||= new Map(); P.dOf = new Map(); const sc = W.length / W.len;
+const R3_DUEL = { near: 0.5, keep: 0.9, from: 380, commit: 150, past: 40, inside: 0.85, block: 0.5, dive: 0.3, cut: 0.45, cutMiss: 0.12, tight: 0.35, v: 5, a: 10 }; // s behind to race (the user's rule); s behind it drops away; m before a corner it starts; the braking zone (m); m past the corner it's over; how often: inside, right over, into the gap, a cutback (got by / not); m left on the inside going right over; m/s and m/s² across
+function r3Duels(W, P, k, R, gap, rawP) {
+  const Q = R3_DUEL; P.duel ||= new Map(); P.dOf = new Map(); const sc = W.length / W.len, R1 = rawP(k + 1), behind = (a, b, ia) => { const n = R1?.get(ia), v = Math.max(15, n ? gap(n.s, a.s) / R3_PLAN.dt : 60) * sc; return (a.d - b.d) / v; }; // (s the one behind is behind, at the speed the one ahead is going)
   for (const [key, D] of P.duel) { // (the ones going on: over once both are through the corner, or the one behind has dropped away before it)
     const a = R.get(D.a), b = R.get(D.b), end = D.G.exit - D.G.s + Q.past, ra = a ? gap(a.s, D.G.s) : 0, rb = b ? gap(b.s, D.G.s) : 0;
-    if (!a || !b || D.k !== k - 1 || a.col != null || b.col != null || (ra > end && rb > end) || (Math.max(ra, rb) < 0 && Math.abs(a.d - b.d) > Q.keep)) { P.duel.delete(key); continue; }
+    if (!a || !b || D.k !== k - 1 || a.col != null || b.col != null || a.sc || b.sc || (ra > end && rb > end) || (Math.max(ra, rb) < 0 && Math.abs(behind(a, b, D.a)) > Q.keep)) { P.duel.delete(key); continue; }
     D.k = k; P.dOf.set(D.a, D); P.dOf.set(D.b, D);
   }
-  const L = [...R].filter(([, p]) => p.col == null && !p.boxed && p.d != null).sort((x, y) => y[1].d - x[1].d);
+  const L = [...R].filter(([, p]) => p.col == null && p.pitX == null && !p.boxed && !p.sc && p.d != null).sort((x, y) => y[1].d - x[1].d); /* (no racing behind the safety car, nor just out of the pits) */
   for (let n = 0; n + 1 < L.length; n++) {
-    const [ia, A] = L[n], [ib, B] = L[n + 1]; if (P.dOf.has(ia) || P.dOf.has(ib) || A.d - B.d > Q.near) continue; // (one car racing one: in a train, the third races the fourth)
+    const [ia, A] = L[n], [ib, B] = L[n + 1]; if (P.dOf.has(ia) || P.dOf.has(ib) || behind(A, B, ia) > Q.near) continue; // (one car racing one: in a train, the third races the fourth)
     const t = r3NextTurn(W, A.s); if (!t || t.ds > Q.from || t.ds < Q.commit) continue; /* (close before the braking zone: closing up in it is only both slowing down) */ const G = t.G, lap = Math.round((A.d + (t.ds - G.s) * sc) / W.length), key = `${ia}|${ib}|${G.id}|${lap}`;
     const u = [0, 1, 2, 3].map(x => r3U(ia, ib, G.id, lap, x));
     const D = { key, a: ia, b: ib, G, sd: G.in, k, def: u[0] < Q.inside, gapD: u[1] < Q.block ? Q.tight : R3_CAR_W * 1.5 + 0.9, u, hold: null, dive: null, cut: false };
