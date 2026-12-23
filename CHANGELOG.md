@@ -2,6 +2,22 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.38.0
+
+- Broadcast mode looks more like the real broadcast:
+  - The driver's box along the bottom: the place (red for the leader, black for the rest), the first name and the surname in the team's colour, the team and its badge, and the car's number in the team's colour. It shows for the winner as they take the flag, and on long shots of one car when nothing else is along the bottom (about once a minute, the same driver at most every six minutes).
+  - LAST 4 LAPS and LAST LAP: when a car is catching the one ahead quickly, their lap times side by side as they cross the line, with the time gained each lap (sector by sector on the last lap).
+  - Team radio, as text in the race engineer's radio look (no sound). The team calls a driver in, or the driver asks to box, in the last third of the lap before the stop. A driver catching the car ahead asks whether they'll get there (or the one ahead asks whether they'll be caught), and the engineer answers with the lap it really happened, give or take one. At most three box calls and two other radios a lap, and you may hear a car that isn't on screen.
+  - The timing tower starts the race shut to its top and opens with the red bars in the last third of the first lap. It always starts on Interval. A chequered flag shows beside each car as it crosses the line at the end. When the picture cuts to a cool-down lap, the tower folds away completely.
+  - BATTLE IN n LAPS only shows for a car two seconds or more back that's taking 0.3 s a lap or more out of the one ahead, and the director cuts to such chases now and then. Once a car is picked it stays on screen 20 s at least; only a pass for the lead cuts in sooner.
+  - The UNDERCUT graphic now shows, the onboard display shows on every onboard, and there are no name tags over the cars.
+  - In a race that decides the title, the camera follows the new champion over the line and round the cool-down lap until the parc fermé (15 s of it at least; where the recording ends sooner it carries on), with a gold WORLD CHAMPION card. The highlights and extended highlights always include it.
+  - All of this in the highlights, extended highlights and full race videos too.
+- Grid rundown: wide team badges stay on screen, and long names stop short of the grid boxes.
+- Older seasons (2014 to 2024) with the classic-season add-ons installed with the SWOFTY launcher, read from your own install: each driver's suit that season (in the driver pictures, the parc fermé and in the car), their helmet in the 3D replay, and the season's own team badges (Toro Rosso, Force India, Racing Point and so on) where you haven't uploaded one. Older drivers' faces from the add-ons are in the Editor's Drivers tab under "Older faces, from add-ons", wearing their team's cap.
+- Commentary (dev mode): a Commentary button beside Broadcast mode in the 3D view. Both buttons fade out until the pointer comes near the top, as the timeline does near the bottom.
+- Real lap data downloads give up after 30 s instead of waiting forever.
+
 ## 8.37.0
 
 - Broadcast mode: the results at the end (race, drivers' and constructors' standings) play smoothly. Each page is put together once and then only moved, instead of being drawn from scratch every frame, and the 3D race under them is no longer drawn while they cover the screen. The highlights videos' results pages use the same pictures.
