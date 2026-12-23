@@ -360,16 +360,20 @@ function r3Onboard(cam, c, yaw, pitch, back = false) {
 
 /* ---- the display on the halo ---- */
 const R3_HUD = { w: 2048, h: 440 };
-/** The onboard view's display, bent round the front of the halo of the car in view. */
-function r3Hud(S, f, onb, t) {
-  let H = TV.hud; if (!onb || !f || R3.clip?.reel === 'mt') { if (H) H.mesh.visible = false; return; } // (a montage is the pictures alone)
+/** The onboard view's display, bent round the front of the halo of the car in view; looking back (no halo in view), the same display flat along the bottom of the picture. */
+function r3Hud(S, f, onb, t, back = false) {
+  let H = TV.hud; if (!onb || !f || R3.clip?.reel === 'mt') { if (H) H.mesh.visible = H.flat.visible = false; return; } // (a montage is the pictures alone)
   if (!H) {
     const cv = document.createElement('canvas'); cv.width = R3_HUD.w; cv.height = R3_HUD.h; const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
     const N = 48, P = [], U = [], I = []; for (let k = 0; k <= N; k++) { const a = (k / N - 0.5) * 2.5, r = 0.355; for (const v of [0, 1]) { P.push(-(r + v * 0.03) * Math.sin(a), 0.815 + v * 0.15 - 0.035 * a * a, 0.25 + (r + v * 0.03) * Math.cos(a)); U.push(k / N, v); } if (k < N) I.push(k * 2, k * 2 + 2, k * 2 + 1, k * 2 + 1, k * 2 + 2, k * 2 + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
-    H = TV.hud = { cv, tex, g2: cv.getContext('2d'), mesh: new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide })) }; H.mesh.renderOrder = 50;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide }), fh = 0.17;
+    H = TV.hud = { cv, tex, g2: cv.getContext('2d'), mesh: new THREE.Mesh(g, mat), flat: new THREE.Mesh(new THREE.PlaneGeometry(fh * R3_HUD.w / R3_HUD.h, fh), mat), fh }; H.mesh.renderOrder = H.flat.renderOrder = 50; H.flat.frustumCulled = false;
   }
-  if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; const key = `${t}:${f.i}:${S.more?.() || ''}:${(f.wf || 0).toFixed(3)}:${(f.wr || 0).toFixed(3)}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
+  const cam = R3.camera, sc = R3.world?.S; if (back && cam && sc) { /* (a metre in front of the lens, its foot a little above the bottom of the picture) */
+    H.mesh.visible = false; if (H.flat.parent !== sc) sc.add(H.flat); const half = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1);
+    H.flat.position.set(0, -half + H.fh / 2 + 0.05, -1).applyQuaternion(cam.quaternion).add(cam.position); H.flat.quaternion.copy(cam.quaternion); H.flat.visible = true;
+  } else { H.flat.visible = false; if (H.mesh.parent !== f.g) f.g.add(H.mesh); H.mesh.visible = true; } const key = `${t}:${f.i}:${S.more?.() || ''}:${(f.wf || 0).toFixed(3)}:${(f.wr || 0).toFixed(3)}`; if (H.key === key) return; H.key = key; r3HudDraw(H.g2, S, f); H.tex.needsUpdate = true;
 }
 function r3HudDraw(g, S, f) {
   const { w, h } = R3_HUD, d = r3Doing(f.i); g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); if (!d) return; const c = f.c, new26 = c.year >= 2026; const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font-display') || 'sans-serif', cx = w / 2, cy = h / 2;

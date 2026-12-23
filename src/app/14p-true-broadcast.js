@@ -106,11 +106,11 @@ function tbPlanOf(rp0) {
   top.sort((a, b) => a.t - b.t || a.pri - b.pri); let free = 0; for (const g of top) { g.t = Math.max(g.t, free); free = g.t + g.len + 0.4; } P.top = top.filter(g => g.t < dur);
   for (const g of P.top) if (g.p) g.p.dec = Math.max(g.p.dec, g.t); /* (the tower's marks follow the messages, wherever the queue put them) */
   for (const g of P.top) for (const p of g.ps || []) if (p.inv != null) p.inv = Math.min(Math.max(p.inv, g.t), p.dec - 1);
-  // along the bottom: the battle a shot is about, an undercut as it plays out, the pit stop of the car in view
+  // along the bottom: a battle to come, an undercut as it plays out (in place of the pit stop of the car that answered it), the pit stop of the car in view
   const low = [];
   for (const s of P.shots) if (s.why === 'chase' && s.ch && s.to - s.from >= 8) low.push({ t: s.from + 2, len: TBX.lowLen, kind: 'chase', a: s.ch.a, b: s.ch.b, gap: s.ch.gap, rate: s.ch.rate, laps: s.ch.laps });
   for (const m of M.list) if (m.kind === 'undercut' && m.seq?.[1]) low.push({ t: m.seq[1].to - 2, len: TBX.lowLen, kind: 'uc', a: m.ids[0], b: m.ids[1], made: /undercuts/.test(m.label) });
-  const pitOut = {}; for (let k = 1; k < smp.length; k++) for (const x of smp[k].f) { const p = smp[k - 1].f.find(y => y[0] === x[0]); if (!p) continue; if (x[6] && !p[6]) pitOut[x[0]] = smp[k].t; if (!x[6] && p[6] && pitOut[x[0]] != null && x[7] === 2) { const s = P.shots.find(q => q.i === x[0] && q.from <= smp[k].t && q.to > smp[k].t); if (s) low.push({ t: smp[k].t + 1, len: TBX.lowLen, kind: 'pit', i: x[0], lane: smp[k].t - pitOut[x[0]], c: x[9], pos: x[1] }); } }
+  const pitOut = {}; for (let k = 1; k < smp.length; k++) for (const x of smp[k].f) { const p = smp[k - 1].f.find(y => y[0] === x[0]); if (!p) continue; if (x[6] && !p[6]) pitOut[x[0]] = smp[k].t; if (!x[6] && p[6] && pitOut[x[0]] != null && x[7] === 2 && !low.some(g => g.kind === 'uc' && g.b === x[0] && Math.abs(g.t - smp[k].t) < 15)) { const s = P.shots.find(q => q.i === x[0] && q.from <= smp[k].t && q.to > smp[k].t); if (s) low.push({ t: smp[k].t + 1, len: TBX.lowLen, kind: 'pit', i: x[0], lane: smp[k].t - pitOut[x[0]], c: x[9], pos: x[1] }); } }
   low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'chase' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 150) g.skip = true; else { free = g.t + g.len + (g.kind === 'chase' ? 30 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle to come at most every 37 s, the same two every two and a half minutes) */ P.low = low.filter(g => !g.skip);
   // the championship: when a pass changes the title picture (in a decider, every eight laps or so and on the last lap too)
   let dec = false; try { dec = !!liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf).canDecide; } catch { /* none */ }
@@ -122,8 +122,8 @@ function tbPlanOf(rp0) {
   if (dec && bD) { const at = (t) => ch.push([t, { i: iOf(order(t, bD)[0]) }]); for (let L = 8; L < n; L += 8) { const t = lapStart(L); if (t != null) at(t + 20); } const t = lapStart(n); if (t != null) at(t + 15); }
   if (bT) for (const m of M.list) if (m.kind === 'pass' && m.pos <= 10) { const a = order(m.t - 2, bT, 1).slice(0, 3), b = order(m.t + 2, bT, 1).slice(0, 3); if (a.join() !== b.join()) { const d = rp.idOf(m.i), tm = d && teamOf(rp.s, d)?.id; ch.push([m.t + 3, { team: b.includes(tm) ? tm : b[0] }]); } }
   for (const [t, sub] of ch.sort((a, b) => a[0] - b[0])) if (!P.champ.some(([a]) => Math.abs(a - t) < 40)) P.champ.push([t, t + TBX.champLen, sub]);
-  // the tower's modes: mostly the interval; the gap to the leader for a while; now and then something else
-  const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
+  // the tower's modes: always the interval first (the user's rule); then mostly the interval, the gap to the leader for a while, now and then something else
+  const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = t === 0 ? 0 : R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   // after the flag: only what's still a fight shown (two cars within a second, anywhere on the lap), each from the end of
   // the one before; after the last of them the winner's cool-down lap, never cut away from; once every car is home, the parc fermé
   if (fw) { const H = tbHome(rp), b0 = P.finTo ?? fw.t + 5; let pfAt = Math.min(dur, fw.t + 8);
