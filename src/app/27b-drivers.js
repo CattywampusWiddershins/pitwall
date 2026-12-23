@@ -13,6 +13,9 @@
   2026's. Teams the game has no suit for (My Team, yours, the old names) get the game's plain suit in their colours.
   Older seasons (2014–2024) installed as F1 25 add-ons with the SWOFTY launcher say what each driver wore that year
   (dmKit): their own suit when they drove for that team, else the team's that year.
+  Faces: the game's own first, then those add-ons bring (More Driver Models and the season add-ons: drivers from 2014 on
+  the game left out, SW.heads). Most of those have no hair, so they wear the team's cap unless the driver's switch says
+  otherwise: the season suit's own cap, else the same team's from the nearest other season (dmCaps), else one in its colours.
   wearing() says when, or which move is being announced: a driver announced by a new team wears its colours in the
   announcement, and goes on in their own until they have actually moved.
 
@@ -58,13 +61,23 @@ const DM_SAME = { carlossainz: 'carlos_sainz-jr', kimiantonelli: 'andrea-kimi_an
 // the game paints these drivers' hair on and has them in a cap: their team's cap covers it
 const DM_CAPS = new Set(['michael_schumacher', 'mika_hakkinen', 'mark_webber', 'jenson_button', 'felipe_massa', 'david_coulthard', 'jacques_villeneuve', 'casper_akkerman', 'lucas_blakeley', 'ayrton_senna']);
 const dmName = (c, id) => id === PLAYER_ID ? `${c?.profile.first || ''} ${c?.profile.last || ''}` : anyName(id);
-/** The game's own head for a driver, by name, or null. */
-function dmHeadOf(name) { const k = dmPlain(name); if (!k || !DM.opt) return null; const h = k in DM_SAME ? DM_SAME[k] : DM.opt.byName[k]; return h && DM.opt.heads.includes(h) ? h : null; }
+/**
+ * A driver's face, by name: the game's own, or one an add-on brings (an older season's). year: the season it's for, so the
+ * face an add-on has for that very season wins (then one with no season, by its rank: see SW.heads; then the nearest
+ * season's). null: none.
+ */
+function dmHeadOf(name, year = null) {
+  const k = dmPlain(name); if (!k || !DM.opt) return null; const h = k in DM_SAME ? DM_SAME[k] : DM.opt.byName[k]; if (h && DM.opt.heads.includes(h)) return h;
+  const L = DM.opt.oldBy?.[k] || DM.opt.oldBy?.[k.replace(/jr$/, '')]; if (!L) return null; const O = DM.opt.old;
+  const cost = (x) => { const o = O[x]; return o.y && year && o.y === year ? 0 : o.y ? 10 + Math.abs(o.y - (year || 2016)) : 1 + o.r; };
+  return L.slice().sort((a, b) => cost(a) - cost(b))[0] || null;
+}
+const dmOld = (h) => !!h && !!DM.opt?.old?.[h];
 const dmIsMade = (h) => /^(male|female)_ls/.test(h);
 /** A head's name for people: "Lando Norris", "Face 12". */
 const DM_NAMES = { zenith_driverfirst: 'Sonny Hayes', zenith_driversecond: 'Joshua Pearce', zenith_principal: 'Ruben Cervantes' };
 function dmHeadName(h) {
-  if (DM_NAMES[h]) return DM_NAMES[h];
+  if (DM_NAMES[h]) return DM_NAMES[h]; if (dmOld(h)) return DM.opt.old[h].n;
   if (!h) return 'Black helmet'; if (dmIsMade(h)) return `${h.startsWith('f') ? 'Woman' : 'Man'} ${DM.opt.heads.filter(x => dmIsMade(x) && x[0] === h[0]).indexOf(h) + 1}`;
   return h.replace(/_malerig$/, '').replace(/-jr$/, '').split(/[_-]/).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
@@ -118,19 +131,38 @@ function dmSuit(c, t, year, name = null) {
   return { suit: null, design: (mine && DM.opt.designs.includes(c.myTeam?.suit) && c.myTeam.suit) || DM_DESIGN, colors: [c1, c2], logo: own || !f ? teamLogoUrl(c, t.id, year) : null };
 }
 const DM_DESIGN = 'tier01_livery76';
+/** Which team a team is, for its cap: one of the game's slots goes by more than one name over the years (Toro Rosso, AlphaTauri, RB…). */
+const dmTeamWho = (id, name) => id === 'rb' ? (/toro/i.test(name) ? 'tororosso' : /tauri/i.test(name) ? 'alphatauri' : 'rb') : id === 'sauber' ? (/alfa/i.test(name) ? 'alfaromeo' : /kick|stake/i.test(name) ? 'kick' : 'sauber') : id;
+/**
+ * Where a driver's cap can come from when their suit has none of its own (an older season's add-on often has today's cap from
+ * the game in its place, which the driver models leave out): the same team's suits from the other seasons the add-ons have,
+ * the nearest before this one first, then the nearest after, then the game's latest when it's still the same team. The
+ * first with a cap of its own is worn; with none, a cap in the team's colours. A team of the player's or made up: none.
+ */
+function dmCaps(c, t, year, suit) {
+  if (!t || t.id === MYTEAM || c?.customTeams?.[t.id]) return []; const who = dmTeamWho(t.id, t.name), K = DM.opt?.kits || {}, L = [];
+  for (const y of Object.keys(K).map(Number)) { const T = window.F1HIST?.seasons?.[y]?.teams || []; for (const [slot, s] of Object.entries(K[y].teams || {})) { const x = T.find(q => teamSlots(q.id).includes(slot)); if (x && s !== suit && dmTeamWho(x.id, x.name) === who) L.push([y, s]); } }
+  L.sort((a, b) => (a[0] > year) - (b[0] > year) || (a[0] <= year ? b[0] - a[0] : a[0] - b[0]));
+  const f = DM_SUITS[t.id], old = year < 2024 && ((t.id === 'rb' && /toro|tauri/i.test(t.name)) || (t.id === 'sauber' && !/kick|stake/i.test(t.name)));
+  const g = f && !old ? [2026, 2025, 2024].map(n => `${n}-${f}`).find(n => n !== suit && DM.opt.suits.includes(n)) : null;
+  return [...new Set([...L.map(x => x[1]), ...(g ? [g] : [])])].slice(0, 8);
+}
 const dmHash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const _dmLogo = new Map(); const dmLogoKey = (u) => { if (!u) return ''; if (!_dmLogo.has(u)) _dmLogo.set(u, dmHash(u)); return _dmLogo.get(u); };
 /** What a driver's picture is made of: { head, cap, suit | design, colors, logo }, or null. */
 function dmSpec(c, id, s, with_ = null) {
   if (!DM.opt) return null; const T = dmTeam(c, s, id); if (!T) return null;
   const L = with_ || dmCfg().list?.[bodyKey(c, id)] || {}; if (L.off) return null;
-  const head = L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id));
-  return { head, cap: !!head && (L.cap ?? DM_CAPS.has(head)), ...dmSuit(c, T.t, T.year, dmName(c, id)) };
+  const head = L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id), T.year);
+  // (an add-on's face: most have no hair, so the team's cap unless the driver's switch says otherwise)
+  const cap = !!head && (L.cap ?? (DM_CAPS.has(head) || dmOld(head))), su = dmSuit(c, T.t, T.year, dmName(c, id));
+  // (an older season's, or a painted suit: where else the cap can come from, and its colour when from nowhere)
+  return { head, cap, ...su, ...(cap && (T.year <= 2024 || !su.suit) ? { caps: dmCaps(c, T.t, T.year, su.suit), capColor: su.colors?.[0] || T.t.color || '#5E6A82' } : {}) };
 }
 const dmTurned = (pose, kind) => dmCfg().turn?.[`${kind === 'head' ? 'head' : 'full'}|${pose}`]; // (a graphic's pose is turned as the full body is)
 const dmLook = (pose, kind) => `v${DM_V}${dmHash(JSON.stringify([dmLightNow(), dmTurned(pose, kind) ?? null]))}`;
 /** A picture's name: who, in what, in which pose ('full' or 'head' of it), in the light and turned as they are now. */
-const dmKey = (sp, pose, kind, cup) => [(sp.head || 'helmet') + (sp.cap ? '-cap' : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', '') + (dmHolding(sp, pose, cup).trophy || '').replace(/^trophy_(country_career_champion_)?|_a$/g, '').replace(/^(?=.)/, '-'), kind, dmLook(pose, kind)].join('~');
+const dmKey = (sp, pose, kind, cup) => [(sp.head || 'helmet') + (sp.cap ? '-cap' + (sp.caps ? dmHash(sp.caps.join() + sp.capColor) : '') : ''), sp.suit || `${sp.design}-${dmHash(sp.colors.join() + dmLogoKey(sp.logo))}`, pose.replace('_idle01', '') + (dmHolding(sp, pose, cup).trophy || '').replace(/^trophy_(country_career_champion_)?|_a$/g, '').replace(/^(?=.)/, '-'), kind, dmLook(pose, kind)].join('~');
 
 // ---- the pictures
 /** Reads once what the game (or, on a phone, the computer) has. */
@@ -138,7 +170,8 @@ function dmOptions() {
   if (DM.opt || !dmApi()) return Promise.resolve(DM.opt);
   return DM.optWait ||= dmApi().options().then(r => {
     DM.optWait = null; if (!r?.ok) { DM.err = r; return null; }
-    r.byName = {}; for (const h of r.heads) if (!dmIsMade(h)) r.byName[dmPlain(h.replace(/_malerig$/, '').replace(/-jr$/, 'jr'))] = h;
+    r.old ||= {}; r.byName = {}; r.oldBy = {}; for (const h of r.heads) if (!dmIsMade(h) && !r.old[h]) r.byName[dmPlain(h.replace(/_malerig$/, '').replace(/-jr$/, 'jr'))] = h;
+    for (const [h, o] of Object.entries(r.old)) for (const k of o.k || []) (r.oldBy[k] ||= []).push(h); // (an add-on's faces, by whose they are)
     DM.opt = r; DM.err = null; return r;
   }).catch(() => { setTimeout(() => { DM.optWait = null; }, 15000); return null; });
 }
@@ -249,7 +282,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, trophy: sp.trophy || null, anim: !!sp.anim }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -297,7 +330,7 @@ async function dmModel(sp) {
     : n === 'eyes' ? eyes()
     : n === 'mouth' ? std({ map: T('charname_teeth_d', true), roughness: 0.3 })
     : n === 'arm' ? std({ map: T('male_arm_d', true), normalMap: T('male_arm_n'), roughness: 0.55 })
-    : n === 'cap' ? std(sp.suit ? { map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.85 } : { color: new THREE.Color(sp.colors[0]).convertSRGBToLinear(), normalMap: T(pick(n, '_n')), roughness: 0.85 })
+    : n === 'cap' ? std(!J.capPaint && pick(n, '_d') ? { map: T(pick(n, '_d'), true), normalMap: T(pick(n, '_n')), roughness: 0.85 } : { color: new THREE.Color(sp.capColor || sp.colors?.[0] || '#5E6A82').convertSRGBToLinear(), normalMap: T(pick(n, '_n')), roughness: 0.85 })
     : /^trophy/.test(n) ? std({ map: T((J.cup[n] || []).find(x => x.endsWith('_d')), true), normalMap: T((J.cup[n] || []).find(x => x.endsWith('_n'))), ...(n === 'trophy_ribbon' ? { roughness: 0.8 } : { metalness: 0.85, roughness: 0.22, envMapIntensity: 1.1 }) })
     : n === 'balaclava' ? std({ color: 0x0b0b0d, roughness: 0.95 })
     : n === 'helmet' ? new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.4, reflectivity: 0.3, clearcoat: 0.55, clearcoatRoughness: 0.12, envMapIntensity: 0.4, side })
@@ -546,12 +579,12 @@ function dmList() {
   DM.tab.querySelector('#dm-list').innerHTML = dmPeople(c).map(([h, ids]) => { const L = ids.filter(d => !f || dmPlain(dmName(c, d)).includes(f)).slice(0, f ? 60 : 200); if (!L.length) return '';
     return `<div class="he-group"><span class="label">${esc(h)}</span></div>${L.map(d => { const t = dmTeam(c, s, d)?.t; const own = dmCfg().list?.[bodyKey(c, d)]?.head; const face = own ? own !== 'helmet' : !!dmHeadOf(dmName(c, d)); return `<button class="dm-who ${d === DMT.id ? 'on' : ''}" data-who="${esc(d)}"><i style="background:${esc(t?.color || '#5E6A82')}"></i><span>${esc(dmName(c, d))}</span>${face ? '' : '<small title="No face in the game: a black helmet, or pick a face">helmet</small>'}</button>`; }).join('')}`; }).join('');
 }
-const dmFaceList = () => ['helmet', ...DM.opt.heads.filter(h => !dmIsMade(h)).sort(), ...DM.opt.heads.filter(dmIsMade)];
+const dmFaceList = () => ['helmet', ...DM.opt.heads.filter(h => !dmIsMade(h) && !dmOld(h)).sort(), ...DM.opt.heads.filter(dmOld).sort((a, b) => dmHeadName(a).localeCompare(dmHeadName(b))), ...DM.opt.heads.filter(dmIsMade)];
 function dmFaces() {
   const cur = dmChoice().head || dmHeadOf(dmName(career(), DMT.id)) || 'helmet', f = dmPlain(DMT.faces);
   const row = (h) => `<button class="dm-who ${h === cur ? 'on' : ''}" data-face="${h}"><span>${esc(dmHeadName(h === 'helmet' ? null : h))}</span></button>`; const all = dmFaceList().filter(h => !f || dmPlain(dmHeadName(h === 'helmet' ? null : h)).includes(f));
   const part = (n, L) => L.length ? `<div class="he-group"><span class="label">${n}</span></div>${L.map(row).join('')}` : '';
-  const el = DM.tab.querySelector('#dm-faces'), top = el.scrollTop; el.innerHTML = (all.includes('helmet') ? row('helmet') : '') + part('Made-up faces', all.filter(dmIsMade)) + part('Real drivers', all.filter(h => h !== 'helmet' && !dmIsMade(h))); el.scrollTop = top;
+  const el = DM.tab.querySelector('#dm-faces'), top = el.scrollTop; el.innerHTML = (all.includes('helmet') ? row('helmet') : '') + part('Made-up faces', all.filter(dmIsMade)) + part('Real drivers', all.filter(h => h !== 'helmet' && !dmIsMade(h) && !dmOld(h))) + part('Older faces, from add-ons', all.filter(dmOld)); el.scrollTop = top;
 }
 /** Reads and shows the driver being dressed (the last one asked for wins). */
 async function dmShow() {

@@ -300,12 +300,12 @@ function r3Number(team, n, year) {
   colour with a darker shade of it round the bottom and over the top.
 */
 async function r3Helmet(c) {
-  await dmOptions().catch(() => null); const mine = c.id === PLAYER ? (dmCfg().list?.[bodyKey(career(), PLAYER)] || {}).helmet : null; const who = !mine && c.id && c.id !== PLAYER ? dmHeadOf(c.full) : null; const f = DM_SUITS[c.root] || null;
+  await dmOptions().catch(() => null); const mine = c.id === PLAYER ? (dmCfg().list?.[bodyKey(career(), PLAYER)] || {}).helmet : null; const who = !mine && c.id && c.id !== PLAYER ? dmHeadOf(c.full) : null, own = who && !dmOld(who) ? who : null; /* (an add-on's face has no helmet of its own) */ const f = DM_SUITS[c.root] || null;
   const kit = !mine && c.id && c.id !== PLAYER && c.season <= 2024 ? dmKit(c.full, c.tm, c.season)?.helmet || null : null;
-  const key = `hel:${mine ? 'own:' + mine : kit ? 'kit:' + kit : who ? `${who}:${f}:${c.season}` : c.col}`; if (R3.cars.has(key)) return R3.cars.get(key);
+  const key = `hel:${mine ? 'own:' + mine : kit ? 'kit:' + kit : own ? `${own}:${f}:${c.season}` : c.col}`; if (R3.cars.has(key)) return R3.cars.get(key);
   const job = (async () => {
     let own = null; if (mine) try { const D0 = await edApi().open(mine), base = D0 && await edApi().load(); if (base?.ok) own = await edHelmetPixels(D0, base); } catch (e) { console.warn('helmet', e); }
-    let r = kit ? await window.api.replay3d.helmet(null, f, c.season, kit) : null; if (!r?.ok && who) r = await window.api.replay3d.helmet(who, f, c.season); const real = !!r?.ok; if (!real) r = await window.api.replay3d.helmet(null, null, c.season); if (!r?.ok) throw new Error(r?.error); const L = r3Read(r);
+    let r = kit ? await window.api.replay3d.helmet(null, f, c.season, kit) : null; if (!r?.ok && own) r = await window.api.replay3d.helmet(own, f, c.season); const real = !!r?.ok; if (!real) r = await window.api.replay3d.helmet(null, null, c.season); if (!r?.ok) throw new Error(r?.error); const L = r3Read(r);
     const paint = (q) => { if (!q) return null; const t = new THREE.DataTexture(q.px, q.w, q.h, THREE.RGBAFormat); t.encoding = THREE.sRGBEncoding; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
     const skin = { helmet: paint(own), wing: paint(own?.wing) }; const std = (o) => new THREE.MeshStandardMaterial({ envMap: R3.env, side: THREE.DoubleSide, roughness: 0.28, envMapIntensity: 0.8, ...o });
     const plain = () => { // (no helmet of their own: two shades of the team's colour)

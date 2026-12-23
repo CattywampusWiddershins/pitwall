@@ -27,10 +27,11 @@ let IDX = null;
 /**
  * Everything the add-ons on this PC say, read once: { put: Map(game path → file), groups: Map(the add-on's archive →
  * the group's archives, game's first), kits: { year: [{ team, driver, key, helmet, suit }] }, teams: { year: { slot: logo } },
- * logos: Map(logo name → { file, res, at }) }.
+ * logos: Map(logo name → { file, res, at }), faces: [{ who, head, a }] (whose face a season add-on says a head is; a: the
+ * add-on's folder), names: Map(add-on folder → its name) }.
  */
 function index(game) {
-  if (IDX && IDX.game === game) return IDX; const put = new Map(), groups = new Map(), kits = {}, teams = {}, logos = new Map();
+  if (IDX && IDX.game === game) return IDX; const put = new Map(), groups = new Map(), kits = {}, teams = {}, logos = new Map(), faces = [], names = new Map();
   for (const root of roots(game)) {
     let A = []; try { A = fs.readdirSync(root, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name); } catch { continue; }
     for (const a of A) {
@@ -49,6 +50,14 @@ function index(game) {
           const m = /^[a-z]+(\d\d)_(.+)$/.exec(S._metadata_ || ''); if (m) (teams[2000 + +m[1]] ||= {})[m[2]] = S.timing_tower_texture_path;
         }
       }
+      // whose face each of its heads is: a driver's row that has one, or a change to an existing driver's
+      let B = []; try { B = fs.readdirSync(path.join(dir, 'db')).filter(f => f.endsWith('.json')); } catch { /* none */ }
+      for (const f of B) { let s = ''; try { s = fs.readFileSync(path.join(dir, 'db', f), 'utf8'); } catch { continue; } if (!s.includes('"head"')) continue; let J = null; try { J = JSON.parse(s); } catch { continue; }
+        for (const o of J?.ops || []) {
+          if (o.op === 'add-row' && /entrants\.drivers/.test(o.table || '') && typeof o.set?.head === 'string') faces.push({ who: String(o.set._metadata_ || ''), head: o.set.head, a });
+          else if (o.op === 'set' && o.field === 'head' && /entrants\.drivers/.test(o.select || '') && typeof o.value === 'string') faces.push({ who: (/_metadata_=([^\]]+)/.exec(o.select) || [])[1] || '', head: o.value, a });
+        } }
+      { const m = readJson(path.join(dir, 'swofty.json')); if (typeof m?.name === 'string') names.set(a, m.name.slice(0, 60)); }
       // the team logos for the game's menus and TV graphics: each kind a texture array of pictures, the add-on's own after
       // the game's (the whole array put in its place) or alone (slices added to the game's)
       let E = []; try { E = fs.readdirSync(path.join(dir, 'erp')).filter(f => f.endsWith('.json')); } catch { /* none */ }
@@ -60,7 +69,7 @@ function index(game) {
         } }
     }
   }
-  return IDX = { game, put, groups, kits, teams, logos };
+  return IDX = { game, put, groups, kits, teams, logos, faces, names };
 }
 
 /** Where a file the game reads is: an add-on's, or the game's own. rel is from the game's folder ('2025_asset_groups/…' or a loose file). */
@@ -106,6 +115,35 @@ function kits(game) {
   }
   return out;
 }
+/**
+ * The faces add-ons bring that the game hasn't: { head: { k: [driver's name as nameKey has it], y: the season it's theirs
+ * in or null, r: rank, n: a name for people } }. A season add-on's database says whose face it is (an 'ms14_' driver, or one
+ * from a season add-on like 'f1-2010-season', is that year's: r 0); any other is known by its file's name (r 1), and one a
+ * database names for no season after those (r 2: Classic Seasons' copies of More Driver Models' faces, one of them spoilt). One that also comes fitted to the suit's body ('_malerig') stands for both.
+ */
+function heads(game) {
+  const X = index(game), pre = '2025_asset_groups/animation_package/scenes/cinematics/drivers/heads/', out = {}, from = new Map();
+  for (const [k, f] of X.put) if (k.startsWith(pre) && k.endsWith('.erp') && !k.slice(pre.length).includes('/')) from.set(k.slice(pre.length, -4), f);
+  const gameHas = (h) => { try { return fs.statSync(path.join(game, pre, h + '.erp')).isFile(); } catch { return false; } };
+  const addon = (f) => { const p = String(f).replace(/\\/g, '/').split('/'), i = p.lastIndexOf('addons'); return i >= 0 ? p[i + 1] : ''; };
+  const yearOf = (a) => { const m = /(?:^|\D)((?:19|20)\d\d)(?:\D|$)/.exec(a || ''); return m ? +m[1] : null; };
+  const words = (s) => s.split(/[_-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+  for (const [h, f] of from) {
+    if (gameHas(h) || h === 'mannequin' || (from.has(h + '_malerig') && !h.endsWith('_malerig'))) continue;
+    const base = h.replace(/_malerig$/, '').replace(/^cs_/, '').replace(/_?(?:20)?\d\d$/, '');
+    out[h] = { k: [nameKey(base)], y: null, r: 1, n: words(base), a: addon(f) };
+  }
+  for (const { who, head, a } of X.faces) {
+    const h = out[head] ? head : out[head + '_malerig'] ? head + '_malerig' : null; if (!h || !who) continue; const o = out[h];
+    const m = /^ms(\d\d)_/.exec(who), y = m ? 2000 + +m[1] : yearOf(a), bare = who.replace(/^.*?_driver_/, '').replace(/^ms\d\d_/, '');
+    if (!o.k.includes(nameKey(bare))) o.k.unshift(nameKey(bare)); o.n = words(bare); if (y) { o.y = y; o.r = 0; } else if (!o.y) o.r = 2;
+  }
+  // the same driver twice (a Classic Seasons face and another add-on's): the add-on's name after it
+  const seen = {}; for (const o of Object.values(out)) { if (o.y) o.n += ` (${o.y})`; (seen[o.n] ||= []).push(o); }
+  for (const L of Object.values(seen)) if (L.length > 1) for (const o of L) o.n += ` · ${X.names.get(o.a) || o.a}`;
+  for (const o of Object.values(out)) delete o.a;
+  return out;
+}
 /** Each season's team logos the add-ons have: { year: { slot: logo name } }. */
 function teamLogos(game) { const X = index(game), out = {}; for (const [y, T] of Object.entries(X.teams)) for (const [slot, n] of Object.entries(T)) if (X.logos.has('wide:' + n) || X.logos.has('badge:' + n)) (out[y] ||= {})[slot] = n; return out; }
 
@@ -146,4 +184,4 @@ function seasonLogos(game, year) {
   return out;
 }
 
-module.exports = { index, where, has, layered, helmetFile, suitFiles, kits, teamLogos, logo, seasonLogos, nameKey, _reset: () => { IDX = null; LAYERS.clear(); } };
+module.exports = { index, where, has, layered, helmetFile, suitFiles, kits, heads, teamLogos, logo, seasonLogos, nameKey, _reset: () => { IDX = null; LAYERS.clear(); } };

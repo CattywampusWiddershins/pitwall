@@ -159,8 +159,10 @@ function clipFrom(pose) {
 }
 /**
  * A driver put together: spec { head: a head's file name or null (a black helmet), suit: '2025-ferrari' or null (the
- * plain suit, painted), design: the painted suit's pattern, pose: the stance's clip }. Returns { parts, tex, mats, hair, facial, bin }: every part's
- * places in bin (positions already in the stance) and the textures they use.
+ * plain suit, painted), design: the painted suit's pattern, pose: the stance's clip, cap: in the team's cap, caps: where the cap
+ * comes from when the suit has none of its own (see ownCap), the first that has: suits by name }. Returns { parts, tex, mats,
+ * hair, facial, bin, capPaint }: every part's places in bin (positions already in the stance) and the textures they use;
+ * capPaint when no cap of its own was found (to be painted in the team's colour).
  */
 function build(game, spec) {
   const at = arch(game); const helmet = !spec.head;
@@ -172,6 +174,9 @@ function build(game, spec) {
   const S = suit ? at(SF.base) : at('livery_package/tier_common_suit.erp');
   const own = SF?.own ? at(SF.own, false) : suit && !helmet ? at(`character_package/drivers/male/${suit}_${who}/${who}.erp`, false) : null, ow = SF?.who || who;
   const X = helmet ? at('livery_package/unassigned/unassigned_livery17/unassigned_livery17_helmet.erp') : null;
+  // the cap: the suit's own, else the first of spec.caps that has one of its own, else none (painted)
+  const capped = spec.cap && !helmet && suit && (ownCap(own, suit) || (!own && ownCap(S, suit))); let CS = null;
+  if (spec.cap && !helmet && !capped) for (const n of spec.caps || []) { const F = SW.suitFiles(n), A = F && at(F.own || F.base, false); if (A && ownCap(A, n)) { CS = A; break; } }
   const common = at('animation_package/common_drivers_male.erp'), from = poseFrom(spec.pose), clips = at(from.erp);
   const pattern = !suit && spec.design ? at(`livery_package/${spec.design.split('_')[0]}/${spec.design}/${spec.design}_suit.erp`, false) : null;
   const cr = clips.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + from.clip)); if (!cr) throw new Error('No stance ' + spec.pose);
@@ -241,7 +246,7 @@ function build(game, spec) {
     }
   }
 
-  const all = [own, pattern, S, H, M, common].filter(Boolean); const FMT = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 69: 'bc7', 70: 'bc7', 63: 'bc5', 64: 'bc5', 65: 'bc5', 66: 'bc5' };
+  const all = [own, pattern, S, H, M, common, CS].filter(Boolean); const FMT = { 52: 'bc1', 54: 'bc1', 57: 'bc3', 69: 'bc7', 70: 'bc7', 63: 'bc5', 64: 'bc5', 65: 'bc5', 66: 'bc5' };
   function texture(name, most = 2048) {
     if (out.tex[name]) return;
     for (const A of all) {
@@ -294,12 +299,12 @@ function build(game, spec) {
     out.anim = { n: nF, nb: nB, fr: pack(Buffer.from(fr.buffer)) };
   }
   // which textures each material uses
-  const blanks = new Set();
+  const blanks = new Set(); let csCap = false; // (CS's cap: its first, the add-on's own before the game's it lies over)
   for (const A of all) for (const r of A.E.res.filter(x => x.type === 'GfxMaterialRes')) {
-    const k = r.id.split('/').pop().replace('.material', ''), s = frag(A, r, 0).toString('latin1');
+    const k = r.id.split('/').pop().replace('.material', ''); if (A === CS && k !== 'cap') continue; const s = frag(A, r, 0).toString('latin1');
     const t = [...new Set((s.match(/eaid:\/\/[^\0]+/g) || []).map(x => x.split('/').pop()).filter(x => /\.tif$/.test(x)).map(x => x.slice(0, -4)))];
     // (the archives carry blank templates too: a driver's or team's own wins over one, and the first found over the rest)
-    const blank = /charname|template/.test(r.id); if (!out.mats[k] || (blanks.has(k) && !blank)) { out.mats[k] = t; blank ? blanks.add(k) : blanks.delete(k); }
+    const blank = /charname|template/.test(r.id); if (A === CS) { if (!blank && !csCap) { out.mats.cap = t; csCap = true; } continue; } if (!out.mats[k] || (blanks.has(k) && !blank)) { out.mats[k] = t; blank ? blanks.add(k) : blanks.delete(k); }
   }
   const need = new Set(['male_arm_d', 'male_arm_n', ...(pattern ? [spec.design + '_livery_v2_m', spec.design + '_livery_v2_n'] : [])]);
   for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if ((/_(d|n|m|da)$/.test(t) || (k === 'head_cutscene' && /_head_s$/.test(t))) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
@@ -307,18 +312,29 @@ function build(game, spec) {
   if (cup) { out.cup = {}; for (const [k, t] of Object.entries(out.mats)) if (k.startsWith('trophy_')) { out.cup[/_main_a$/.test(k) ? 'trophy' : /_detail_a$/.test(k) ? 'trophy_plate' : 'trophy_ribbon'] = t; for (const x of t) if (/_[dn]$/.test(x)) need.add(x); } }
   for (const t of need) texture(t, /_head_s$/.test(t) ? 1024 : 2048); // (how shiny the head is: needn't be sharp)
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
+  if (spec.cap && !helmet && !capped && !CS) out.capPaint = true;
   out.bin = new Uint8Array(off); let o = 0; for (const b of bins) { out.bin.set(b, o); o += b.length; }
   return out;
 }
 
+/**
+ * Whether a suit's archive has a cap of its own. An older season's add-on often has the cap's picture point at today's
+ * team's in the game (its 2025 cap, sponsors and all): that one isn't. Its own is inside the archive, or in its own folder.
+ */
+function ownCap(A, name) {
+  const F = A && SW.suitFiles(name); if (!F) return false; const r = A.E.res.find(x => x.type === 'GfxSurfaceRes' && /_cap_d\.tif\.image$/.test(x.id) && !/charname/.test(x.id)); if (!r) return false;
+  if (!r.frags[2]) return true; const d = frag(A, r, 2), dir = d.toString('latin1', 1, 1 + d[0]).split('/').slice(-3, -2)[0] || '';
+  return /^20\d\d-/.test(name) || dir === name || dir === F.team || dir.startsWith(F.team + '_'); // (the game's own suits: always; a driver's own cap in their folder)
+}
 /** What this game has to dress drivers with: { heads, suits, designs, poses }. */
 function options(game) {
   const root = path.join(game, '2025_asset_groups'); const ls = (d) => { try { return fs.readdirSync(path.join(root, d)); } catch { return []; } };
-  const heads = ls(HEADS).filter(f => f.endsWith('.erp')).map(f => f.slice(0, -4)), has = new Set(heads);
+  const heads = ls(HEADS).filter(f => f.endsWith('.erp')).map(f => f.slice(0, -4)), has = new Set(heads); let old = {}; try { old = SW.heads(game); } catch { /* none */ }
   return {
-    heads: heads.filter(h => h !== 'mannequin' && !has.has(h + '_malerig')), // (one that also comes fitted to the suit's body: that one)
+    heads: [...heads.filter(h => h !== 'mannequin' && !has.has(h + '_malerig')), ...Object.keys(old)], // (one that also comes fitted to the suit's body: that one)
     suits: ls('character_package/team_livery').filter(d => /^20\d\d-/.test(d)),
     kits: (() => { try { return SW.kits(game); } catch { return {}; } })(), // (older seasons, from add-ons: what each driver wore)
+    old, // (the faces add-ons bring: whose each is, see SW.heads)
     designs: ['tier01', 'tier02', 'tier03', 'tier04', 'tier05'].flatMap(t => ls('livery_package/' + t).filter(d => fs.existsSync(path.join(root, 'livery_package', t, d, d + '_suit.erp')))),
   };
 }
@@ -341,8 +357,8 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, trophy: spec?.trophy || null, anim: !!spec?.anim };
-      if ([s.head, s.suit, s.design, s.trophy].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim };
+      if ([s.head, s.suit, s.design, s.trophy, ...s.caps].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
     /** A finished picture, as bytes, or null. */
