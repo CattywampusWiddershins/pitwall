@@ -82,7 +82,9 @@ function reelPlanOf(rp, o = {}) {
   const t0 = M.start, len0 = Math.max(20, L * 0.1), pole = smp[replayIdx(t0)].f.find(x => x[1] === 1)?.[0] ?? rp.data.meta.player; const l1 = smp.find(S => S.f.some(x => x[1] === 1 && x[2] >= 2))?.t ?? t0 + 90;
   const gain = smp[replayIdx(l1)].f.filter(x => x[1] <= 10 && x[0] !== pole).map(x => ({ i: x[0], d: (row(x[0], t0)?.[1] || 20) - x[1] })).sort((a, b) => b.d - a.d)[0];
   const head = [{ i: pole, from: Math.max(0, t0 - 4), to: t0 + len0 * 0.55, t: t0 + 3, label: 'Lights out', ch: 'Lights out' }]; if (gain) head.push({ i: gain.i, from: head[0].to, to: t0 + len0, t: t0 + len0 * 0.7, label: gain.d > 0 ? `${nm(gain.i)} up ${gain.d} on the first lap` : 'The first lap' });
-  const w = M.finish.find(x => x.pos === 1); const tail = w ? [{ i: w.i, from: Math.max(0, w.t - HL.fin + 3), to: Math.min(rp.dur, w.t + 3), t: w.t, label: `${nm(w.i)} wins the ${gpTitle(r)}`, ch: 'The finish' }] : [];
+  const w = M.finish.find(x => x.pos === 1), TT = w && typeof tbPlan === 'function' && !rp.data.meta.lapByLap && o.tb !== false ? tbPlan(rp) : null, W = TT?.title && TT.pf ? TT.title : null; /* (a race that decides the title: the champion's cool-down lap always in, to the parc fermé, the user's rule) */
+  const tail = w ? [{ i: w.i, from: Math.max(0, w.t - HL.fin + 3), to: Math.min(rp.dur, W?.i === w.i ? TT.pf.at : w.t + 3), t: w.t, label: W?.i === w.i ? `${nm(w.i)} wins the ${gpTitle(r)} and the title` : `${nm(w.i)} wins the ${gpTitle(r)}`, ch: 'The finish' }] : [];
+  if (W && W.i !== w.i && TT.pf.at > w.t + 5) tail.push({ i: W.i, from: w.t + 3, to: Math.min(rp.dur, TT.pf.at), t: W.home, label: `${nm(W.i)} is the World Champion`, ch: 'The champion' });
   const used = [...head, ...tail].map(p => [p.from, p.to]), budget = L - used.reduce((a, [f, t]) => a + t - f, 0);
   const free = (f, t) => used.every(([a, b]) => t + 2 <= a || f - 2 >= b);
   // the best moments, spread over the race: each counts for less with others close to it
