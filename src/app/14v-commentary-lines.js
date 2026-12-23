@@ -909,7 +909,7 @@ cmMore({
     "(Comfortable|Calm|Controlled) (at the front|in the lead), {a}.",
     "{a} (looking|appears) (in control|very comfortable|untroubled) out front.",
     "{a}, {gap} ahead of {b}, (lap {lap}|{left} laps to go).",
-    "The race leader, {a}. (Making it look easy.|Nothing to worry about yet.|Under no real pressure.)",
+    "The race leader, {a}. (Making it look easy.|Nothing to worry about yet.|Under no real pressure.){?green}",
     "Still {a} in front, and {b} (the nearest challenger|next up|in second).",
     "{a} has (the lead|the race in hand) for now. {gap} to {b}.",
     "Leading the way: {a}, on {tyre}s.",
@@ -918,7 +918,7 @@ cmMore({
     "{a} (in charge|in command) of the {gp}.",
     "(A|The) {gap} (lead|advantage) for {a} over {b}.",
     "Nobody in front of {a}. Just (clear track|empty tarmac).",
-    "{a} (out on|in) (clean air|free air) at the front.",
+    "{a} (out on|in) (clean air|free air) at the front.{?green}",
     "{left} laps remaining, and {a} (has|holds) the lead.",
   ],
   frameLeadEx: [
@@ -958,7 +958,7 @@ cmMore({
     "(Here is|There is) the {ta} of {a}, P{pos}.",
     "{a}, (quietly|steadily|solidly) going about the business in P{pos}.",
     "{a} (holds|has) P{pos}. {c} is {gapa} up the road.",
-    "In P{pos}, {a}. (On {tyre}s.|Running alone.)",
+    "In P{pos}, {a}. (On {tyre}s.|Running alone.{?green})",
     "{a} (continues|is) in P{pos}, {inpts}.",
   ],
   frameRunEx: [
@@ -1536,7 +1536,7 @@ cmMore({
     "(Hopefully|I hope) (neither car|nobody) (is|has been) (damaged|hurt by that).",
     "The front wing (might|could) (be damaged|have suffered) there.",
     "{a} (might|could) be (in trouble|looking at a penalty) for that.",
-    "We need to see (another angle|that again) (before|to) (judging|judge it).",
+    "We need to see (another angle|that again) (before we judge it|to judge it properly).",
     "(That|Those) (things|incidents) (happen|will happen) when (you race this close|it is this tight).",
   ],
   outSeen: [
@@ -2223,11 +2223,11 @@ cmMore({
     "A restart is always a gamble.",
   ],
   restartEx: [
-    "And we are racing again!",
-    "Back to green-flag racing!",
-    "And off they go once more!",
-    "The race is back on!",
-    "Racing resumes!",
+    "{a} (timed that well|got that just right). Nobody (got a look|had a chance).",
+    "A clean restart. (Everyone got through.|No dramas.)",
+    "That is the hard part done for {a}.",
+    "Now the gaps will (open up|start to grow) again.",
+    "Watch the cars further back. That is where places (change|go).",
   ],
   rainStart: [
     "Rain! The first spots are falling.",
