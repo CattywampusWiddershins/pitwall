@@ -20,7 +20,7 @@
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
+const TBX = { minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, lapLen: 8, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -111,6 +111,16 @@ function tbPlanOf(rp0) {
   for (const s of P.shots) if (s.why === 'chase' && s.ch && s.to - s.from >= 8) low.push({ t: s.from + 2, len: TBX.lowLen, kind: 'chase', a: s.ch.a, b: s.ch.b, gap: s.ch.gap, rate: s.ch.rate, laps: s.ch.laps });
   for (const m of M.list) if (m.kind === 'undercut' && m.seq?.[1]) low.push({ t: m.seq[1].to - 2, len: TBX.lowLen, kind: 'uc', a: m.ids[0], b: m.ids[1], made: /undercuts/.test(m.label) });
   const pitOut = {}; for (let k = 1; k < smp.length; k++) for (const x of smp[k].f) { const p = smp[k - 1].f.find(y => y[0] === x[0]); if (!p) continue; if (x[6] && !p[6]) pitOut[x[0]] = smp[k].t; if (!x[6] && p[6] && pitOut[x[0]] != null && x[7] === 2 && !low.some(g => g.kind === 'uc' && g.b === x[0] && Math.abs(g.t - smp[k].t) < 15)) { const s = P.shots.find(q => q.i === x[0] && q.from <= smp[k].t && q.to > smp[k].t); if (s) low.push({ t: smp[k].t + 1, len: TBX.lowLen, kind: 'pit', i: x[0], lane: smp[k].t - pitOut[x[0]], c: x[9], pos: x[1] }); } }
+  // LAST 4 LAPS / LAST LAP (the user's rules): a car catching the one ahead at a strong pace, as it crosses the line with either of them on screen; LAST LAP, by sector, when it took 0.4 s or more out of it in a lap (or, having been catching, lost that much), never within three laps of the last one (LAST 4 LAPS then)
+  { const LP = rp.data.laps || {}, ok = (i, L, sec) => { const l = LP[i]?.[L - 1]; return !!l && l[0] > 0 && !!(l[1] & 1) && (!sec || l[2] > 0 && l[3] > 0 && l[4] > 0); };
+    const cross = new Map(); for (let k = 1; k < smp.length; k++) { const pv = new Map(smp[k - 1].f.map(y => [y[0], y])); for (const x of smp[k].f) { const p = pv.get(x[0]); if (p && x[2] > p[2]) { if (!cross.has(x[0])) cross.set(x[0], []); cross.get(x[0]).push({ L: x[2], t: smp[k].t, k, pos: x[1], gap: x[5] || 0 }); } } }
+    const runs = []; for (const c of tbChases(rp)) { const R = runs.find(z => z.a === c.a && z.b === c.b && c.L - z.to <= 2); if (R) R.to = c.L; else runs.push({ a: c.a, b: c.b, from: c.L, to: c.L }); }
+    const seen = (i, t) => P.shots.some(s => s.i === i && s.from <= t && s.to >= t + 7);
+    for (const R of runs) { let l1 = -99, last = -99;
+      for (const c of cross.get(R.b) || []) { if (c.L < R.from || c.L > R.to + 2) continue; const ah = smp[c.k].f.find(y => y[1] === c.pos - 1); if (ah?.[0] !== R.a || c.gap < 1000 || smp[c.k].sc) break; /* (passed, together, or a safety car: over) */ const L = c.L - 1;
+        if (!ok(R.a, L) || !ok(R.b, L)) continue; const d = LP[R.b][L - 1][0] - LP[R.a][L - 1][0], big = (d <= -400 || d >= 400 && c.L > R.from) && ok(R.a, L, 1) && ok(R.b, L, 1), four = [1, 2, 3].every(j => ok(R.a, L - j) && ok(R.b, L - j));
+        const kind = big && L - l1 > 3 ? 'l1' : four && (c.L <= R.to || big) ? 'l4' : null; if (!kind || L - last < 2 || !(seen(R.a, c.t + 1) || seen(R.b, c.t + 1))) continue;
+        low.push({ t: c.t + 1, len: TBX.lapLen, kind, a: R.a, b: R.b, L }); last = L; if (kind === 'l1') l1 = L; } } }
   low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'chase' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 150) g.skip = true; else { free = g.t + g.len + (g.kind === 'chase' ? 30 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle to come at most every 37 s, the same two every two and a half minutes) */ P.low = low.filter(g => !g.skip);
   // the championship: when a pass changes the title picture (in a decider, every eight laps or so and on the last lap too)
   let dec = false; try { dec = !!liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf).canDecide; } catch { /* none */ }
@@ -230,8 +240,17 @@ function tbLowHtml(g, T) {
     const a = row(g.a), b = row(g.b); if (!a || !b) return '';
     return `<div class="tb-bf"><div class="tb-hd">BATTLE FOR P${a[1]}</div>${side(g.a, false, `P${a[1]} · ${tyre(a)}`)}<div class="tb-mid"><small>BATTLE IN</small><b>${g.laps} LAP${g.laps === 1 ? '' : 'S'}</b><small>${g.gap.toFixed(1)}s · −${g.rate.toFixed(1)}s A LAP</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`;
   }
+  if (g.kind === 'l4' || g.kind === 'l1') { const T2 = tbLapTable(g); if (!T2) return ''; const cell = (v, q, j) => { const d = `style="--d:${(0.5 + q * 0.12 + j * 0.25).toFixed(2)}s"`; return typeof v === 'number' ? `<span class="tl-d ${v < 0 ? 'up' : 'dn'}" ${d}>${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(3)}</span>` : `<span class="tl-t${q === 3 && T2.lastBold ? ' b' : ''}" ${d}>${v}</span>`; };
+    return `<div class="tb-tl"><div class="tl-hd"><b>${T2.title}</b>${T2.heads.map(h => `<span>${h}</span>`).join('')}</div>${T2.rows.map((r, j) => `<div class="tl-row"><i class="tl-p">${r.pos}</i><i style="background:${tbCol(r.i)}"></i><b class="tl-n">${esc(tbUp(r.i))}</b>${r.cells.map((v, q) => cell(v, q, j)).join('')}</div>`).join('')}</div>`; }
   if (g.kind === 'uc') { const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const ahead = a[1] < b[1] ? a : b, gap = Math.abs((ahead === a ? b : a)[5] || 0) / 1000; return `<div class="tb-bf tb-uc"><div class="tb-hd">UNDERCUT</div>${side(g.a, false, `P${a[1]} · STOPPED FIRST`)}<div class="tb-mid"><small>${g.made ? 'MADE' : 'COVERED'}</small><b>${esc(tbUp(ahead[0]))} AHEAD</b><small>BY ${gap.toFixed(1)}s</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`; }
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
+}
+/** LAST 4 LAPS / LAST LAP's figures, for a car (b) catching the one ahead (a) as it finished lap g.L: { title, heads, rows: [{ i, pos, cells }] }: the car ahead's times, the chaser's differences in s (less than nothing: gaining). */
+function tbLapTable(g) {
+  const LP = RP.data.laps || {}, lt = (i, L) => LP[i]?.[L - 1], smp = RP.data.samples, S = smp[smpIdx(smp, g.t)], pos = (i) => S.f.find(y => y[0] === i)?.[1] || '', tm = (ms) => ms >= 60000 ? fmtLap(ms) : (ms / 1000).toFixed(3);
+  if (g.kind === 'l1') { const A = lt(g.a, g.L), B = lt(g.b, g.L); if (!A || !B) return null; return { title: 'LAST LAP', lastBold: true, heads: ['SECTOR 1', 'SECTOR 2', 'SECTOR 3', `LAP ${g.L}`], rows: [{ i: g.a, pos: pos(g.a), cells: [A[2], A[3], A[4], A[0]].map(tm) }, { i: g.b, pos: pos(g.b), cells: [2, 3, 4, 0].map(j => (B[j] - A[j]) / 1000) }] }; }
+  const Ls = [g.L - 3, g.L - 2, g.L - 1, g.L]; if (!Ls.every(L => lt(g.a, L)?.[0] > 0 && lt(g.b, L)?.[0] > 0)) return null;
+  return { title: 'LAST 4 LAPS', heads: Ls.map(L => `LAP ${L}`), rows: [{ i: g.a, pos: pos(g.a), cells: Ls.map(L => tm(lt(g.a, L)[0])) }, { i: g.b, pos: pos(g.b), cells: Ls.map(L => (lt(g.b, L)[0] - lt(g.a, L)[0]) / 1000) }] };
 }
 /** The results' music: the grid's part of the theme (as in the videos), with the results on the timeline: it plays while they do, from where they are, and stops when they pause or go (or Broadcast mode, or the replay). */
 function tbEndSong() {
@@ -435,6 +454,7 @@ function tbClipLow(gp) {
   if (gp.tbLow !== undefined) return gp.tbLow; const len = gp.to - gp.from, smp = RP.data.samples; gp.tbLow = null;
   if (gp.kind === 'undercut' && gp.ids?.length > 1 && gp.last !== false && len >= 5) gp.tbLow = { kind: 'uc', from: Math.max(0, len - 6.5), len: 6.5, ids: gp.ids.slice(0, 2), made: /undercuts/.test(gp.label || '') };
   else if (gp.kind === 'pit' && gp.i != null) { let pin = null; for (let k = smpIdx(smp, gp.from - 40); k < smp.length && smp[k].t <= gp.to; k++) { const x = smp[k].f.find(y => y[0] === gp.i), p = smp[k - 1]?.f.find(y => y[0] === gp.i); if (!x || !p) continue; if (x[6] && !p[6]) pin = smp[k].t; if (!x[6] && p[6] && pin != null && smp[k].t >= gp.from) { const at = smp[k].t + 1 - gp.from; if (at < len - 2) gp.tbLow = { kind: 'pit', from: at, len: Math.min(6.5, len - at), i: gp.i, lane: smp[k].t - pin, c: x[9], pos: x[1] }; break; } } }
+  if (!gp.tbLow && gp.i != null) { const g2 = tbPlan(RP).low.find(x => (x.kind === 'l4' || x.kind === 'l1') && (x.a === gp.i || x.b === gp.i) && x.t >= gp.from && x.t + 6 <= gp.to); if (g2) gp.tbLow = { ...g2, from: g2.t - gp.from, len: Math.min(g2.len, gp.to - g2.t) }; } /* (LAST 4 LAPS / LAST LAP: where Broadcast mode shows one, on a shot of either car) */
   return gp.tbLow;
 }
 /** Draws them over a picture of the race (W × H), for the shot gp now (RP.T). */
@@ -443,7 +463,7 @@ function tbClipDraw(g, W, H, C, gp) {
   try {
     if (gp.rpl) { const z = k * 1.6; g.font = `900 ${Math.round(15 * z)}px ${getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'}`; const tx = 'R E P L A Y', w = g.measureText(tx).width + 24 * z, h = 30 * z; g.fillStyle = '#E10600'; g.fillRect(W - 22 * z - w, 18 * z, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(tx, W - 22 * z - w / 2, 18 * z + h / 2); return; } /* (a replay: its badge, nothing else) */
     const top = tbAt(P.top, T); if (top) { const u = T - top.t, a = Math.min(1, u / 0.3, (top.len - u) / 0.3); if (a > 0) tbCanvasTop(g, W, k, top, a); }
-    const lw = tbClipLow(gp), u = (C.at ?? 0) - gp.at; if (lw) { const v = u - lw.from, a = Math.min(1, v / 0.3, (lw.len - v) / 0.3); if (a > 0) tbCanvasLow(g, W, H, k, lw, a, T); }
+    const lw = tbClipLow(gp), u = (C.at ?? 0) - gp.at; if (lw) { const v = u - lw.from, a = Math.min(1, v / 0.3, (lw.len - v) / 0.3); if (a > 0) tbCanvasLow(g, W, H, k, lw, a, T, v); }
   } finally { g.restore(); }
 }
 function tbCanvasTop(g, W, k, it, a) {
@@ -464,7 +484,8 @@ function tbCanvasTop(g, W, k, it, a) {
   tx += Math.max(wf + 6 * k + wl, 120 * k) + 18 * k; g.font = `900 ${29 * k}px ${F}`; g.fillStyle = fl ? '#d38bff' : '#ff5a4f'; g.fillText(big, tx, y0 + h / 2); tx += wb + 18 * k;
   g.font = `400 ${11 * k}px ${F}`; g.fillStyle = '#aab'; sub.forEach((x2, j) => g.fillText(x2, tx, y0 + h / 2 + (j - (sub.length - 1) / 2) * 15 * k)); g.globalAlpha = 1;
 }
-function tbCanvasLow(g, W, H, k, lw, a, T) {
+function tbCanvasLow(g, W, H, k, lw, a, T, u = 9) {
+  if (lw.kind === 'l4' || lw.kind === 'l1') { tbCanvasTable(g, W, H, k, lw, a, u); return; }
   const smp = RP.data.samples, row = (i, t = T) => smp[smpIdx(smp, Math.max(0, t))].f.find(y => y[0] === i), F = tbFont(), tyre = (x) => { const cp = COMPOUNDS[x?.[9]]; return cp ? `${cp[1].toUpperCase()} ${x[10] >= 0 ? x[10] : '?'} LAPS` : ''; };
   let head, L, R = null, mid; // L, R: [car, small line]; mid: [small, big, small, colour, ink]
   if (lw.kind === 'chase') { const A = row(lw.a), Bq = row(lw.b); if (!A || !Bq) return;
@@ -476,4 +497,20 @@ function tbCanvasLow(g, W, H, k, lw, a, T) {
   const side = ([i, sub], x0, r) => { g.fillStyle = tbCol(i); g.fillRect(r ? x0 + sw - 13 * k - 6 * k : x0 + 13 * k, y + hh + 8 * k, 6 * k, 42 * k); g.textAlign = r ? 'right' : 'left'; const tx = r ? x0 + sw - 28 * k : x0 + 28 * k; g.fillStyle = '#fff'; g.font = `italic 900 ${22 * k}px ${F}`; g.fillText(tbUp(i), tx, y + hh + 23 * k); g.fillStyle = '#aab'; g.font = `400 ${10.5 * k}px ${F}`; g.fillText(sub, tx, y + hh + 44 * k); };
   side(L, x, false); g.fillStyle = mid[3]; g.fillRect(x + sw, y + hh, mw, h - hh); g.fillStyle = mid[4]; g.textAlign = 'center'; const mx = x + sw + mw / 2; g.font = `400 ${10 * k}px ${F}`; g.fillText(mid[0], mx, y + hh + 11 * k); g.font = `900 ${24 * k}px ${F}`; g.fillText(mid[1], mx, y + hh + 30 * k); g.font = `400 ${10 * k}px ${F}`; g.fillText(mid[2], mx, y + hh + 49 * k);
   if (R) side(R, x + sw + mw, true); g.globalAlpha = 1;
+}
+/** LAST 4 LAPS / LAST LAP drawn into a picture, u s in: it wipes across, then the figures come in one by one. */
+function tbCanvasTable(g, W, H, k, lw, a, u) {
+  const T2 = tbLapTable(lw); if (!T2) return; const F = tbFont(), cl = (v) => Math.max(0, Math.min(1, v)), sp = (s) => s.split('').join(String.fromCharCode(8202)), hh = 26 * k, rh = 40 * k, posW = 44 * k, nameW = 170 * k, colW = 118 * k, n = T2.heads.length, w = posW + 7 * k + nameW + n * colW, h = hh + 2 * rh, x = W / 2 - w / 2, y = H - 64 * k - h + (1 - a) * 14 * k, wipe = 1 - (1 - cl(u / 0.45)) ** 3;
+  g.save(); g.globalAlpha = a; g.beginPath(); g.rect(x, y - 2, w * wipe, h + 4); g.clip(); g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(12,13,17,.95)'; g.fillRect(x, y, w, h); g.fillStyle = '#15161c'; g.fillRect(x, y, w, hh);
+  g.font = `600 ${13 * k}px ${F}`; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(sp(T2.title), x + 14 * k, y + hh / 2 + k);
+  g.fillStyle = '#c8cede'; g.textAlign = 'center'; g.font = `500 ${12.5 * k}px ${F}`; T2.heads.forEach((s, j) => g.fillText(sp(s), x + posW + 7 * k + nameW + (j + 0.5) * colW, y + hh / 2 + k));
+  T2.rows.forEach((r, j) => { const ry = y + hh + j * rh; if (j) { g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x, ry, w, Math.max(1, k)); }
+    g.fillStyle = '#050507'; g.fillRect(x, ry, posW, rh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = `900 ${21 * k}px ${F}`; g.fillText(String(r.pos), x + posW / 2, ry + rh / 2 + k);
+    g.fillStyle = tbCol(r.i); g.fillRect(x + posW, ry, 7 * k, rh); g.textAlign = 'left'; g.font = `italic 900 ${22 * k}px ${F}`; g.fillStyle = '#fff'; g.fillText(tbUp(r.i), x + posW + 23 * k, ry + rh / 2 + k);
+    r.cells.forEach((v, q) => { const cx = x + posW + 7 * k + nameW + q * colW, show = cl((u - 0.5 - q * 0.12 - j * 0.25) / 0.25); if (show <= 0) return; g.globalAlpha = a * show;
+      if (typeof v === 'number') { g.fillStyle = v < 0 ? '#1F9D55' : '#F5C518'; g.fillRect(cx + 4 * k, ry + 5 * k, colW - 8 * k, rh - 10 * k); g.fillStyle = v < 0 ? '#fff' : '#111'; g.font = `800 ${19 * k}px ${F}`; g.textAlign = 'center'; g.fillText(`${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(3)}`, cx + colW / 2, ry + rh / 2 + k); }
+      else { const b = q === n - 1 && T2.lastBold; g.fillStyle = b ? '#fff' : '#e8ecf8'; g.font = `${b ? 800 : 600} ${19 * k}px ${F}`; g.textAlign = 'center'; g.fillText(v, cx + colW / 2, ry + rh / 2 + k); }
+      g.globalAlpha = a; }); });
+  g.restore();
 }
