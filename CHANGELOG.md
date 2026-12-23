@@ -2,6 +2,18 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.41.0
+
+- Race times for races logged with only the order: Settings → Data → Race times fills in the winner's time, the gaps, the laps down and every lap for them. Each driver's race is played out lap by lap from their qualifying pace that weekend, how they usually go in races against their qualifying, where they started (a car coming through from the back is slower in the pack and quicker in clean air), fuel, tyres, one or two stops and now and then a safety car. The times are fitted to the finishing order as you entered it (the order never changes) and to how long races at that track usually take. Fastest laps you already logged are kept. A backup is made first, the races are marked estimated, a race logged from F1 25 replaces one, and the same place in Settings takes them out again.
+- The 3D replay of races recorded before 8.0, and of rebuilt races:
+  - No car drives through a wall or off the road, also into the first corners.
+  - Cars steer round each other instead of sliding sideways.
+  - A car never goes through another to defend the inside: once a car is already on the inside, the one ahead keeps its line.
+  - On the grid every car points straight down its grid box, not at the first corner.
+- Broadcast mode:
+  - The tyres shot uses Ferrari's wheels in every season, so the picture fits every wheel (the 2021 wheels showed part of the rim missing).
+  - The openings made before the race are kept when you turn Broadcast off and on again, until you leave the replay, and a video of the same race uses them too (and the other way round), so they aren't made twice.
+
 ## 8.40.0
 
 - Make videos from your phone or tablet: on a replay there, Extended highlights and Full race ask your computer to make the video. Pick its size (your phone's own screen held sideways, or 720p to 4K) and, in dev mode, whether it has commentary. The computer makes it (it says it's for your phone), then sends it over your Wi-Fi, and the Android app saves it to Movies/Pitwall. A note along the bottom of the phone shows how it's going, with a Stop button. The buttons are greyed out while the computer can't be reached, and nothing starts while you're in a session in F1 25. Keep Pitwall open on both until it's saved. The app updates itself from your computer first.
