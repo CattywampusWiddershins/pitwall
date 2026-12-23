@@ -15,7 +15,7 @@ cmMore({
     "The form driver, {a}. {stWa} wins in a row coming into the {gp}.",
     "{a} has taken the chequered flag first in each of the last {stWa} races.",
     "{a} arrived here having won the last {stWa}.",
-    "(That is|There is) the man of the moment, {a}. {stWa} wins in a row.",
+    "(That is|There is) the driver of the moment, {a}. {stWa} wins in a row.",
     "{a} is (chasing|going for) win number (one more|another) in a streak that stands at {stWa}.",
     "(Think about this:|Here is a stat for you:) {a} has not been beaten in {stWa} races.",
   ],
@@ -75,7 +75,7 @@ cmMore({
     "{a} is a winner {cwta} over in Formula 1.",
     "{a}, with {cwa} wins (to the name|on the record), and plenty more to come, you would think.",
     "{cwa} victories so far for {a}. Could this be the {cwna}?",
-    "A {cwna} win would be (a nice one|another big one) for {a}.",
+    "A {cwna} win would be (a nice one|another big one) for {a}{?cwa}.",
     "{a} has stood on the top step {cwa} times.",
     "{a} has {cwa} wins and {cpa} podiums in Formula 1.",
     "{cpa} career podiums for {a} coming into today.",
@@ -126,7 +126,7 @@ cmMore({
     "The defending champion, {a}.",
     "{a} won the title last year, (of course|and is defending it now).",
     "(There is|Here is) the reigning champion, {a}.",
-    "{a} goes into every race as the man to beat, as the defending champion.",
+    "{a} goes into every race as the one to beat, as the defending champion.",
   ],
   lDefCB: [
     "And everyone wants to beat the champion.",
@@ -323,7 +323,7 @@ cmMore({
   lYearDnf: [
     "A tough year for {a}, with {ydnfa} retirements already.",
     "{a} has retired from {ydnfa} races this season. Reliability has not been kind.",
-    "{ydnfa} retirements this year for {a}. Plenty of points lost.",
+    "{ydnfa} retirements this year for {a}.",
     "It has not been a lucky season for {a}: {ydnfa} races ended early.",
   ],
   lYearDnfB: [
@@ -390,6 +390,9 @@ cmMore({
     "Qualifying has always been a strength.",
   ],
   lH2H: [
+    "{h2hA} and {h2hB} are level in their team-mate battle this season, {h2hEq} each.",
+    "Nothing to choose between these team-mates this year: {h2hEq} apiece.",
+    "The head to head inside the team is tied, {h2hEq} all.",
     "In the team-mate battle this season, {h2hL} leads {h2hT} {h2hM} to {h2hm}.",
     "{h2hL} has finished ahead of {h2hT} {h2hM} times this season, to {h2hm}.",
     "The team-mate head to head this year: {h2hL} {h2hM}, {h2hT} {h2hm}.",
@@ -490,6 +493,8 @@ cmMore({
     "Every weekend, it seems.",
   ],
   fH2H: [
+    "And team-mates, level in their head to head this year, {h2hEq} each. This could settle it for now.",
+    "Inside the team it is {h2hEq} all this season. Bragging rights on the line.",
     "And this is the battle of the team-mates. {h2hL} leads {h2hM} to {h2hm} this year.",
     "{h2hL} has had the better of this team-mate fight this season, {h2hM} to {h2hm}.",
     "Inside the team, {h2hL} has the edge this season, {h2hM} to {h2hm}.",
@@ -799,7 +804,7 @@ cmMore({
     "(So close.|Very close.) {b} {gap} behind {a}.",
     "{a} has {b} for company, {gap} back.",
     "{b} is (tucked in|glued) behind {a}. (Patience.|Waiting for the moment.)",
-    "{a} (can not|can't) afford a single mistake with {b} this close.",
+    "{a} (cannot|can't) afford a single mistake with {b} this close.",
     "If {a} (slips up|makes one mistake|misses an apex), {b} is (there|ready to pounce).",
     "One (slip|error|wobble) from {a} and {b} is through.",
     "{b} (smells blood|senses a chance|has spotted something) behind {a}.",
@@ -961,7 +966,7 @@ cmMore({
     "{a} started {sta}. {gainw}.",
     "{a} (will|would) take P{pos} (today|right now), I am sure.",
     "These are (valuable|important) points for {a} and {ta}.",
-    "{a} on {tyre}s, now {age} laps old. (The stop can not be far away.|They are holding up well.)",
+    "{a} on {tyre}s, now {age} laps old. (The stop cannot be far away.|They are holding up well.)",
     "A (quiet|lonely) afternoon for {a}, but that is not always a bad thing.",
     "Nothing dramatic, but {a} (is doing|has done) (a good job|everything right).",
     "{a} is (in the points|scoring points) as things stand.",
@@ -989,7 +994,7 @@ cmMore({
   pass: [
     "{a} (takes|grabs|claims) P{pos} from {b}.",
     "And {a} is (by|through|past) {b}, (now P{pos}|P{pos} now|up to P{pos}).",
-    "{b} (can not|could not|can't) hold off {a}. P{pos} for {a}.",
+    "{b} (cannot|could not|can't) hold off {a}. P{pos} for {a}.",
     "{a} (has|has got) {b} (done|sorted|dealt with)<passFor>.",
     "That is a (neat|tidy|good|clean) <move> from {a} on {b}.",
     "{a} (moves|climbs|goes) up to P{pos}. {b} (drops back|loses out).",
@@ -1039,7 +1044,7 @@ cmMore({
     "Around the outside! {a} (gets|goes) around {b}! <place>!",
     "{a} (out-brakes|surprises|catches out) {b}! (And it is|That is) <place>!",
     "{b} (tries to|attempts to) (defend|cover)... but {a} is (too quick|through)! <place>!",
-    "<place> (changes hands|goes to {a})! {b} (loses out|can not hold on)!",
+    "<place> (changes hands|goes to {a})! {b} (loses out|cannot hold on)!",
     "{a}, <closing>... (and|and now) {a} <lunge>! <place>!",
     "{a} <passv> {b}, and that is <place>!",
     "(Into the braking zone|Down to the corner|Side by side)... {a} (gets it|holds on|comes out on top)! <place>!",
@@ -1094,7 +1099,7 @@ cmMore({
   ],
   lost: [
     "{b} (loses|drops) <place> to {a}.",
-    "{b} (can not|could not) (hold|keep) {a} (behind|back). <place> gone.",
+    "{b} (cannot|could not) (hold|keep) {a} (behind|back). <place> gone.",
     "(Bad news|Disappointment) for {b}: {a} (is through|goes by).",
     "{b} (falls|slips|drops) to P{posb}. {a} (past|ahead).",
     "{b} has (lost|given up) a place to {a}.",
@@ -1249,19 +1254,19 @@ cmMore({
     "(What is your read on|How do you read) {a}'s race (so far|then)?",
     "Is {a} (where you expected|where you thought) (today|at this stage)?",
     "Can {a} (move up|get more out of this) (today|from here)?",
-    "<hmm> I (think|feel) {a} has been (quietly|really) (impressive|good) today. (Agree?|What do you think?)",
+    "<hmm> I (think|feel) {a} has been (quietly|really) (impressive|good) today{?gw}. (Agree?|What do you think?)",
     "(How happy|How pleased) (do you think|will) {a} (is|be) with this (so far|race)?",
-    "(Give me your|What is your) (verdict|assessment|take) on {a}'s afternoon?",
+    "What is your (verdict|assessment|take) on {a}'s afternoon?", "Give me your (verdict|assessment|take) on {a}'s afternoon.",
     "{a}, then. (Good race?|How is it going?|Thoughts?)",
     "(Where|How) (can|could) {a} (find|gain) (time|more pace)?",
     "What (would|might) {a} (be thinking|be hearing on the radio) right now?",
-    "(Is|Would) {a} (be|) (happy with|satisfied with) (this|where things are)?",
+    "(Is {a}|Would {a} be) (happy with|satisfied with) (this|where things are)?",
   ],
   qGapA: [
     "{a} has {c} {gapa} ahead and {d} {gapb} behind.",
     "Looking at the gaps, {a} is {gapa} from {c}.",
     "{a} (sits|is) {gapa} adrift of {c}.",
-    "{gapb} (back|behind) to {d}, {gapa} to {c}. That is {a}'s race at the moment.",
+    "{gapb} back to {d}, {gapa} up to {c}. That is {a}'s race at the moment.",
   ],
   qTyreA: [
     "{a} (has|is on) {tyre}s, {age} laps (in|old).",
@@ -1411,7 +1416,7 @@ cmMore({
     "This is where the (great|best) drivers (stand out|make the difference).",
     "One mistake (in this|in these conditions) and it is over.",
     "(I hated|I loved) racing in conditions like these.",
-    "You (can not|can't) see (a thing|anything) in the spray.",
+    "You (cannot|can't) see (a thing|anything) in the spray.",
   ],
   qMemory: [
     "I (had|once had) (a big moment|a spin|a good race) here (back in my racing days|years ago).",
@@ -1431,15 +1436,12 @@ cmMore({
     "(Lovely|What a) (day|afternoon|evening) for (it|racing) (here|in {city}).",
     "(I|I do) (love|enjoy) (coming|being) (here|to {city}).",
     "The (atmosphere|noise) (here|in the grandstands) (is|has been) (something|incredible|special).",
-    "(Have you|Did you) (tried|try) the food (here|in {city}) (this weekend|yet)?",
     "(Busy|Long|Big) weekend (for everyone|in the paddock), this one.",
     "(I could|You could) watch (this|these cars) all day.",
     "(Honestly,|You know,) these cars (look|sound) (amazing|incredible) (on this circuit|out there).",
   ],
   qBanterB: [
-    "(Ha!|Ha ha.) (I know|Me too|Couldn't agree more).",
-    "(Every time|Always), (honestly|isn't it).",
-    "(Not|Never) (a bad|a dull) (day|moment) (at the office|in this job).",
+    "(I know|Couldn't agree more).",
     "You (said|have said) it.",
     "(That is|It is) (true|so true).",
   ],
@@ -1491,7 +1493,8 @@ cmMore({
     "Half (the race|distance) (done|gone). {a} (heads|leads) the field.",
   ],
   lapTen: [
-    "{a} (has|holds) a {gap} (lead|advantage) with ten (laps|to go).",
+    "{a} (has|holds) a lead of {gap} with ten laps to go.",
+    "{gap} is the lead for {a}, with ten laps (to go|remaining).",
     "Ten (laps|more laps) (to go|remaining), and it is {a} (in front|leading).",
     "Into the final ten laps. {a} (leads|in front) by {gap}.",
   ],
@@ -1645,7 +1648,7 @@ cmMore({
   flagFight: [
     "{a} (just|barely) (holds off|keeps out) {b} (at|to) the line! P{pos}!",
     "(Side by side to the line|Down to the wire)! {a} (gets|has) P{pos}!",
-    "{b} (can not|couldn't) quite get {a}! P{pos} for {a}!",
+    "{b} (cannot|couldn't) quite get {a}! P{pos} for {a}!",
   ],
   cool: [
     "{a} (on|takes) (the|a) (cool-down|victory) lap. (What a feeling.|Savour it.)",
@@ -1818,7 +1821,8 @@ cmMore({
     "The (last|most recent) winner here (was|is) {w1}.",
   ],
   mostEx: [
-    "{mw} (clearly|obviously) (likes|loves|enjoys) (this place|this circuit).",
+    "Some circuits just suit a driver, and this one suits {mw}.",
+    "{mw} always seems to find something extra here.",
     "(That|A record like that) (is|will be) (a confidence boost|nice to have) for {mw}.",
   ],
   tyres: [
@@ -1875,7 +1879,7 @@ cmMore({
     "{a} (knows|has learned) (what it takes|how to win) (now|already).",
   ],
   lTitlesB: [
-    "<agree>. (The|That) (champion's|winning) (instinct|mentality) (never|doesn't) (fades|go away).",
+    "<agree>. (The|That) (champion's|winning) (instinct|mentality) (never fades|never goes away|does not go away).",
     "(Experience|All that experience) (is|counts for) (a lot|so much) (in this sport|on days like this).",
     "(You|You can) (see|tell) (it|that) in the (way|calm way) {a} (drives|races).",
   ],
@@ -1914,7 +1918,7 @@ cmMore({
   ],
   lPrevWonB: [
     "<agree>. (Winning|A win) (gives|brings) (you|a driver) (so much|a lot of) (confidence|belief).",
-    "(Can|Will) {a} (make it|do it) (two|back to back)?",
+    "(Can|Will) {a} (make it two|do it again|make it back to back)?",
   ],
   lPrevOutB: [
     "<agree>. (A clean|A good|A strong) (race|result) (today|here) (is|would be) (the|a) (priority|perfect response).",
@@ -1987,7 +1991,7 @@ cmMore({
   ],
   llFirstB: [
     "<agree>. (Bring it home|Just bring it home), {a}.",
-    "(I|We) (can not|can't) (imagine|begin to imagine) (the|what the) (nerves|pressure) (are like|in that car).",
+    "(I|We) (cannot|can't) (imagine|begin to imagine) (the|what the) (nerves|pressure) (are like|in that car).",
   ],
   llStreakB: [
     "<agree>. (Another|One more) (win|victory) (coming|on the way), (by the look of it|it seems).",
@@ -2335,5 +2339,30 @@ cmMore({
     "The stewards were not in a forgiving mood.",
     "Rules are rules.",
     "A costly one.",
+  ],
+});
+
+/* ---- after an answer about a driver's race: the tyres, said in full (nothing before has named them) ---- */
+cmMore({
+  qTyreC: [
+    "And those {tyre}s are {age} laps old now.",
+    "{a} is on {tyre}s, {age} laps into the stint.",
+    "On the tyre front: {tyre}s, {age} laps old.",
+    "Keep an eye on those {tyre}s. {age} laps on them now.",
+    "The {tyre}s on that car have done {age} laps.",
+    "{age} laps on the {tyre}s for {a}. (That will matter later.|The pit window is not far off.|Plenty of racing still to do on them.)",
+    "(And remember|Remember, too), {a} has {age} laps on those {tyre}s.",
+    "(The|And the) tyres? {tyre}s, {age} laps old. (Holding on for now.|Not fresh any more.)",
+  ],
+});
+
+/* ---- a question about a driver's tyres (answered with the tyres) ---- */
+cmMore({
+  qAskTyre: [
+    "How are {a}'s tyres (holding up|looking), do you think?",
+    "What about the tyres on {a}'s car?",
+    "How long can {a} keep going on this set?",
+    "Are {a}'s tyres going to last, do you think?",
+    "Tyres, then. How are they looking for {a}?",
   ],
 });
