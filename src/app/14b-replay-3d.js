@@ -465,9 +465,9 @@ function r3Draw(dt) {
 }
 /** The names over the cars: the one in view and the four round it (r3Named), the one in view first, then the nearest; one that would cover another goes above it. */
 function r3Tags(S, f, seat, zoom) {
-  const cam = R3.camera, kn = r3Scale('names'), w = R3.el.clientWidth / kn, h = R3.el.clientHeight / kn, v = new THREE.Vector3(); const tags = [], near = r3Named(S, f);
+  const cam = R3.camera, kn = r3Scale('names'), w = R3.el.clientWidth / kn, h = R3.el.clientHeight / kn, v = new THREE.Vector3(); const tags = [], near = r3Named(S, f), bc = (typeof tbOk === 'function' && tbOk()) || !!R3.clip?.tb; /* (Broadcast mode and its videos: no name tags, as on television; the user's rule) */
   for (const c of R3.drawn) {
-    let on = R3.names && c.on && c !== seat && (!near || near.get(c.i) > 0.02);
+    let on = R3.names && !bc && c.on && c !== seat && (!near || near.get(c.i) > 0.02);
     if (on) { v.copy(c.g.position); const d = v.distanceTo(cam.position); v.y += zoom > 300 ? 0 : 1.35; v.project(cam); on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (zoom > 100 || d < 420 * Math.max(1, cam.zoom / 2)); if (on) tags.push({ c, d, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }); }
     if (!on) c.tag.style.display = 'none';
   }
