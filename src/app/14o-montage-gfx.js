@@ -139,7 +139,7 @@ async function tsPrep(s, last, pool, o = {}) {
     rows.sort((x, y) => (x.pa ?? 99) - (y.pa ?? 99) || x.pb - y.pb); /* (in the order before the race) */
     const order = (L) => L.slice().sort((x, y) => x.pb - y.pb).map(x => x.id).join(), swaps = rows.filter((x, k) => order(rows).split(',')[k] !== x.id).length;
     races.push({ j, fin: f, ms, rows, score: (j === last ? 1e3 : 0) + swaps * 3 + (f.pos === 1 && act.includes(f.dIds[0]) ? 2 : 0) + rows.reduce((a, x) => a + x.b - x.a, 0) / 25 + rows.filter(x => x.grey).length * 4 });
-    for (const x of rows) if (x.tid && !logo.has(x.tid)) logo.set(x.tid, await img(teamLogoUrl(c, x.tid)));
+    await oldLogosLoad(s.year); for (const x of rows) if (x.tid && !logo.has(x.tid)) logo.set(x.tid, await img(teamLogoUrl(c, x.tid, s.year)));
   }
   if (!races.length) return null;
   for (const id of ids) { let u = null; try { u = await headOfAsync(c, id, s); } catch { } face.set(id, await img(u || headOf(c, id, s))); }

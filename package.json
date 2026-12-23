@@ -36,6 +36,7 @@
       "parc-ferme.js",
       "replay-3d.js",
       "real-laps.js",
+      "swofty.js",
       "vendor-fzstd.js",
       "overlay-preload.js",
       "src/**/*",

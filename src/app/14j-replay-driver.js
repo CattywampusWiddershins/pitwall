@@ -106,9 +106,14 @@ function drvReach(D, Q, root, wheel, grip) {
     }
   }
 }
+/** A car's driver's suit: an older season's from an add-on (dmKit), else their team's in the game's nearest year, else null (the plain one). */
+function drvSuit(c) {
+  if (c.season <= 2024 && c.id && DM.opt) { if (!('kitSuit' in c)) c.kitSuit = dmKit(c.full, c.tm, c.season)?.suit || null; if (c.kitSuit) return c.kitSuit; } // (asked once a car, once what the add-ons have is known)
+  return DM_SUITS[c.root] ? `${Math.min(2026, Math.max(2024, c.season || 2026))}-${DM_SUITS[c.root]}` : null;
+}
 /** Everything a car's driver is drawn with, read from the game before the race plays (me: the car as drawn). Never fails: what can't be read is left out, as when drawing. */
 async function drvReady(me) {
-  try { await drvBase(); } catch { return; } const c = me.c, suit = DM_SUITS[c.root] ? `${Math.min(2026, Math.max(2024, c.season || 2026))}-${DM_SUITS[c.root]}` : null;
+  try { await drvBase(); } catch { return; } await dmOptions().catch(() => null); const c = me.c, suit = drvSuit(c);
   await Promise.all([drvSet(c.year, c.team, drvGrip(me)), drvKit(suit), drvShows(c.year)].map(p => p.catch(() => null)));
 }
 /** The gestures every driver has, for a season's cars. */
@@ -241,7 +246,7 @@ function drvDraw(W, S, t, seat) {
   R3.drawn.forEach((c, row) => {
     if (!c.on || !c.p) return; const far = c.g.position.distanceTo(cam); if (far > DRV_FAR && c !== seat) return;
     const grip = drvGrip(c), A = drvSet(c.c.year, c.c.team, grip).v; if (!A) { drvSet(c.c.year, c.c.team, grip).then(() => { R3.dirty = true; }).catch(() => {}); return; }
-    const suit = DM_SUITS[c.c.root] ? `${Math.min(2026, Math.max(2024, c.c.season || 2026))}-${DM_SUITS[c.c.root]}` : null, K = drvKit(suit).v; if (!K) { drvKit(suit).then(() => { R3.dirty = true; }).catch(() => {}); return; }
+    const suit = drvSuit(c.c), K = drvKit(suit).v; if (!K) { drvKit(suit).then(() => { R3.dirty = true; }).catch(() => {}); return; }
     const G = drvShows(c.c.year).v; if (!G) drvShows(c.c.year).then(() => { R3.dirty = true; }).catch(() => {});
     // the wheel as the car has it (r3Wheels), the moves of the moment, and the pose
     const wheel = -(c.ang || 0) * 7, [f0, u] = drvFrame(A, wheel), f1 = Math.min(A.nf - 1, f0 + 1); const wr = c.wr ?? 0, wf = c.wf ?? 0, open = Math.max(wr, wf) > 0.05; if (open && !c.drvOpen && t >= (c.drvT ?? -1e9)) c.drs = t; c.drvOpen = open; if (c.drs != null && (t < c.drs || t > c.drs + 2)) c.drs = null; c.drvT = t;

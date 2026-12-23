@@ -62,7 +62,7 @@ contextBridge.exposeInMainWorld('api', {
     car: (team, year) => ipcRenderer.invoke('r3d:car', team, year),
     classic: () => ipcRenderer.invoke('r3d:classic'), // older seasons' cars from add-ons
     number: (team, n, year) => ipcRenderer.invoke('r3d:number', team, n, year),
-    helmet: (who, team, year) => ipcRenderer.invoke('r3d:helmet', who, team, year),
+    helmet: (who, team, year, kit) => ipcRenderer.invoke('r3d:helmet', who, team, year, kit), // (kit: an older season's helmet from an add-on, by name)
     crew: (year) => ipcRenderer.invoke('r3d:crew', year), // the pit crews: their model, a team's kit, a part of a stop
     crewKit: (year, team) => ipcRenderer.invoke('r3d:crew-kit', year, team),
     crewClip: (year, name) => ipcRenderer.invoke('r3d:crew-clip', year, name),
@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('api', {
     keep: (key, bytes) => ipcRenderer.invoke('drivers:keep', key, bytes),
     tidy: (ends) => ipcRenderer.invoke('drivers:tidy', ends),
   },
+  seasonLogos: (year) => ipcRenderer.invoke('swofty:logos', year), // older seasons' own team badges, from add-ons: { slot: { w, h, data (BC7) } }
   // the editor
   editor: {
     load: () => ipcRenderer.invoke('editor:load'),

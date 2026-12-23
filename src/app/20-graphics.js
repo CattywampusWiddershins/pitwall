@@ -113,7 +113,7 @@ function gfxNat(c, id) { const bio = id === PLAYER_ID ? null : D.DRIVER_BIO[id];
 const gfxFlag = (c, id) => { const code = A.nat[gfxNat(c, id)]; const svg = code && A.flags[code]; return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null; };
 /** A team's logo in a box (its uploaded one, else its short name). */
 async function gfxLogo(g, k, c, team, x, y, w, h, ink) {
-  if (!team) return; const url = teamLogoUrl(c, team.id);
+  if (!team) return; { const y = teamYear(c, team); if (y) await oldLogosLoad(y); } const url = teamLogoOf(c, team);
   // a soft shadow, so a logo in its team's colour still shows on the team's bar (McLaren's orange on orange)
   g.save(); g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 8; g.shadowOffsetY = 2;
   const drawn = url && await k.img(url, x, y, w, h); g.restore(); if (drawn) return;
@@ -649,7 +649,7 @@ async function gfxTitle(g, k, c, s, { kind, ri, stage = '', mode = 'pre', ids = 
   if (team && ids.length === 1) for (const tid of ids) {
     const at = lay.filter((p, i) => figs[i]?.tm?.id === tid); if (!at.length) continue;
     const cx = at.reduce((a, p) => a + p.cx, 0) / at.length, bw = ids.length === 1 ? 1500 : ids.length === 2 ? 760 : 420, bh = ids.length === 1 ? 900 : bw * 0.7, tm = s.teams.find(t => t.id === tid), ly = ids.length === 1 ? 460 : 380; // huge, spilling past the edges
-    const lim = teamLogoUrl(c, tid) && await loadImg(teamLogoUrl(c, tid));
+    await oldLogosLoad(s.year); const lim = teamLogoUrl(c, tid, s.year) && await loadImg(teamLogoUrl(c, tid, s.year));
     g.save(); g.globalAlpha = 0.26;
     if (lim) { const sc = Math.min(bw / lim.width, bh / lim.height), w = lim.width * sc, h = lim.height * sc; g.drawImage(lim, cx - w / 2, ly - h / 2, w, h); }
     else k.text(_up(D.TEAM_BIO[tid]?.short || tm?.name || ''), cx, ly, { size: bh * 0.5, weight: 900, align: 'center', max: bw });
@@ -1109,7 +1109,7 @@ async function gfxTeamNews(g, k, c, s, { id, line = '' }) {
   g.save(); g.beginPath(); g.rect(0, py, GFX_W, ph); g.clip();
   g.fillStyle = bg2; g.fillRect(0, py, GFX_W, ph); gfxDiag(g, 0, py, GFX_W, ph, { gap: 70, width: 22, alpha: 0.08, color: '#000000' });
   gfxGlow(g, GFX_W / 2, py + ph * 0.47, 460, mixHex(bg2, '#FFFFFF', 0.35), 0.3);
-  const url = teamLogoUrl(c, id); const lw = GFX_W * 0.66, lh = ph * 0.62;
+  await oldLogosLoad(s?.year); const url = teamLogoUrl(c, id, s?.year); const lw = GFX_W * 0.66, lh = ph * 0.62;
   g.save(); g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 30; g.shadowOffsetY = 10;
   const drawn = url && await k.img(url, (GFX_W - lw) / 2, py + ph * 0.47 - lh / 2, lw, lh); g.restore();
   if (!drawn) { const short = ((id === MYTEAM ? c.myTeam?.short : null) || c.customTeams?.[id]?.short || D.TEAM_BIO[id]?.short || H.oldTeams?.[id]?.short || m.name.slice(0, 3)).toUpperCase(); const lc = Math.abs(gfxLum(m.color || GFX_RED) - gfxLum(bg2)) < 35 ? contrastInk(bg2) : m.color; // (its own colour, unless that would vanish into the background)

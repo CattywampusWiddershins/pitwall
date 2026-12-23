@@ -432,7 +432,65 @@ function bodyControls(c, id, { thumb = true } = {}) {
     ${b ? `<select data-ch="body-look" data-id="${esc(id)}" title="Which way the driver faces in the picture, as you look at it">${BODY_LOOKS.map(([v, l]) => `<option value="${v}" ${b.look === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn sm ghost danger" data-act="body-clear" data-id="${esc(id)}">Remove</button>` : ''}${canDefault(state.images?.bodies, bodyKey(c, id), bodyKey(c, id).includes(':') ? null : BUILT_IN.bodies?.[bodyKey(c, id)]) ? `<button class="btn sm ghost" data-act="body-default" data-id="${esc(id)}" title="The picture that comes with Pitwall">Default</button>` : ''}</div>`;
 }
-const teamLogoUrl = (c, id) => id === MYTEAM ? c?.myTeam?.logo || null : c?.customTeams?.[id] ? c.customTeams[id].logo || null : picOf('teams', id);
+/**
+ * A team's logo: My Team's and your own teams' own; else one you uploaded (or removed) for it; else, in an older season
+ * (year), the badge that season's add-on has for it, if it's that season's own (oldLogo); else Pitwall's.
+ */
+const teamLogoUrl = (c, id, year = null) => id === MYTEAM ? c?.myTeam?.logo || null : c?.customTeams?.[id] ? c.customTeams[id].logo || null : (year && !picMine('teams', id) && oldLogo(year, id)) || picOf('teams', id);
+/** The logo of a team as a season holds it (s.teams), as it was that season. */
+const teamLogoOf = (c, t) => t ? teamLogoUrl(c, t.id, teamYear(c, t)) : null;
+/** Whether you've put your own picture in (or taken Pitwall's out). */
+function picMine(kind, id) { const own = state.images?.[kind]; return !!own && Object.prototype.hasOwnProperty.call(own, id) && own[id] !== (BUILT_IN[kind]?.[id] || null); }
+/** Which season a team, as a season holds it, is from (for its logo that year), or null. */
+let _tyC = null, _tyM = new WeakMap();
+function teamYear(c, t) {
+  if (!c || !t || typeof t !== 'object') return null; if (_tyC !== c) { _tyC = c; _tyM = new WeakMap(); }
+  let y = _tyM.get(t); if (y === undefined) { for (const s of c.seasons || []) for (const x of s.teams || []) _tyM.set(x, s.year); y = _tyM.get(t) ?? null; if (y == null) _tyM.set(t, null); }
+  return y;
+}
+/*
+  Older seasons' team badges (2010–2024), from add-ons installed with F1 25's SWOFTY launcher, read from the player's
+  own install (never kept in Pitwall): only a season's own (Toro Rosso, Force India, Renault, Manor…), not today's
+  teams' copied in. Asked for once a year; the page is drawn again when they come.
+*/
+const OLD_LOGOS = {};
+// the game's team slots each of Pitwall's teams is in, in the add-ons (the first a season has)
+const TEAM_SLOT = { mercedes: 'mercedes', redbull: 'redbull', ferrari: 'ferrari', williams: 'williams', mclaren: 'mclaren', haas: 'haas', sauber: 'sauber', forceindia: 'force_india', racingpoint: 'force_india', aston: 'force_india', renault: 'lotus', lotus: 'lotus', alpine: 'lotus', rb: 'toro_rosso', manor: ['manor', 'marussia'], marussia: ['marussia', 'manor'], caterham: 'caterham' };
+const teamSlots = (id) => [].concat(TEAM_SLOT[id] || TEAM_SLOT[typeof teamRoot === 'function' ? teamRoot(id) : id] || []);
+/** A team's own badge in an older season (a picture's address), or null (none, or not here yet: then it's asked for). */
+function oldLogo(year, id) {
+  if (!(year >= 2010 && year <= 2024) || !window.api?.seasonLogos) return null; const slots = teamSlots(id); if (!slots.length) return null;
+  const Y = OLD_LOGOS[year]; if (!Y?.v) { oldLogosLoad(year); return null; } for (const k of slots) if (Y.v[k]) return Y.v[k]; return null;
+}
+/** A season's badges, once they're ready to draw (for the graphics that are drawn once: wait for this first). */
+function oldLogosLoad(year) {
+  if (!(year >= 2010 && year <= 2024) || !window.api?.seasonLogos) return Promise.resolve({}); const Y = OLD_LOGOS[year] ||= { v: null };
+  return Y.p ||= window.api.seasonLogos(year).then((r) => { const v = {}; for (const [k, t] of Object.entries(r || {})) { const u = bc7Picture(t); if (u) v[k] = u; } Y.v = v; if (Object.keys(v).length && typeof dmRefresh === 'function') dmRefresh(); return v; }).catch(() => (Y.v = {}));
+}
+/** A BC7 picture (the game's: { w, h, data }) as a PNG's address, cut to what's drawn in it; null if this computer can't. */
+let _bc7 = null;
+function bc7Picture(t) {
+  try {
+    if (!_bc7) {
+      const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false }), ext = gl?.getExtension('EXT_texture_compression_bptc'); if (!ext) { _bc7 = { none: true }; return null; }
+      const sh = (k, src) => { const o = gl.createShader(k); gl.shaderSource(o, src); gl.compileShader(o); return o; }, p = gl.createProgram();
+      gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nout vec2 uv; void main() { vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); uv = q; gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0); }'));
+      gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; uniform sampler2D t; in vec2 uv; out vec4 o; void main() { o = texture(t, vec2(uv.x, 1.0 - uv.y)); }'));
+      gl.linkProgram(p); _bc7 = { cv, gl, ext, p, tex: gl.createTexture() };
+    }
+    if (_bc7.none) return null; const { cv, gl, ext, p, tex } = _bc7, w = t.w, h = t.h, data = t.data instanceof Uint8Array ? t.data : new Uint8Array(t.data); if (!w || !h || w % 4 || h % 4 || data.length < w * h) return null;
+    cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); gl.useProgram(p); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.compressedTexImage2D(gl.TEXTURE_2D, 0, ext.COMPRESSED_RGBA_BPTC_UNORM_EXT, w, h, 0, data.subarray(0, w * h));
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // (read bottom row first) and cut to the drawn part, with a little room
+    let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[((h - 1 - y) * w + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null; const pad = 2; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+    const ow = x1 - x0 + 1, oh = y1 - y0 + 1, im = new ImageData(ow, oh); for (let y = 0; y < oh; y++) { const r = (h - 1 - (y0 + y)) * w * 4; im.data.set(px.subarray(r + x0 * 4, r + (x1 + 1) * 4), y * ow * 4); }
+    const out = document.createElement('canvas'); out.width = ow; out.height = oh; out.getContext('2d').putImageData(im, 0, 0); return out.toDataURL('image/png');
+  } catch (e) { console.warn('old team logo', e); return null; }
+}
 function initials(name) {
   const w = String(name || '?').replace(/[^\p{L}\s-]/gu, '').split(/[\s-]+/).filter(Boolean);
   return ((w[0]?.[0] || '?') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase();
@@ -451,7 +509,7 @@ function teamLogo(c, t, size = 22) {
   if (!t) return '';
   const bio = D.TEAM_BIO[t.id];
   const meta = t.id === MYTEAM && c?.myTeam ? { ...t, ...c.myTeam } : { ...t, short: bio?.short, color2: bio?.color2 };
-  return teamBadge({ ...meta, logo: teamLogoUrl(c, t.id) }, size);
+  return teamBadge({ ...meta, logo: teamLogoOf(c, t) }, size);
 }
 
 function readImage(file, { max = 256, square = false, type = 'image/png' } = {}) {

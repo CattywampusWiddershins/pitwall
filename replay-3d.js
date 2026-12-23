@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
 const { readErp, fragOf, lz4Block, half2float } = require('./helmet-editor').lib;
+const SW = require('./swofty'); // (add-ons installed with the SWOFTY launcher: older seasons' helmets and suits)
 
 const TRACKS = '2025_asset_groups/environment_package/tracks';
 // Pitwall's circuits in the game's folders; a track added with SWOFTY is looked for by its name
@@ -393,17 +394,20 @@ function number(dir, team, n, year) {
   A driver's helmet. The game has one for every driver it has, by season and team, in
   character_package/drivers/<male|female>/<season>-<team>_<driver>/: the one nearest to what's asked for is taken (their
   team and year, then the same year, then the nearest year; the one-off helmets of single races last). who null: the plain
-  one the helmet editor paints.
+  one the helmet editor paints. kit: a helmet by its name, as an older season's add-on has the driver wear it
+  ('cs16-mercedes_lewis_hamilton'): the add-on's pieces laid over the game's helmet it's made from.
 */
-function helmet(game, dir, who, team, year) {
-  const root = path.join(game, '2025_asset_groups'); let f = null;
-  if (who) {
+function helmet(game, dir, who, team, year, kit = null) {
+  const root = path.join(game, '2025_asset_groups'); let f = null, L = null;
+  const kf = kit && SW.helmetFile(game, kit); if (kf) L = SW.layered(game, kf).map(b => ({ b, E: readErp(b) }));
+  if (L?.length) { /* (read below, each piece from its own archive) */ } else if (who) {
     const all = []; for (const g of ['male', 'female']) { const d = path.join(root, 'character_package', 'drivers', g); let L = []; try { L = fs.readdirSync(d); } catch { /* none */ } for (const x of L) if (x.endsWith('_' + who) && fs.existsSync(path.join(d, x, who + '_helmet.erp'))) all.push({ x, f: path.join(d, x, who + '_helmet.erp'), y: +(x.match(/^(\d{4})-/) || [])[1] || 0, t: x.slice(0, -who.length - 1).replace(/^\d{4}-/, '') }); }
     const main = new Set(['redbull', 'mclaren', 'ferrari', 'mercedes', 'williams', 'haas', 'renault', 'forceindia', 'tororosso', 'sauber', 'cadillac', 'konnersport', 'zenith']);
     const cost = (q) => (q.y ? Math.abs(q.y - year) * 4 : 60) + (q.t === team ? 0 : main.has(q.t) ? 2 : q.t.startsWith('f2-') ? 30 : 9); f = all.sort((a, b) => cost(a) - cost(b))[0]?.f; if (!f) throw new Error('No helmet for ' + who);
   } else f = path.join(root, 'livery_package', 'unassigned', 'unassigned_livery17', 'unassigned_livery17_helmet.erp');
-  const { readErp, fragOf, half2float } = require('./helmet-editor').lib, { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); const b = fs.readFileSync(f), E = readErp(b); const { pack, done } = packer(); const J = { who, parts: [], tex: {} };
-  for (const r of E.res.filter(x => x.type === 'GfxMeshRes' && /\?lod=0&mesh$/.test(x.id))) {
+  const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }); if (!L?.length) { const b0 = fs.readFileSync(f); L = [{ b: b0, E: readErp(b0) }]; } const { pack, done } = packer(); const J = { who: kit || who, parts: [], tex: {} };
+  const meshes = [], seen = new Set(); for (const A of L) for (const r of A.E.res) if (r.type === 'GfxMeshRes' && /\?lod=0&mesh$/.test(r.id)) { const k = r.id.split('?')[0].split('/').pop(); if (!seen.has(k)) { seen.add(k); meshes.push([A, r]); } } // (an add-on's piece in place of the game's of the same name)
+  for (const [{ b, E }, r] of meshes) {
     const idf = r.id.split('?')[0], get = (k) => E.res.find(x => x.id === idf + k), vbs = {}, vb = (k) => vbs[k] ||= (() => { const q = get('?lod=all&vb=' + k); return { st: fragOf(b, E, q.frags[0]).readUInt32LE(4), d: fragOf(b, E, q.frags[1]) }; })();
     const ir = get('?lod=all&ib=0'); if (!ir) continue; const ib = fragOf(b, E, ir.frags[1]), i4 = fragOf(b, E, ir.frags[0]).readUInt32LE(4) === 4; const m = fragOf(b, E, r.frags[0]), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6; const list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
     for (let k = 0; k < n; k++) {
@@ -412,9 +416,11 @@ function helmet(game, dir, who, team, year) {
       const A = new Float32Array(pos); J.parts.push({ name: nm, pos: pack(A), uv: pack(new Float32Array(uv)), idx: [idx, thin(A, idx, 0.012)].map(pack) });
     }
   }
+  const look = (p) => SW.where(game, p); // (a texture's bigger sizes: next to the add-on's archive, or the game's)
   for (const nm of new Set(J.parts.map(p => p.name))) {
-    const mr = E.res.filter(x => x.type === 'GfxMaterialRes' && (x.id.endsWith(`/${nm}.material`) || nm === 'wing' && x.id.endsWith('/helmet_wing.material'))).sort((a, c) => /charname|template/.test(a.id) - /charname|template/.test(c.id))[0]; if (!mr) continue;
-    const t = [...new Set((fragOf(b, E, mr.frags[0]).toString('latin1').match(/eaid:\/\/[^\0]+/g) || []).map(x => x.split('/').pop()).filter(x => /_da?\.tif$/.test(x)).map(x => x.slice(0, -4)))].sort((a, c) => /^charname|blank/.test(a) - /^charname|blank/.test(c))[0]; const x = t && gameTexture(game, b, E, t, 1024); if (x) J.tex[nm] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] };
+    let A = null, mr = null; for (const X of L) { mr = X.E.res.filter(x => x.type === 'GfxMaterialRes' && (x.id.endsWith(`/${nm}.material`) || nm === 'wing' && x.id.endsWith('/helmet_wing.material'))).sort((a, c) => /charname|template/.test(a.id) - /charname|template/.test(c.id))[0]; if (mr) { A = X; break; } } if (!mr) continue;
+    const t = [...new Set((fragOf(A.b, A.E, mr.frags[0]).toString('latin1').match(/eaid:\/\/[^\0]+/g) || []).map(x => x.split('/').pop()).filter(x => /_da?\.tif$/.test(x)).map(x => x.slice(0, -4)))].sort((a, c) => /^charname|blank/.test(a) - /^charname|blank/.test(c))[0];
+    let x = null; for (const X of [A, ...L.filter(y => y !== A)]) if (t && (x = gameTexture(look, X.b, X.E, t, 1024))) break; if (x) J.tex[nm] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] };
   }
   J.bin = done(); return J;
 }
@@ -581,12 +587,16 @@ function driver(game) {
   J.bin = done(); return J;
 }
 /** A team's suit, gloves and harness (and the HANS device everyone has): own, if they're the team's own pictures (else the plain ones, to paint). */
+// (suit: the game's '2025-mercedes', or an older season's from an add-on, the team's 'cs16-mercedes' or a driver's own
+// 'cs22-ferrari_charles_leclerc', read with the game's archive it's laid over)
 function driverKit(game, dir, suit) {
-  const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }), root = path.join(game, '2025_asset_groups');
-  let f = suit && /^20\d\d-\w+$/.test(suit) ? path.join(root, 'character_package', 'team_livery', suit, suit + '.erp') : null; if (f && !fs.existsSync(f)) f = null; const own = !!f; f ||= path.join(root, 'livery_package', 'tier_common_suit.erp');
-  const b = fs.readFileSync(f), E = readErp(b), { pack, done } = packer(), J = { own, tex: {} }, pre = own ? suit : 'charname';
-  for (const [k, ns, most] of [['suit', [pre + '_livery_v2_d', 'charname_livery_v2_d'], 1024], ['gloves', [pre + '_glove_d', 'charname_glove_d'], 512], ['harness', [pre + '_harness_v2_d', 'charname_harness_v2_d'], 512], ['hans', ['charname_hans_device_v2_d'], 512]])
-    for (const n of ns) { const x = gameTexture(game, b, E, n, most); if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] }; break; } }
+  const { gameTexture } = require('./helmet-editor')({ dataDir: () => dir }), root = path.join(game, '2025_asset_groups'), SF = suit ? SW.suitFiles(suit) : null, look = (p) => SW.where(game, p);
+  let L = []; try { if (SF) L = [...(SF.own ? SW.layered(game, SF.own) : []), ...SW.layered(game, SF.base)].map(b => ({ b, E: readErp(b) })); } catch { L = []; }
+  const own = L.length > 0; if (!own) { const b = fs.readFileSync(path.join(root, 'livery_package', 'tier_common_suit.erp')); L = [{ b, E: readErp(b) }]; } const { pack, done } = packer(), J = { own, tex: {} }, pre = own ? SF.team : 'charname';
+  // (the picture a material paints with, from the first archive that has the material: an add-on's own, else the game's)
+  const matTex = (nm) => { if (!own) return null; for (const A of L) { const r = A.E.res.find(x => x.type === 'GfxMaterialRes' && x.id.endsWith('/' + nm + '.material') && !/charname|template/.test(x.id)); if (!r) continue; const t = (fragOf(A.b, A.E, r.frags[0]).toString('latin1').match(/eaid:\/\/[^\0]+/g) || []).map(x => x.split('/').pop()).find(x => /_d\.tif$/.test(x) && !/^(blank|charname)/.test(x)); if (t) return t.slice(0, -4); } return null; };
+  for (const [k, ns, most] of [['suit', [matTex('incar_livery_v2'), pre + '_livery_v2_d', 'charname_livery_v2_d'], 1024], ['gloves', [matTex('gloves'), pre + '_glove_d', 'charname_glove_d'], 512], ['harness', [matTex('harness'), pre + '_harness_v2_d', 'charname_harness_v2_d'], 512], ['hans', ['charname_hans_device_v2_d'], 512]])
+    for (const n of ns.filter(Boolean)) { let x = null; for (const A of L) if ((x = gameTexture(look, A.b, A.E, n, most))) break; if (x) { J.tex[k] = { fmt: x.fmt, w: x.w, h: x.h, lv: [pack(x.data)] }; break; } }
   J.bin = done(); return J;
 }
 const DRV_FILE = (y) => `animation_package/scenes/incardriver/${y >= 2026 ? 2026 : y === 2025 ? 2025 : 2024}/incardriver_f1.erp`;
@@ -644,7 +654,7 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     crew: safe(async (game, year) => ({ ok: true, ...await ask({ kind: 'crew', game, year: +year || 2026 }) })),
     safetyCar: safe(async (game) => ({ ok: true, ...await ask({ kind: 'safetyCar', game, dir: dataDir() }) })),
     driver: safe(async (game) => ({ ok: true, ...await ask({ kind: 'driver', game }) })),
-    driverKit: safe(async (game, suit) => ({ ok: true, ...await ask({ kind: 'driverKit', game, dir: dataDir(), suit: typeof suit === 'string' && /^20\d\d-\w+$/.test(suit) ? suit : null }) })),
+    driverKit: safe(async (game, suit) => ({ ok: true, ...await ask({ kind: 'driverKit', game, dir: dataDir(), suit: typeof suit === 'string' && /^[a-z0-9]+-[\w-]{1,60}$/.test(suit) ? suit : null }) })),
     driverClips: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'driverClips', game, year: +year || 2026, team: team === '*' ? '*' : okTeam(team) }) })),
     crewKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'crewKit', game, dir: dataDir(), year: +year || 2026, team: okTeam(team) }) })),
     crewClip: safe(async (game, year, name) => ({ ok: true, ...await ask({ kind: 'crewClip', game, year: +year || 2026, name: String(name) }) })),
@@ -652,9 +662,9 @@ module.exports = function createTrackModels({ dataDir, findGame }) {
     parcKit: safe(async (game, year, team) => ({ ok: true, ...await ask({ kind: 'parcKit', game, year: +year || 2026, team: okTeam(team) }) })),
     car: safe(async (_game, team, year) => ({ ok: true, ...await ask({ kind: 'car', dir: dataDir(), team: okTeam(team), year: team && +year >= 2010 && +year < 2025 ? +year : +year >= 2026 ? 2026 : 2025 }) })), // (an older season's car: from an add-on, by its team slot)
     number: safe(async (_game, team, n, year) => ({ ok: true, ...await ask({ kind: 'number', dir: dataDir(), team: okTeam(team), num: +n, year: +year >= 2026 ? 2026 : 2025 }) })),
-    helmet: safe(async (game, who, team, year) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026 }) })),
+    helmet: safe(async (game, who, team, year, kit) => ({ ok: true, ...await ask({ kind: 'helmet', game, dir: dataDir(), who: who && /^[\w-]{1,60}$/.test(who) ? who : null, team: okTeam(team), year: +year || 2026, kit: typeof kit === 'string' && /^[\w-]{1,80}$/.test(kit) ? kit : null }) })),
   };
 };
 module.exports._build = build; module.exports._open = opener; module.exports._layer = layer; module.exports._helmet = helmet; module.exports._car = car; module.exports._crew = crew; module.exports._crewClip = crewClip; module.exports._crewKit = crewKit; module.exports._safetyCar = safetyCar; module.exports._driver = driver; module.exports._driverKit = driverKit; module.exports._driverClips = driverClips;
 
-if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'parcScene' ? require('./parc-ferme').parcScene(m.game, m.nn) : m.kind === 'parcKit' ? require('./parc-ferme').parcKit(m.game, m.year, m.team) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : m.kind === 'driver' ? driver(m.game) : m.kind === 'driverKit' ? driverKit(m.game, m.dir, m.suit) : m.kind === 'driverClips' ? driverClips(m.game, m.year, m.team) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });
+if (!isMainThread && parentPort) parentPort.on('message', (m) => { try { const r = m.kind === 'car' ? car(m.dir, m.team, m.year) : m.kind === 'number' ? number(m.dir, m.team, m.num, m.year) : m.kind === 'helmet' ? helmet(m.game, m.dir, m.who, m.team, m.year, m.kit) : m.kind === 'engine' ? engine(m.game, m.name) : m.kind === 'crew' ? crew(m.game, m.year) : m.kind === 'crewKit' ? crewKit(m.game, m.dir, m.year, m.team) : m.kind === 'crewClip' ? crewClip(m.game, m.year, m.name) : m.kind === 'parcScene' ? require('./parc-ferme').parcScene(m.game, m.nn) : m.kind === 'parcKit' ? require('./parc-ferme').parcKit(m.game, m.year, m.team) : m.kind === 'safetyCar' ? safetyCar(m.game, m.dir) : m.kind === 'driver' ? driver(m.game) : m.kind === 'driverKit' ? driverKit(m.game, m.dir, m.suit) : m.kind === 'driverClips' ? driverClips(m.game, m.year, m.team) : build(m.game, m.id, m.name, m.full); parentPort.postMessage({ n: m.n, r }, [r.bin.buffer]); } catch (e) { parentPort.postMessage({ n: m.n, error: String(e.message || e) }); } });

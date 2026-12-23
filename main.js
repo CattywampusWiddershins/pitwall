@@ -419,7 +419,7 @@ ipcMain.handle('r3d:engine', (_e, name) => trackModels.engine(String(name)));
 ipcMain.handle('r3d:car', (_e, team, year) => trackModels.car(team, year));
 ipcMain.handle('r3d:classic', () => { try { return helmetEd.classicSlots(); } catch { return {}; } }); // older seasons' cars from add-ons: { year: [team slot] }
 ipcMain.handle('r3d:number', (_e, team, n, year) => trackModels.number(team, n, year));
-ipcMain.handle('r3d:helmet', (_e, who, team, year) => trackModels.helmet(who, team, year));
+ipcMain.handle('r3d:helmet', (_e, who, team, year, kit) => trackModels.helmet(who, team, year, kit));
 ipcMain.handle('r3d:crew', (_e, year) => trackModels.crew(year));
 ipcMain.handle('r3d:crew-kit', (_e, year, team) => trackModels.crewKit(year, team));
 ipcMain.handle('r3d:crew-clip', (_e, year, name) => trackModels.crewClip(year, name));
@@ -431,6 +431,8 @@ ipcMain.handle('r3d:driver-kit', (_e, suit) => trackModels.driverKit(suit));
 ipcMain.handle('r3d:driver-clips', (_e, year, team) => trackModels.driverClips(year, team));
 // the drivers' models: what the game has, one put together, and the finished pictures
 ipcMain.handle('drivers:options', () => driverModels.options());
+// an older season's own team badges, from add-ons installed with the SWOFTY launcher (read from the user's install, never kept)
+ipcMain.handle('swofty:logos', (_e, year) => { const y = Math.trunc(+year); if (!(y >= 2010 && y <= 2024)) return {}; try { const game = helmetEd.findGame(); return game ? require('./swofty').seasonLogos(game, y) : {}; } catch { return {}; } });
 ipcMain.handle('drivers:model', (_e, spec) => driverModels.model(spec));
 ipcMain.handle('drivers:picture', (_e, key) => driverModels.picture(key));
 ipcMain.handle('drivers:keep', (_e, key, bytes) => driverModels.keep(key, bytes));

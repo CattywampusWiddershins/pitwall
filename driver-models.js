@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
 const { readErp, fragOf, lz4Block, bc3Decode, half2float } = require('./helmet-editor').lib;
+const SW = require('./swofty'); // (add-ons installed with the SWOFTY launcher: older seasons' suits)
 
 const HEADS = 'animation_package/scenes/cinematics/drivers/heads', HAIR = 'animation_package/scenes/cinematics/drivers/morph_poses';
 const TROPHIES = 'environment_package/core_assets/objects/gen_trophies_agdescs';
@@ -29,15 +30,17 @@ const okName = (s) => typeof s === 'string' && /^[\w-]{1,60}$/.test(s);
 function opener(game) {
   const root = path.join(game, '2025_asset_groups'); const kept = new Map();
   // a few archives stay open: the next driver usually shares the suit or the stances
+  // an archive an add-on lays its own over (an older season's suit) is read as one: the add-on's pieces first, each
+  // knowing which file it's in (_A), the game's after them
   return (f, must = true) => {
     if (kept.has(f)) { const A = kept.get(f); kept.delete(f); kept.set(f, A); return A; }
-    let b; try { b = fs.readFileSync(path.join(root, f)); } catch (e) { if (must) throw new Error('Missing from the game: ' + f); return null; }
-    const A = { b, E: readErp(b) }; kept.set(f, A); if (kept.size > 8) kept.delete(kept.keys().next().value);
+    let L; try { L = SW.layered(game, f).map(b => ({ b, E: readErp(b) })); } catch { L = []; } if (!L.length) { if (must) throw new Error('Missing from the game: ' + f); return null; }
+    const A = L.length === 1 ? L[0] : { b: null, E: { res: L.flatMap(X => X.E.res.map(r => ({ ...r, _A: X }))) } }; kept.set(f, A); if (kept.size > 8) kept.delete(kept.keys().next().value);
     return A;
   };
 }
 const res = (A, k) => { const r = A.E.res.find(x => x.id.endsWith(k)); if (!r) throw new Error('Missing ' + k); return r; };
-const frag = (A, r, i) => fragOf(A.b, A.E, r.frags[i]);
+const frag = (A, r, i) => { const X = r._A || A; return fragOf(X.b, X.E, r.frags[i]); };
 
 // ---- matrices (column major, like three.js)
 function compose(p, q, s) {
@@ -163,9 +166,11 @@ function build(game, spec) {
   const at = arch(game); const helmet = !spec.head;
   // the face inside a helmet only fills the neck and the eye port (drawn black, as a balaclava)
   const who = spec.head || 'male_ls144'; const suit = spec.suit;
+  // (a suit's name: the team's, 'cs16-mercedes', or a driver's own, 'cs22-ferrari_charles_leclerc', on the team's)
+  const SF = suit ? SW.suitFiles(suit) : null; if (suit && !SF) throw new Error('No such suit'); const tsuit = SF?.team || null;
   const H = at(`${HEADS}/${who}.erp`), M = helmet ? null : at(`${HAIR}/${who}.erp`, false);
-  const S = suit ? at(`character_package/team_livery/${suit}/${suit}.erp`) : at('livery_package/tier_common_suit.erp');
-  const own = suit && !helmet ? at(`character_package/drivers/male/${suit}_${who}/${who}.erp`, false) : null;
+  const S = suit ? at(SF.base) : at('livery_package/tier_common_suit.erp');
+  const own = SF?.own ? at(SF.own, false) : suit && !helmet ? at(`character_package/drivers/male/${suit}_${who}/${who}.erp`, false) : null, ow = SF?.who || who;
   const X = helmet ? at('livery_package/unassigned/unassigned_livery17/unassigned_livery17_helmet.erp') : null;
   const common = at('animation_package/common_drivers_male.erp'), from = poseFrom(spec.pose), clips = at(from.erp);
   const pattern = !suit && spec.design ? at(`livery_package/${spec.design.split('_')[0]}/${spec.design}/${spec.design}_suit.erp`, false) : null;
@@ -245,7 +250,7 @@ function build(game, spec) {
       const size = (w, hh) => Math.max(1, w / 4) * Math.max(1, hh / 4) * (fmt === 'bc1' ? 8 : 16); let o = null;
       // the bigger sizes are in a file of their own next to the archive
       if (r.frags[2]) try {
-        const meta = frag(A, r, 2), m0 = 1 + meta[0], n = meta[m0 + 1], mm = fs.readFileSync(path.join(game, meta.toString('latin1', 1, m0)));
+        const meta = frag(A, r, 2), m0 = 1 + meta[0], n = meta[m0 + 1], mm = fs.readFileSync(SW.where(game, meta.toString('latin1', 1, m0))); /* (an add-on's suit keeps its own next to it) */
         for (let k = 0; k < n; k++) { const w = w0 << (n - k), hh = h0 << (n - k); if (w > most && k < n - 1) continue; const e = m0 + 6 + 26 * k, of = Number(meta.readBigUInt64LE(e + 1)), pk = Number(meta.readBigUInt64LE(e + 9)), sz = Number(meta.readBigUInt64LE(e + 17)); if (sz !== size(w, hh)) break; const raw = mm.subarray(of, of + pk); o = { fmt, w, h: hh, data: pk === sz ? raw : lz4Block(raw, 0, sz)[0] }; break; }
       } catch { o = null; }
       o ||= { fmt, w: w0, h: h0, data: frag(A, r, 1).subarray(0, size(w0, h0)) };
@@ -271,7 +276,7 @@ function build(game, spec) {
   const hm = M?.E.res.find(x => x.type === 'GfxMeshRes' && x.id.includes('hair') && x.id.endsWith('lod=0&mesh'));
   if (hm) part(M, hm.id.split('/').pop().split('?')[0], null, () => 'hair', spec.cap ? underCap : null);
   part(S, 'driver_body_v2_male.idf', ['arm', 'livery_v2']);
-  if (suit) { const B = own || S; part(B, own ? `/${who}.idf` : `${suit}_male.idf`, ['boots', 'suit_attachments']); part(B, own ? `${who}_body_logos.idf` : `${suit}_body_logos_male.idf`, ['suit_attachments_logo', 'livery_v2_logo']); }
+  if (suit) { const B = own || S; part(B, own ? `/${ow}.idf` : `${tsuit}_male.idf`, ['boots', 'suit_attachments']); part(B, own ? `${ow}_body_logos.idf` : `${tsuit}_body_logos_male.idf`, ['suit_attachments_logo', 'livery_v2_logo']); }
   else { part(S, `${MYSUIT}_male.idf`, ['boots']); part(S, `${MYSUIT}_body_logos_male.idf`, ['livery_v2_badge']); }
   if (X) part(X, 'helmet_arai_gp_6_01.idf', ['helmet', 'visor']);
 
@@ -313,6 +318,7 @@ function options(game) {
   return {
     heads: heads.filter(h => h !== 'mannequin' && !has.has(h + '_malerig')), // (one that also comes fitted to the suit's body: that one)
     suits: ls('character_package/team_livery').filter(d => /^20\d\d-/.test(d)),
+    kits: (() => { try { return SW.kits(game); } catch { return {}; } })(), // (older seasons, from add-ons: what each driver wore)
     designs: ['tier01', 'tier02', 'tier03', 'tier04', 'tier05'].flatMap(t => ls('livery_package/' + t).filter(d => fs.existsSync(path.join(root, 'livery_package', t, d, d + '_suit.erp')))),
   };
 }

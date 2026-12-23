@@ -11,6 +11,8 @@
   The suit is never picked: it comes from the career. A driver wears the team they drove for in the season (and at the
   race) being shown, in that year's suit: the game has 2024, 2025 and 2026, so earlier years wear 2024's and later ones
   2026's. Teams the game has no suit for (My Team, yours, the old names) get the game's plain suit in their colours.
+  Older seasons (2014–2024) installed as F1 25 add-ons with the SWOFTY launcher say what each driver wore that year
+  (dmKit): their own suit when they drove for that team, else the team's that year.
   wearing() says when, or which move is being announced: a driver announced by a new team wears its colours in the
   announcement, and goes on in their own until they have actually moved.
 
@@ -93,8 +95,19 @@ function dmTeam(c, s, id) {
 }
 const DM_SUITS = { redbull: 'redbull', mclaren: 'mclaren', ferrari: 'ferrari', mercedes: 'mercedes', williams: 'williams', haas: 'haas', alpine: 'renault', aston: 'forceindia', rb: 'tororosso', sauber: 'sauber', audi: 'sauber', cadillac: 'cadillac', konnersport: 'konnersport', apxgp: 'zenith' };
 const DM_SECOND = { renault: '#15151E', forceindia: '#FFFFFF', racingpoint: '#FFFFFF', manor: '#1F4FA3' };
-/** A team's suit that year: { suit } (the game's) or { design, colors, logo } (the plain one, painted). */
-function dmSuit(c, t, year) {
+/** A name as the add-ons key drivers: "Carlos Sainz" as "carlos_sainz-jr" is, "Kimi Antonelli" as "andrea-kimi_antonelli". */
+const dmKitKey = (name) => { const p = dmPlain(name), s = DM_SAME[p]; return dmPlain(typeof s === 'string' ? s : name).replace(/jr$/, ''); };
+/**
+ * What a driver wore in an older season, from add-ons (DM.opt.kits; load it first with dmOptions): { suit, helmet } (either
+ * may be null), or null. t: their team that season. The suit is theirs only if they drove for that team in it.
+ */
+function dmKit(name, t, year) {
+  const K = DM.opt?.kits?.[year]; if (!K || !t || t.id === MYTEAM) return null; const slot = teamSlots(t.id).find(k => K.teams[k] || Object.values(K.drivers).some(d => d.team === k)); if (!slot) return null; // (the game's team slot it's in: TEAM_SLOT)
+  const k = name ? K.drivers[dmKitKey(name)] : null; return { suit: (k?.team === slot && k.suit) || K.teams[slot] || null, helmet: k?.helmet || null };
+}
+/** A team's suit that year: { suit } (the game's, or an older season's from an add-on) or { design, colors, logo } (the plain one, painted). name: the driver's, for their own. */
+function dmSuit(c, t, year, name = null) {
+  { const k = year <= 2024 ? dmKit(name, t, year) : null; if (k?.suit) return { suit: k.suit }; }
   const f = DM_SUITS[t.id]; const old = year < 2024 && ((t.id === 'rb' && /toro|tauri/i.test(t.name)) || (t.id === 'sauber' && !/kick|stake/i.test(t.name)));
   if (f && !old) {
     const y = Math.max(2024, Math.min(2026, year)); const have = [2024, 2025, 2026].filter(n => DM.opt.suits.includes(`${n}-${f}`)).sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
@@ -102,7 +115,7 @@ function dmSuit(c, t, year) {
   }
   const mine = t.id === MYTEAM, own = mine || !!c?.customTeams?.[t.id]; const c1 = (mine && c.myTeam?.color) || t.color || '#5E6A82';
   const c2 = (mine ? c.myTeam?.color2 : c?.customTeams?.[t.id]?.color2) || DM_SECOND[t.id] || (old ? (/toro/i.test(t.name) ? '#C8102E' : '#FFFFFF') : D.TEAM_BIO[t.id]?.color2) || '#FFFFFF';
-  return { suit: null, design: (mine && DM.opt.designs.includes(c.myTeam?.suit) && c.myTeam.suit) || DM_DESIGN, colors: [c1, c2], logo: own || !f ? teamLogoUrl(c, t.id) : null };
+  return { suit: null, design: (mine && DM.opt.designs.includes(c.myTeam?.suit) && c.myTeam.suit) || DM_DESIGN, colors: [c1, c2], logo: own || !f ? teamLogoUrl(c, t.id, year) : null };
 }
 const DM_DESIGN = 'tier01_livery76';
 const dmHash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
@@ -112,7 +125,7 @@ function dmSpec(c, id, s, with_ = null) {
   if (!DM.opt) return null; const T = dmTeam(c, s, id); if (!T) return null;
   const L = with_ || dmCfg().list?.[bodyKey(c, id)] || {}; if (L.off) return null;
   const head = L.head === 'helmet' ? null : L.head && DM.opt.heads.includes(L.head) ? L.head : dmHeadOf(dmName(c, id));
-  return { head, cap: !!head && (L.cap ?? DM_CAPS.has(head)), ...dmSuit(c, T.t, T.year) };
+  return { head, cap: !!head && (L.cap ?? DM_CAPS.has(head)), ...dmSuit(c, T.t, T.year, dmName(c, id)) };
 }
 const dmTurned = (pose, kind) => dmCfg().turn?.[`${kind === 'head' ? 'head' : 'full'}|${pose}`]; // (a graphic's pose is turned as the full body is)
 const dmLook = (pose, kind) => `v${DM_V}${dmHash(JSON.stringify([dmLightNow(), dmTurned(pose, kind) ?? null]))}`;

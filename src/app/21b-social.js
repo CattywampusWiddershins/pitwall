@@ -161,7 +161,7 @@ function socAcct(c, s, kind, id) {
   if (kind === 'f1') return { kind, id: 'f1', name: 'F1', handle: 'F1', tick: 'gold', followers: 48.6e6, av: (z) => `<span class="sp-av sq f1" style="width:${z}px;height:${z}px">${gfxLogoUrl() ? `<img src="${esc(gfxLogoUrl())}" alt="">` : 'F1'}</span>` };
   if (kind === 'outlet') { const h = socHandle(id); const r = seeded('out' + id); const col = socPick(r, ['#1f6feb', '#d97706', '#2563eb', '#059669', '#7c3aed', '#db2777', '#0891b2', '#b45309']);
     return { kind, id, name: id, handle: h.replace(/^the/, ''), tick: 'blue', followers: 600e3 + r() * 2.4e6, av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${col}">${esc(id.replace(/^The /, '').split(' ').map(w => w[0]).join('').slice(0, 2))}</span>` }; }
-  if (kind === 'team') { const t = s.teams.find(x => x.id === id) || teamMeta(c, id); const lg = teamLogoUrl(c, id) || teamLogoUrl(c, teamRoot(id));
+  if (kind === 'team') { const t = s.teams.find(x => x.id === id) || teamMeta(c, id); const lg = teamLogoUrl(c, id, s?.year) || teamLogoUrl(c, teamRoot(id));
     return { kind, id, name: t?.name || id, handle: socHandle(t?.name || id), tick: 'blue', followers: socTeamFollowers(c, s, id), av: (z) => `<span class="sp-av sq" style="width:${z}px;height:${z}px;background:${mixHex(t?.color || '#333', '#000000', 0.45)}">${lg ? `<img src="${esc(lg)}" alt="" style="object-fit:contain;padding:18%">` : esc((t?.name || '?')[0])}</span>` }; }
   if (kind === 'me' || (kind === 'driver' && id === PLAYER)) {
     const me = socMe(c); const nm = PLAYER === PLAYER_ID ? `${c.profile.first} ${c.profile.last}` : gName(s, PLAYER);
@@ -691,7 +691,7 @@ async function vidScene(spec) {
   if (spec.type === 'grid') {
     const sd = s.weekends[r.id]?.sessions?.[spec.k]; if (!sd) return null;
     const rows = sd.results.map((x, k) => ({ id: x.d, p: k + 1, lap: x.lap || '', st: x.st, tm: teamAt(s, x.d, spec.ri) || teamOf(s, x.d) }));
-    for (const o of rows) { o.ph = await im(await headOfAsync(c, o.id, wearing(s, spec.ri))); o.lg = o.tm ? await im(teamLogoUrl(c, o.tm.id) || teamLogoUrl(c, teamRoot(o.tm.id))) : null; }
+    for (const o of rows) { o.ph = await im(await headOfAsync(c, o.id, wearing(s, spec.ri))); o.lg = o.tm ? await im((await oldLogosLoad(s.year), teamLogoUrl(c, o.tm.id, s.year)) || teamLogoUrl(c, teamRoot(o.tm.id))) : null; }
     const n = rows.length, nr = Math.ceil(n / 2), top = 280, rh = (VID_H - top - 60) / nr, colW = 440, xL = 70, xR = 570, per = Math.min(0.3, 6 / n), start = 0.9;
     return { dur: VID_DUR.grid, draw(g, t) {
       bg(g); head(g, t, spec.k === 'SQ' ? 'SPRINT GRID' : 'STARTING GRID', `${gpU} · ROUND ${spec.ri + 1}`);
@@ -757,7 +757,7 @@ async function vidScene(spec) {
   }
   // constructors' champions: gold, the car, the logo, the team and its drivers
   if (spec.type === 'teamchamp') {
-    const tm = s.teams.find(t => t.id === spec.id) || teamMeta(c, spec.id); const car = await im(await carPhotoReady(c, spec.id)); const lg = await im(teamLogoUrl(c, spec.id) || teamLogoUrl(c, teamRoot(spec.id)));
+    const tm = s.teams.find(t => t.id === spec.id) || teamMeta(c, spec.id); const car = await im(await carPhotoReady(c, spec.id)); const lg = await im((await oldLogosLoad(s.year), teamLogoUrl(c, spec.id, s.year)) || teamLogoUrl(c, teamRoot(spec.id)));
     const drv = (tm?.drivers || []).filter(Boolean).slice(0, 2); const faces = []; for (const d of drv) faces.push(await im(await headOfAsync(c, d, wearing(s, spec.ri))));
     const fitFont = (g, txt, size, weight, max = VID_W - 100) => { let z = size; g.font = font(z, weight); while (z > 18 && g.measureText(txt).width > max) { z -= 4; g.font = font(z, weight); } };
     return { dur: VID_DUR.teamchamp, draw(g, t) {
@@ -775,7 +775,7 @@ async function vidScene(spec) {
   // a title showdown going into the last race: the contenders side by side, their points and the gaps
   if (spec.type === 'showdown') {
     const team = spec.kind === 'team'; const m = titleMath(s, team ? 'team' : 'driver', spec.ri); const rows = spec.ids.map(id => m.rows.find(x => x.id === id)).filter(Boolean);
-    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(await carPhotoReady(c, o.id)); o.lg = await im(teamLogoUrl(c, o.id) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im((await modelPicReady(c, o.id, wearing(s, spec.ri)) || bodyFor(c, o.id, s))?.url); } }
+    for (const o of rows) { if (team) { o.tm = s.teams.find(t => t.id === o.id); o.pic = await im(await carPhotoReady(c, o.id)); o.lg = await im((await oldLogosLoad(s.year), teamLogoUrl(c, o.id, s.year)) || teamLogoUrl(c, teamRoot(o.id))); } else { o.tm = teamOf(s, o.id); o.pic = await im((await modelPicReady(c, o.id, wearing(s, spec.ri)) || bodyFor(c, o.id, s))?.url); } }
     const n = rows.length; const lead = rows[0]?.pts || 0; const fitFont = (g, txt, size, weight, max) => { let z = size; g.font = font(z, weight); while (z > 14 && g.measureText(txt).width > max) { z -= 2; g.font = font(z, weight); } };
     return { dur: VID_DUR.showdown, draw(g, t) {
       g.fillStyle = '#0d0d14'; g.fillRect(0, 0, VID_W, VID_H); const w = VID_W / n;

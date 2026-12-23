@@ -17,7 +17,7 @@ async function bcPrep(s, rid, k = 'R', say) {
   const res = sd?.results || [], g = sd?.game?.grid; let order = res.map(x => x.d);
   if (g && Object.values(g).some(Boolean)) order = order.slice().sort((a, b) => (g[a] || 99) - (g[b] || 99));
   else { const qk = k === 'SPR' ? ['SQ', 'SQ3'] : ['Q', 'Q3']; const q = qk.map(x => w?.sessions?.[x]?.results).find(x => x?.length); if (q) { const qo = q.map(x => x.d); order = order.slice().sort((a, b) => (qo.indexOf(a) + 1 || 99) - (qo.indexOf(b) + 1 || 99)); } }
-  const logos = {}, logo = async (t) => t ? logos[t.id] ??= await img(teamLogoUrl(c, t.id)) : null;
+  await oldLogosLoad(s.year); const logos = {}, logo = async (t) => t ? logos[t.id] ??= await img(teamLogoUrl(c, t.id, s.year)) : null;
   const first = (d) => { const n = dName(s, d), l = lastName(n); return n.slice(0, Math.max(0, n.length - l.length)).trim(); };
   const drivers = []; let n = 0;
   for (const d of order) {
