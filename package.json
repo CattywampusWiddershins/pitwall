@@ -1,7 +1,7 @@
 {
   "name": "pitwall",
   "productName": "Pitwall",
-  "version": "8.36.0",
+  "version": "8.37.0",
   "description": "F1 25 career mode tracker: session results, standings, head-to-head, goals and AI media sessions.",
   "main": "main.js",
   "author": "Pitwall",
@@ -34,7 +34,8 @@
       "helmet-editor.js",
       "driver-models.js",
       "parc-ferme.js",
-      "replay-3d.js", "real-laps.js",
+      "replay-3d.js",
+      "real-laps.js",
       "vendor-fzstd.js",
       "overlay-preload.js",
       "src/**/*",

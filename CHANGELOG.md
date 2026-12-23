@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.37.0
+
+- Broadcast mode: the results at the end (race, drivers' and constructors' standings) play smoothly. Each page is put together once and then only moved, instead of being drawn from scratch every frame, and the 3D race under them is no longer drawn while they cover the screen. The highlights videos' results pages use the same pictures.
+- Commentary (dev mode): commentators over Broadcast mode and the race videos, from the opening and the grid to the results. The lead calls what's on screen (passes, fights, pit stops, safety cars, the finish); up to two experts, one for each downloaded voice, look deeper. They only know what has happened so far, and talk about drivers' careers, streaks, rivalries and the record book. About 2,450 kinds of line, and the sentences you've heard are remembered so you don't hear them again: a full 23-race season test had no sentence repeated. Safety cars get steady talk (the field bunching up, who pitted, the restart), and "racing again" comes at the green flag. Turn it on in Settings → Commentary.
+
 ## 8.36.0
 
 - Rain in the 3D replay, and in the videos and Broadcast mode made from it. When it rained in the race, the sky clouds over grey and the light goes flat, the track gets wet and shines with the cars mirrored in it, the cars throw up spray, rain falls past the camera, and drops sit on the lens in the onboard shots. The weather comes from what the game sent while the race was recorded. A race without it (an older recording, a reconstruction, a prediction) goes by the tyres: the rain starts 2 to 5 laps before most of the field is on intermediates or wets, and stops 2 to 5 laps before they go back to slicks. The track gets wet within a minute or so of heavy rain and takes several laps to dry.
