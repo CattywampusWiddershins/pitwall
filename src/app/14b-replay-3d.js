@@ -585,7 +585,7 @@ function r3Race(c) {
       if (!real || !A.m) { for (const [i, p] of out) if (p.line2) out.set(i, crewInBox(W, i, T, p)); if (!raw) r3Aside(W, out, T, this.key, (t) => this.poses(W, t, true)); } return out; /* (a recording carried on by a reconstruction has none after it stops) */
     } };
 }
-const R3_GRID = 60, R3_GRID_BACK = 3.1, R3_GRID_SIDE = 0.85; // m a car goes from its grid box before the plan below takes it on (in its column); m the car's middle is behind the game's slot (the box's front line); m the box's middle is left of the slot (as the car faces: measured on the painted boxes at seven tracks, 0.84 to 0.93)
+const R3_GRID = 60, R3_GRID_BACK = 2.5, R3_GRID_SIDE = 0.85; // m a car goes from its grid box before the plan below takes it on (in its column); m the car's middle is behind the game's slot (the box's front line: the nose just behind the white line); m the box's middle is left of the slot (as the car faces: measured on the painted boxes at seven tracks, 0.84 to 0.93)
 const R3_START = { cap: 600, side: 9, wait: [0.3, 0.9] }; // off the grid: m past the first corner a car's column can last at most; a car within side m of it (in the race) is alongside; s with none before it falls in line (from, and as much again as a car's own)
 const R3_APART = 2.5, R3_PITIN = 80, R3_PITWAY = 30, R3_PITLINE = 200; // m off the racing line where the pit lane has parted from it; m before that a car moves across to it; s either side of a visit to the pits the car can be on its way in or out
 /** A place by its distance alone: on the racing line, or in the pit lane (pit: 0 to 1, on its way in or out). */
