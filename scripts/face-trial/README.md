@@ -78,14 +78,18 @@ drawn by Pitwall's own driver models. Your photos and video stay outside the rep
    texture layout, and the main ways they differ.
 3. `node points.js render <dir>` and `embed` find where each face point lies on a head, for each way the head is turned
    (the face's outline moves as it turns).
-4. `node fit-me.js <points.json> model.bin embed.json fit.json 650` fits the shape and a camera for each frame. Frames that
-   fit badly are dropped. `fit-test.js` checks the fit on game heads left out of the model: about 1.7 to 2.3 mm.
+4. `node fit-me.js <points.json> model.bin embed.json fit.json 650 [--from s] [--to s] [--free-lens]` fits the shape and a
+   camera for each frame, from the sharp frames between --from and --to seconds. Frames that fit badly are dropped. 650 is the
+   lens (in pixels); --free-lens lets the fit find it. Judge the fit by its error against the face's width: about 1% facing the
+   camera and 3% turned is as good as it gets. `fit-test.js` checks the fit on game heads left out of the model: about 1.7 to 2.3 mm.
 5. `node bake.js fit.json <frames> <out> 2048 --points <points.json> --wb r,g,b --level 0.75 --flat 0.4 --despec 1
    --even 0.85 --sat 0.85 --tame 0.75 --hair-from <head>` paints the skin. It nudges each frame onto its face points,
    white-balances, leaves out shine, and takes out the room's light. That light comes out first by which way the skin faces,
    then the shiny spots are filled from the skin round them, and brightness over about 2 cm is evened out. The skin is
    brought to the game skin's brightness. The scalp is painted as the chosen hair's head does.
-   A video in soft, even light (open shade, an overcast day) needs much less of this.
+   A video in soft, even light (open shade, an overcast day) needs much less of this: white-balance on something grey or
+   white in the room, and use `--level 0.15 --despec 1 --even 0.3 --sat 0.95 --tame 0.75` (no --flat), which keeps your own
+   skin colour at the game's brightness. --level near 1 takes the game skin's colour, only for a video in coloured light.
 6. The face goes in the data folder's `face/`: `face.json` { base, nV, hair, hairColour }, `face.bin` (the fitted shape),
    `head_d.png`, and `eyeColour` (linear, the iris takes it). `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
    with the skin. Another head's hair is matched through the texture layout, kept as far out from the skin as it was, and
