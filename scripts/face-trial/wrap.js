@@ -2,10 +2,12 @@
   The face mod trial: a head made from photos (an OBJ and its PNG texture, e.g. from FaceBuilder) put on one of the game's
   heads. The game head keeps its own mesh (vertices, texture layout, bones), so its rig and expressions still work; its
   face is moved onto the imported head's shape, the imported texture is baked into its layout, and both are written
-  back as a SWOFTY addon. Usage: node wrap.js <game head> <head.obj> <texture.png> <out folder> [--write] (F1_GAME: the game folder).
+  back as a SWOFTY addon. Usage: node wrap.js <game head> <head.obj> <texture.png, or - to take it from the OBJ's material> <out folder>
+  [--write] [--debug] [--no-features] [--truth file] (F1_GAME: the game folder). How to make a head from photos: README.md.
   A proof of concept, run by hand, never part of the app: what it writes holds game files, for the user's own game only.
-  Test with a stand-in: node mkstand.js lewis_hamilton (a game head written out as stand.obj + stand.png), then
-  node wrap.js male_ls766 stand.obj stand.png out --write, and node verify.js male_ls766 out/pack/files (draws verify.png).
+  Test with a stand-in: node mkstand.js lewis_hamilton (a game head written out as stand.obj + stand.png), or node mkstand2.js
+  lewis_hamilton --other (a harder one, with stand2.truth.bin for --truth), then node wrap.js male_ls766 stand2.obj stand2.png out
+  --truth stand2.truth.bin --write, and node verify.js male_ls766 out/pack/files (draws verify.png).
 */
 const fs = require('fs'), path = require('path'), L = require('./lib.js'), { readHead, readTex, HEADS } = require('./head.js'), G = require('./geo.js');
 const [who = 'male_ls766', objFile = 'stand.obj', pngFile = 'stand.png', outDir = 'out'] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--truth'), t0 = Date.now(), log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1) + 's', ...a);
@@ -20,7 +22,10 @@ function readObj(file) {
   }
   return { P: new Float32Array(P), U: new Float32Array(U), T: new Uint32Array(T), O: new Int32Array(O) /* (each vertex's number in the file) */ };
 }
-const S = readObj(objFile), ST = L.pngDecode(fs.readFileSync(pngFile));
+const S = readObj(objFile), ST = (() => {
+  let file = pngFile; if (file === '-') { /* (the texture named by the OBJ's material file: its first map_Kd) */ const mtl = (fs.readFileSync(objFile, 'utf8').match(/^mtllib\s+(.+)$/m) || [])[1], mt = mtl && path.join(path.dirname(objFile), mtl.trim()), kd = mt && fs.existsSync(mt) && (fs.readFileSync(mt, 'utf8').match(/^\s*map_Kd\s+(?:-\S+\s+\S+\s+)*(.+)$/m) || [])[1];
+    if (!kd) throw new Error('no texture named in ' + (mt || 'the OBJ (no mtllib line)') + ': give the PNG instead of -'); file = path.isAbsolute(kd.trim()) ? kd.trim() : path.join(path.dirname(mt), kd.trim()); }
+  const b = fs.readFileSync(file); if (b[0] === 0xff && b[1] === 0xd8) throw new Error(file + ' is a JPEG: save the texture as a PNG (8-bit RGB) and give that'); return L.pngDecode(b); })();
 /* its open edges (where a FaceBuilder head ends at the neck, or a scan has holes): the triangles touching them are not trusted */
 const edgeTri = (() => { const E = new Map(), O = S.O, T = S.T, onEdge = new Set(), out = new Uint8Array(T.length / 3);
   for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const a = O[T[t + k]], b = O[T[t + (k + 1) % 3]], key = Math.min(a, b) + ',' + Math.max(a, b); E.set(key, (E.get(key) || 0) + 1); }
