@@ -76,6 +76,8 @@ function sample(T, u, v) {
   for (const [dx, dy, k] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) { const X = ((x0 + dx) % T.w + T.w) % T.w, Y = Math.min(T.h - 1, Math.max(0, y0 + dy)), q = (Y * T.w + X) * 4; o[0] += T.px[q] * k; o[1] += T.px[q + 1] * k; o[2] += T.px[q + 2] * k; }
   return o;
 }
+/** How opaque a texture is at a place (nearest pixel, 0 to 255) */
+const alphaAt = (T, u, v) => T.px[(Math.min(T.h - 1, Math.max(0, Math.floor(v * T.h))) * T.w + (((Math.floor(u * T.w) % T.w) + T.w) % T.w)) * 4 + 3];
 /** Meshes drawn (perspective, z-buffer, textured, one light): parts [{ P, T, U, tex, col }] seen from angle a (radians round the head), to RGBA. */
 function render(parts, { w = 480, h = 600, a = 0, at = [0, 1.585, 0], dist = 0.55, fov = 30, bg = [38, 40, 46] } = {}) {
   const px = Buffer.alloc(w * h * 4), zb = new Float32Array(w * h).fill(Infinity); for (let i = 0; i < w * h; i++) { px[i * 4] = bg[0]; px[i * 4 + 1] = bg[1]; px[i * 4 + 2] = bg[2]; px[i * 4 + 3] = 255; }
@@ -133,4 +135,4 @@ function smoothNear(P, D, sigma, keep) {
     for (let k = 0; k < 3; k++) out[i * 3 + k] = s[k] / sw; }
   return out;
 }
-module.exports = { normals, curvature, sphereFit, smoothNear, closestOnTri, grid, kdtree, similarity, apply, invert, compose, sample, render, sideBySide };
+module.exports = { normals, curvature, sphereFit, smoothNear, alphaAt, closestOnTri, grid, kdtree, similarity, apply, invert, compose, sample, render, sideBySide };

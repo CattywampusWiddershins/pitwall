@@ -121,6 +121,7 @@ function bakeFrom(P1) {
       const k = y * TW + x, f = l0 * W[v[0]] + l1 * W[v[1]] + l2 * W[v[2]], w = l0 * W[v[0]] * (1 - C[v[0]]) + l1 * W[v[1]] * (1 - C[v[1]]) + l2 * W[v[2]] * (1 - C[v[2]]); if (f <= 0 || wf[k] > 0) continue; wf[k] = f; if (w <= 0) continue;
       const p = [0, 1, 2].map(c => l0 * P1[v[0] * 3 + c] + l1 * P1[v[1] * 3 + c] + l2 * P1[v[2] * 3 + c]), nn = [0, 1, 2].map(c => l0 * geo1.N[v[0] * 3 + c] + l1 * geo1.N[v[1] * 3 + c] + l2 * geo1.N[v[2] * 3 + c]), q = Gt.nearFacing(...p, nn, 0.05); if (!q || edgeTri[q.t]) continue;
       const [a, b, c] = [S.T[q.t * 3], S.T[q.t * 3 + 1], S.T[q.t * 3 + 2]], su = q.b[0] * S.U[a * 2] + q.b[1] * S.U[b * 2] + q.b[2] * S.U[c * 2], sv = q.b[0] * S.U[a * 2 + 1] + q.b[1] * S.U[b * 2 + 1] + q.b[2] * S.U[c * 2 + 1];
+      if (G.alphaAt(ST, su, sv) < 128) continue; /* (a see-through part of the texture: what the photos did not show) */
       const col = G.sample(ST, su, sv); wt[k] = Math.max(1e-4, w); got.set(col, k * 3); where.set(q.p, k * 3); /* (less of it where the imported surface is far away: a hole in it) */ wt[k] *= Math.max(0, Math.min(1, 1 - (Math.sqrt(q.d2) - 0.003) / 0.005)); if (!(wt[k] > 0)) { wt[k] = 0; continue; } crv[k] = q.b[0] * HS[a] + q.b[1] * HS[b] + q.b[2] * HS[c];
     }
   }
@@ -237,10 +238,14 @@ const { wt, wf, got } = bakeFrom(P1), bake = Buffer.from(T0.px);
   const QW = TW / 4, QH = TH / 4, dq = new Float32Array(QW * QH * 3), mq = new Float32Array(QW * QH);
   for (let k = 0; k < TW * TH; k++) if (wt[k] > 0.9) { const q = ((k / TW | 0) >> 2) * QW + ((k % TW) >> 2); for (let c = 0; c < 3; c++) dq[q * 3 + c] += got[k * 3 + c] - T0.px[k * 4 + c]; mq[q]++; }
   for (let q = 0; q < QW * QH; q++) if (mq[q]) { for (let c = 0; c < 3; c++) dq[q * 3 + c] /= mq[q]; mq[q] = 1; }
+  const known = Uint8Array.from(mq);
   for (let it = 0; it < 60; it++) { const d2 = Float32Array.from(dq), m2 = Float32Array.from(mq); let open = 0; /* (each round: the unknown next to known ones given their mean; the known softened a little) */
     for (let y = 0; y < QH; y++) for (let x = 0; x < QW; x++) { const q = y * QW + x; let s = [0, 0, 0], n = 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= QW || Y >= QH || !mq[Y * QW + X]) continue; for (let c = 0; c < 3; c++) s[c] += dq[(Y * QW + X) * 3 + c]; n++; }
       if (!n) { if (!mq[q]) open++; continue; } if (!mq[q]) { for (let c = 0; c < 3; c++) d2[q * 3 + c] = s[c] / n; m2[q] = 1; } else if (it < 6) for (let c = 0; c < 3; c++) d2[q * 3 + c] = 0.5 * dq[q * 3 + c] + 0.5 * s[c] / n; }
     dq.set(d2); mq.set(m2); if (!open) break; }
+  for (let it = 0; it < 200; it++) { /* (what was filled in, smoothed out like a stretched sheet between what is known, so no streaks) */ const d2 = Float32Array.from(dq);
+    for (let y = 1; y < QH - 1; y++) for (let x = 1; x < QW - 1; x++) { const q = y * QW + x; if (known[q] || !mq[q]) continue; for (let c = 0; c < 3; c++) d2[q * 3 + c] = (dq[(q - 1) * 3 + c] + dq[(q + 1) * 3 + c] + dq[(q - QW) * 3 + c] + dq[(q + QW) * 3 + c]) / 4; }
+    dq.set(d2); }
   const dAt = (k, c) => { const x = Math.min(QW - 1.001, Math.max(0, (k % TW) / 4 - 0.375)), y = Math.min(QH - 1.001, Math.max(0, (k / TW | 0) / 4 - 0.375)), ix = x | 0, iy = y | 0, ax = x - ix, ay = y - iy, at = (i, j) => dq[(j * QW + i) * 3 + c];
     return at(ix, iy) * (1 - ax) * (1 - ay) + at(ix + 1, iy) * ax * (1 - ay) + at(ix, iy + 1) * (1 - ax) * ay + at(ix + 1, iy + 1) * ax * ay; };
   for (let k = 0; k < TW * TH; k++) { const o = [0, 1, 2].map(c => T0.px[k * 4 + c]), like = Math.max(0, 1 - Math.hypot(o[0] - mO[0], o[1] - mO[1], o[2] - mO[2]) / 90), w = wt[k], f = wf[k];
