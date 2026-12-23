@@ -2,6 +2,11 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.40.0
+
+- Make videos from your phone or tablet: on a replay there, Extended highlights and Full race ask your computer to make the video. Pick its size (your phone's own screen held sideways, or 720p to 4K) and, in dev mode, whether it has commentary. The computer makes it (it says it's for your phone), then sends it over your Wi-Fi, and the Android app saves it to Movies/Pitwall. A note along the bottom of the phone shows how it's going, with a Stop button. The buttons are greyed out while the computer can't be reached, and nothing starts while you're in a session in F1 25. Keep Pitwall open on both until it's saved. The app updates itself from your computer first.
+- The 3D replay of races recorded before 8.0, and of rebuilt races: the cars sit in the middle of their grid boxes, their noses just behind the line (they were a little to the right and too far back).
+
 ## 8.39.0
 
 - The 3D replay of races recorded before 8.0, and of rebuilt races, races more like the real thing (the look only: who's ahead is still the race's own):
