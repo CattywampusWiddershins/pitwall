@@ -4,19 +4,23 @@
   A race replay played the way television shows it. The viewer can only play, pause, go back and turn it off; the rest
   is the director's:
   - the pictures: the leading pack through the first half of lap 1, then the action (passes, battles, contact,
-    undercuts, retirements, as the highlights find them, the biggest first), never a shot shorter than four seconds, the
-    leader or the closest fight in between. A big pass the pictures missed comes again later, as a REPLAY (with the wipe
+    undercuts, retirements, as the highlights find them, the biggest first); in between, a car catching the one ahead
+    from seconds back (tbChases: now and then, the most telling first; one for a high place over a lesser moment), else
+    the leader or the closest fight. A car once picked is followed for 20 s at least (the user's rule): only a pass for
+    the lead cuts in sooner; the winner's finish starts where the shot before it began, if that one was shorter. A big
+    pass the pictures missed comes again later, as a REPLAY (with the wipe
     either side): never within 30 s of it, in a quiet spell found with hindsight (about 3 in 10 may run over other action,
     the further down the order the better), and the race goes on meanwhile, as on television.
   - the tower: the whole field as always, cycling its modes by itself (mostly the interval, sometimes the gap to the
     leader, now and then the last lap, the fastest lap, tyres or stops), the minibox in it.
   - the graphics, at the top centre one at a time: Race Control (DRS or overtake mode enabled; incidents NOTED, then
-    UNDER INVESTIGATION and the decision, see tbPens), the fastest lap and retirements. Along the bottom: a battle, an
-    undercut, a pit stop. The championship when the title picture moves (in a decider, now and then and on the last lap).
+    UNDER INVESTIGATION and the decision, see tbPens), the fastest lap and retirements. Along the bottom: a battle to
+    come (BATTLE IN n laps: a car catching from seconds back, never two already within a second, as we can see they're
+    fighting), an undercut, a pit stop. The championship when the title picture moves (in a decider, now and then and on the last lap).
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { minShot: 4, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
+const TBX = { minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -57,16 +61,21 @@ function tbPlanOf(rp0) {
   const start = M.start || 0, half1 = (lapStart(2) ?? start + lapLen) * 0.5 + start * 0.5; let cur = null;
   const fight = (t) => { const S = smp[smpIdx(smp, t)]; if (S.sc) return null; const by = S.f.filter(x => x[1] > 0 && x[7] === 2 && !x[6]).sort((a, b) => a[1] - b[1]); for (let j = 1; j < Math.min(by.length, 12); j++) if (by[j][5] > 0 && by[j][5] < 1000 && by[j][1] === by[j - 1][1] + 1) return by[j][0]; return null; };
   const lead = (t, k = 1) => smp[smpIdx(smp, t)].f.find(x => x[1] === k)?.[0];
+  // a car catching the one ahead: a shot of it now and then (the most telling first: high up, fast, and one that gets there)
+  const chases = []; { const runs = []; for (const c of tbChases(rp)) { const R = runs.find(z => z.a === c.a && z.b === c.b && c.L - z.list[z.list.length - 1].L <= 2); if (R) R.list.push(c); else runs.push({ a: c.a, b: c.b, list: [c] }); }
+    const cand = []; for (const R of runs) R.list.forEach((c, j) => { if (j % 4 === 0 || (c.laps <= 3 && j === R.list.length - 1)) cand.push({ ...c, score: 100 - c.pos * 4 + Math.min(1.5, c.rate) * 12 + (c.caught != null ? 20 : 0) + (c.laps <= 4 ? 10 : 0) }); });
+    for (const c of cand.sort((x, y) => y.score - x.score)) { const from = c.t + 3, to = from + TBX.minShot; if (from < half1 + 60 || c.pos > 15 || chases.some(z => Math.abs(z.from - from) < 75 || (z.a === c.a && z.b === c.b && Math.abs(z.from - from) < (c.laps <= 3 ? 60 : 150)))) continue; chases.push({ ...c, from, to }); } }
   for (let t = 0; t < dur; t += 1) {
-    const m = M.list.filter(x => t >= x.from - 1 && t < x.to).sort((a, b) => b.score - a.score)[0]; let want;
-    if (t < half1) want = { i: lead(t, 2) ?? lead(t), why: 'start' }; else if (m) { const sq = m.seq?.find(q => t >= q.from && t < q.to); want = { i: sq ? sq.i : m.i, why: m.kind, m }; } else { const f = cur && cur.why === 'fight' && t - cur.from < 30 ? cur.i : fight(t); want = f != null ? { i: f, why: 'fight' } : { i: lead(t), why: 'lead' }; }
+    let m = M.list.filter(x => t >= x.from - 1 && t < x.to).sort((a, b) => b.score - a.score)[0], want; const ch = chases.find(c => t >= c.from && t < c.to); if (m && ch && ch.score > m.score) m = null;
+    if (t < half1) want = { i: lead(t, 2) ?? lead(t), why: 'start' }; else if (m) { const sq = m.seq?.find(q => t >= q.from && t < q.to); want = { i: sq ? sq.i : m.i, why: m.kind, m }; } else if (ch) want = { i: ch.b, why: 'chase', ch }; else { const f = cur && cur.why === 'fight' && t - cur.from < 30 ? cur.i : fight(t); want = f != null ? { i: f, why: 'fight' } : { i: lead(t), why: 'lead' }; }
     if (want.i == null) continue; if (cur && cur.i === want.i) { cur.to = t + 1; if (want.m) cur.m ||= want.m; continue; }
-    if (cur && t - cur.from < TBX.minShot && !(want.m && !cur.m && want.m.score > 60)) { cur.to = t + 1; continue; }
-    cur = { from: t, to: t + 1, i: want.i, why: want.why, m: want.m || null }; P.shots.push(cur);
+    if (cur && t - cur.from < TBX.minShot && !(want.m?.kind === 'pass' && want.m.pos === 1)) { cur.to = t + 1; continue; } /* (20 s on a car once picked: only a pass for the lead cuts in sooner) */
+    cur = { from: t, to: t + 1, i: want.i, why: want.why, m: want.m || null, ch: want.ch || null }; P.shots.push(cur);
   }
   // the finish: the winner over the line, unless someone else is passing just then (the winner in the minibox meanwhile); the results after
   const fw = (M.finish || []).find(f => f.pos === 1); if (fw) { P.fin = fw; const a = fw.t - 8, b = fw.t + 5, pass = M.list.find(m => m.kind === 'pass' && m.i !== fw.i && m.t >= a && m.t <= fw.t + 1);
-    if (pass) P.finMini = { i: fw.i, t: fw.t, big: 1 }; else { const S = []; for (const s of P.shots) { if (s.to <= a || s.from >= b) { S.push(s); continue; } if (s.from < a) S.push({ ...s, to: a }); if (s.to > b) S.push({ ...s, from: b }); } S.push({ from: a, to: b, i: fw.i, why: 'finish', m: null }); P.shots = S.sort((x, y) => x.from - y.from); }
+    if (pass) P.finMini = { i: fw.i, t: fw.t, big: 1 }; else { const c0 = P.shots.find(s => s.from < a && s.to > a), a2 = c0 && (c0.i === fw.i || a - c0.from < TBX.minShot) ? c0.from : a, b2 = Math.max(b, a2 + TBX.minShot); P.finTo = b2; /* (a shot the finish would cut short: the winner from where it began; the winner on screen 20 s at least) */
+      const S = []; for (const s of P.shots) { if (s.to <= a2 || s.from >= b2) { S.push(s); continue; } if (s.from < a2) S.push({ ...s, to: a2 }); if (s.to > b2) S.push({ ...s, from: b2 }); } S.push({ from: a2, to: b2, i: fw.i, why: 'finish', m: null }); P.shots = S.sort((x, y) => x.from - y.from); }
     (rp.tbEnd ||= reelEndPrep(rp.s, rp.r.id, rp.k || 'R').catch(() => null)).then(e => { P.end = e; }); }
   // REPLAYs: a big pass the pictures didn't have, shown later with hindsight: 30 s after it at the soonest, where nothing
   // much is happening; if no such spell, over the least action, the further down the order the better (3 in 10 at most)
@@ -99,10 +108,10 @@ function tbPlanOf(rp0) {
   for (const g of P.top) for (const p of g.ps || []) if (p.inv != null) p.inv = Math.min(Math.max(p.inv, g.t), p.dec - 1);
   // along the bottom: the battle a shot is about, an undercut as it plays out, the pit stop of the car in view
   const low = [];
-  for (const s of P.shots) if ((s.why === 'battle' || s.why === 'fight') && s.to - s.from >= 8) { const x = smp[smpIdx(smp, s.from + 2)].f.find(y => y[0] === s.i); const ah = x && smp[smpIdx(smp, s.from + 2)].f.find(y => y[1] === x[1] - 1); if (ah && x[5] > 0 && x[5] < 1500) low.push({ t: s.from + 2, len: TBX.lowLen, kind: 'bat', a: ah[0], b: s.i }); }
+  for (const s of P.shots) if (s.why === 'chase' && s.ch && s.to - s.from >= 8) low.push({ t: s.from + 2, len: TBX.lowLen, kind: 'chase', a: s.ch.a, b: s.ch.b, gap: s.ch.gap, rate: s.ch.rate, laps: s.ch.laps });
   for (const m of M.list) if (m.kind === 'undercut' && m.seq?.[1]) low.push({ t: m.seq[1].to - 2, len: TBX.lowLen, kind: 'uc', a: m.ids[0], b: m.ids[1], made: /undercuts/.test(m.label) });
   const pitOut = {}; for (let k = 1; k < smp.length; k++) for (const x of smp[k].f) { const p = smp[k - 1].f.find(y => y[0] === x[0]); if (!p) continue; if (x[6] && !p[6]) pitOut[x[0]] = smp[k].t; if (!x[6] && p[6] && pitOut[x[0]] != null && x[7] === 2) { const s = P.shots.find(q => q.i === x[0] && q.from <= smp[k].t && q.to > smp[k].t); if (s) low.push({ t: smp[k].t + 1, len: TBX.lowLen, kind: 'pit', i: x[0], lane: smp[k].t - pitOut[x[0]], c: x[9], pos: x[1] }); } }
-  low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'bat' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 240) g.skip = true; else { free = g.t + g.len + (g.kind === 'bat' ? 45 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle at most every 50 s, the same two every four minutes) */ P.low = low.filter(g => !g.skip);
+  low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'chase' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 150) g.skip = true; else { free = g.t + g.len + (g.kind === 'chase' ? 30 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle to come at most every 37 s, the same two every two and a half minutes) */ P.low = low.filter(g => !g.skip);
   // the championship: when a pass changes the title picture (in a decider, every eight laps or so and on the last lap too)
   let dec = false; try { dec = !!liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf).canDecide; } catch { /* none */ }
   // each one about someone: the title rival who passed, the leader in a decider, or the team whose pass moved the constructors' top three
@@ -117,17 +126,45 @@ function tbPlanOf(rp0) {
   const R = seeded(`tb${rp.data.meta.key}`), other = ['last', 'best', 'age', 'stops']; for (let t = 0; t < dur;) { const u = R(), mode = u < 0.56 ? 'int' : u < 0.8 ? 'gap' : other[Math.floor(R() * other.length)], len = mode === 'int' ? 40 + R() * 40 : mode === 'gap' ? 25 + R() * 25 : 12 + R() * 6; P.tower.push([t, mode]); t += len; }
   // after the flag: only what's still a fight shown (two cars within a second, anywhere on the lap), each from the end of
   // the one before; after the last of them the winner's cool-down lap, never cut away from; once every car is home, the parc fermé
-  if (fw) { const H = tbHome(rp), b0 = fw.t + 5; let pfAt = Math.min(dur, fw.t + 8);
+  if (fw) { const H = tbHome(rp), b0 = P.finTo ?? fw.t + 5; let pfAt = Math.min(dur, fw.t + 8);
     if (H && H.last > b0) { const act = [];
       for (let k = Math.max(1, smpIdx(smp, b0)); k < smp.length && smp[k].t <= H.last; k++) { const T = smp[k].t, pv = smp[k - 1], at = (x) => x[2] * H.L + x[3];
         const on = smp[k].f.filter(x => H.run.has(x[0]) && !(H.home.get(x[0]) <= T)).map(x => { const p = pv.f.find(y => y[0] === x[0]); return { i: x[0], D: at(x), v: Math.max(20, p ? (at(x) - at(p)) / Math.max(0.05, T - pv.t) : 60) }; }).sort((a, b) => b.D - a.D);
         for (let j = 1; j < on.length; j++) if ((on[j - 1].D - on[j].D) / on[j].v < 1) { act.push([T, on[j].i]); break; } }
       const segs = []; for (const [T, i] of act) { const z = segs[segs.length - 1]; if (z && T - z.b <= 3) z.b = T; else segs.push({ a: T, b: T, i }); }
       const S2 = []; for (const s of P.shots) if (s.from < b0) S2.push(s.to > b0 ? { ...s, to: b0 } : s); let t0 = b0;
-      for (const g of segs) { const to = Math.max(g.b + 1.5, t0 + TBX.minShot); S2.push({ from: t0, to, i: g.i, why: 'after', m: null }); t0 = to; }
+      for (const g of segs) { if (g.b + 1.5 <= t0) continue; /* (over while the one before was on) */ const to = Math.max(g.b + 1.5, t0 + TBX.minShot); S2.push({ from: t0, to, i: g.i, why: 'after', m: null }); t0 = to; }
       S2.push({ from: t0, to: dur, i: fw.i, why: 'cool', m: null }); P.shots = S2; pfAt = Math.min(dur, Math.max(t0 + TBX.minShot, H.last + 2)); }
     P.pf = { at: pfAt, dur: PFX.dur }; P.replays = P.replays.filter(r => r.at + (r.to - r.from) < b0); P.top = P.top.filter(g => g.t + g.len <= pfAt); P.low = P.low.filter(g => g.t + g.len <= pfAt); P.champ = P.champ.filter(([a]) => a < pfAt - 4); }
   return P;
+}
+/**
+ * Who's catching whom, with hindsight: a car several seconds behind the one ahead, taking time out of it lap after lap
+ * (two seconds or more behind, 0.3 s a lap or more over the last three, none of them lost by much), on course to be on its tail within ten laps and before the flag; no
+ * stops, safety cars or the first laps in it. One a lap, as the chaser crosses the line: [{ a, b (the cars), pos (the
+ * place they fight for), L (the lap), t, gap (s), rate (s a lap), laps (till they're within a second), caught (when they
+ * were, or null) }].
+ */
+function tbChases(rp) {
+  const smp = rp.data.samples, n = rp.data.meta.totalLaps || 0, by = new Map(), pits = new Map(), sc = new Float64Array(smp.length + 1); let prev = new Map();
+  for (let k = 0; k < smp.length; k++) {
+    const S = smp[k], cur = new Map(); sc[k + 1] = sc[k] + (S.sc ? 1 : 0);
+    for (const x of S.f) { cur.set(x[0], x); const p = prev.get(x[0]); if (!p) continue;
+      if (x[6] && !p[6]) { if (!pits.has(x[0])) pits.set(x[0], []); pits.get(x[0]).push([S.t, Infinity]); } else if (!x[6] && p[6]) { const z = pits.get(x[0]); if (z?.length) z[z.length - 1][1] = S.t; }
+      if (x[2] > p[2] && x[1] > 1) { const ah = S.f.find(y => y[1] === x[1] - 1); if (!by.has(x[0])) by.set(x[0], []); by.get(x[0]).push({ L: x[2], t: S.t, k, pos: x[1], gap: (x[5] || 0) / 1000, ah: ah?.[0], ok: x[7] === 2 && !x[6] && !!ah && ah[7] === 2 && !ah[6] }); } }
+    prev = cur;
+  }
+  const inPit = (i, a, b) => (pits.get(i) || []).some(([p, q]) => p < b + 5 && q > a - 5), out = [];
+  for (const [b, E] of by) for (let j = 3; j < E.length; j++) {
+    const e = E[j], e0 = E[j - 3], a = e.ah; if (e.L < 5 || e.L - e0.L !== 3 || a == null || e.gap < 2 || e.gap > 15) continue;
+    if (!E.slice(j - 3, j + 1).every(q => q.ah === a && q.ok && q.gap > 0)) continue;
+    let fair = true; for (let s = j - 2; s <= j; s++) if (E[s - 1].gap - E[s].gap < -0.15) fair = false; const rate = (e0.gap - e.gap) / 3; if (!fair || rate < 0.3) continue;
+    if (sc[e.k + 1] - sc[e0.k] > 0 || inPit(a, e0.t, e.t) || inPit(b, e0.t, e.t)) continue;
+    const laps = Math.max(1, Math.ceil((e.gap - 0.9) / rate)); if (laps > 10 || (n && e.L + laps > n)) continue; /* (ten laps off at most, and before the flag) */
+    let caught = null; for (let m = j + 1; m < E.length && E[m].ah === a; m++) if (E[m].gap > 0 && E[m].gap < 1) { caught = E[m].t; break; }
+    out.push({ a, b, pos: e.pos - 1, L: e.L, t: e.t, gap: e.gap, rate, laps, caught });
+  }
+  return out.sort((x, y) => x.t - y.t);
 }
 /** After the winner's flag, from the recording: { L (the lap's length), run (the cars still running then), home (when each crossed the line), last (when the last of them did) }, or null. */
 function tbHome(rp) {
@@ -187,10 +224,9 @@ function tbTopHtml(g) {
 function tbLowHtml(g, T) {
   const smp = RP.data.samples, row = (i, t = T) => smp[smpIdx(smp, Math.max(0, t))].f.find(y => y[0] === i), side = (i, r, sub) => `<div class="tb-side${r ? ' r' : ''}">${r ? '' : `<i style="background:${tbCol(i)}"></i>`}<div><b>${esc(tbUp(i))}</b><small>${sub}</small></div>${r ? `<i style="background:${tbCol(i)}"></i>` : ''}</div>`;
   const tyre = (x) => { const cp = COMPOUNDS[x?.[9]]; return cp ? `${cp[1].toUpperCase()} ${x[10] >= 0 ? x[10] : '?'} LAPS` : ''; };
-  if (g.kind === 'bat') {
-    const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const gap = (b[5] || 0) / 1000, lapLen = RP.dur / Math.max(1, RP.data.meta.totalLaps || 50), was = (row(g.b, T - lapLen)?.[5] || b[5]) / 1000, d = gap - was;
-    const st = d < -0.05 ? '' : d > 0.05 ? ' grow' : ' even', say = gap < 1 ? d > 0.05 ? 'PULLING AWAY' : 'WITHIN A SECOND' : d < -0.05 ? 'STRIKING DISTANCE' : 'OUT OF REACH';
-    return `<div class="tb-bf"><div class="tb-hd">BATTLE FOR P${a[1]}</div>${side(g.a, false, `P${a[1]} · ${tyre(a)}`)}<div class="tb-mid${st}"><small>${say}</small><b>${gap.toFixed(1)}s</b><small>${Math.abs(d) < 0.05 ? 'STEADY' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}s A LAP`}</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`;
+  if (g.kind === 'chase') { // (as the chaser crossed the line: the gap, how much a lap it's coming down, when they'll be together)
+    const a = row(g.a), b = row(g.b); if (!a || !b) return '';
+    return `<div class="tb-bf"><div class="tb-hd">BATTLE FOR P${a[1]}</div>${side(g.a, false, `P${a[1]} · ${tyre(a)}`)}<div class="tb-mid"><small>BATTLE IN</small><b>${g.laps} LAP${g.laps === 1 ? '' : 'S'}</b><small>${g.gap.toFixed(1)}s · −${g.rate.toFixed(1)}s A LAP</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`;
   }
   if (g.kind === 'uc') { const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const ahead = a[1] < b[1] ? a : b, gap = Math.abs((ahead === a ? b : a)[5] || 0) / 1000; return `<div class="tb-bf tb-uc"><div class="tb-hd">UNDERCUT</div>${side(g.a, false, `P${a[1]} · STOPPED FIRST`)}<div class="tb-mid"><small>${g.made ? 'MADE' : 'COVERED'}</small><b>${esc(tbUp(ahead[0]))} AHEAD</b><small>BY ${gap.toFixed(1)}s</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`; }
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
@@ -393,8 +429,7 @@ function tbTowerMode(rp, T) { let md = 'int'; for (const [t, m] of tbPlan(rp).to
 /** What the bottom graphic of a shot is: { kind, from, len, ... } in the shot's own seconds, or null. */
 function tbClipLow(gp) {
   if (gp.tbLow !== undefined) return gp.tbLow; const len = gp.to - gp.from, smp = RP.data.samples; gp.tbLow = null;
-  if (gp.kind === 'battle' && gp.ids?.length > 1 && len >= 8) gp.tbLow = { kind: 'bat', from: 2, len: 6.5, ids: gp.ids.slice(0, 2) };
-  else if (gp.kind === 'undercut' && gp.ids?.length > 1 && gp.last !== false && len >= 5) gp.tbLow = { kind: 'uc', from: Math.max(0, len - 6.5), len: 6.5, ids: gp.ids.slice(0, 2), made: /undercuts/.test(gp.label || '') };
+  if (gp.kind === 'undercut' && gp.ids?.length > 1 && gp.last !== false && len >= 5) gp.tbLow = { kind: 'uc', from: Math.max(0, len - 6.5), len: 6.5, ids: gp.ids.slice(0, 2), made: /undercuts/.test(gp.label || '') };
   else if (gp.kind === 'pit' && gp.i != null) { let pin = null; for (let k = smpIdx(smp, gp.from - 40); k < smp.length && smp[k].t <= gp.to; k++) { const x = smp[k].f.find(y => y[0] === gp.i), p = smp[k - 1]?.f.find(y => y[0] === gp.i); if (!x || !p) continue; if (x[6] && !p[6]) pin = smp[k].t; if (!x[6] && p[6] && pin != null && smp[k].t >= gp.from) { const at = smp[k].t + 1 - gp.from; if (at < len - 2) gp.tbLow = { kind: 'pit', from: at, len: Math.min(6.5, len - at), i: gp.i, lane: smp[k].t - pin, c: x[9], pos: x[1] }; break; } } }
   return gp.tbLow;
 }
@@ -428,8 +463,8 @@ function tbCanvasTop(g, W, k, it, a) {
 function tbCanvasLow(g, W, H, k, lw, a, T) {
   const smp = RP.data.samples, row = (i, t = T) => smp[smpIdx(smp, Math.max(0, t))].f.find(y => y[0] === i), F = tbFont(), tyre = (x) => { const cp = COMPOUNDS[x?.[9]]; return cp ? `${cp[1].toUpperCase()} ${x[10] >= 0 ? x[10] : '?'} LAPS` : ''; };
   let head, L, R = null, mid; // L, R: [car, small line]; mid: [small, big, small, colour, ink]
-  if (lw.kind === 'bat') { let A = row(lw.ids[0]), Bq = row(lw.ids[1]); if (!A || !Bq) return; if (A[1] > Bq[1]) [A, Bq] = [Bq, A]; const gap = (Bq[5] || 0) / 1000, lapLen = RP.dur / Math.max(1, RP.data.meta.totalLaps || 50), was = (row(Bq[0], T - lapLen)?.[5] || Bq[5]) / 1000, d = gap - was;
-    head = `BATTLE FOR P${A[1]}`; L = [A[0], `P${A[1]} · ${tyre(A)}`]; R = [Bq[0], `P${Bq[1]} · ${tyre(Bq)}`]; mid = [gap < 1 ? d > 0.05 ? 'PULLING AWAY' : 'WITHIN A SECOND' : d < -0.05 ? 'STRIKING DISTANCE' : 'OUT OF REACH', `${gap.toFixed(1)}s`, Math.abs(d) < 0.05 ? 'STEADY' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}s A LAP`, d < -0.05 ? '#1F9D55' : d > 0.05 ? '#F5C518' : '#2a2d38', d > 0.05 ? '#111' : '#fff']; }
+  if (lw.kind === 'chase') { const A = row(lw.a), Bq = row(lw.b); if (!A || !Bq) return;
+    head = `BATTLE FOR P${A[1]}`; L = [A[0], `P${A[1]} · ${tyre(A)}`]; R = [Bq[0], `P${Bq[1]} · ${tyre(Bq)}`]; mid = ['BATTLE IN', `${lw.laps} LAP${lw.laps === 1 ? '' : 'S'}`, `${lw.gap.toFixed(1)}s · −${lw.rate.toFixed(1)}s A LAP`, '#1F9D55', '#fff']; }
   else if (lw.kind === 'uc') { const A = row(lw.ids[0]), Bq = row(lw.ids[1]); if (!A || !Bq) return; const ah = A[1] < Bq[1] ? A : Bq; head = 'UNDERCUT'; L = [A[0], `P${A[1]} · STOPPED FIRST`]; R = [Bq[0], `P${Bq[1]} · ${tyre(Bq)}`]; mid = [lw.made ? 'MADE' : 'COVERED', `${tbUp(ah[0])} AHEAD`, `BY ${(Math.abs((ah === A ? Bq : A)[5] || 0) / 1000).toFixed(1)}s`, 'rgba(232,0,45,.78)', '#fff']; }
   else { const cp = COMPOUNDS[lw.c]; head = 'PIT STOP'; L = [lw.i, `REJOINS P${lw.pos}`]; mid = ['PIT LANE', `${lw.lane.toFixed(1)}s`, cp ? `${cp[1].toUpperCase()} FITTED` : '', '#2f7cf6', '#fff']; }
   g.font = `900 ${24 * k}px ${F}`; const mw = Math.max(130 * k, g.measureText(mid[1]).width + 40 * k), sw = 200 * k, w = sw + mw + (R ? sw : 0), hh = 18 * k, h = hh + 58 * k, x = W / 2 - w / 2, y = H - 64 * k - h + (1 - a) * 14 * k;

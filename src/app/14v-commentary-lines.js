@@ -1219,6 +1219,9 @@ cmMore({
     "{gap} (separates|between) {a} and {b}, and {b} is {trendb}.",
     "{b} (to|behind) {a}: {gap}, {trendb}.",
     "(Let us|Let's) look at the gap. {gap}, {a} ahead of {b}.",
+    "(At this rate|At that pace|On those numbers), {b} (is with|will be on the back of|catches) {a} in {laps}.",
+    "(The forecast|The projection) (says|has) {b} (on the back of|right behind) {a} in {laps}.",
+    "{gap} to (find|make up), and {b} is {trendb}: (that is|it is) a (battle|fight) in {laps}.",
   ],
   champGfx: [
     "(As things stand|If they finish like this|Right now), {a} (leads|is ahead of) {b} by {pts} points in the championship.",

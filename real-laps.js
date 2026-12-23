@@ -20,7 +20,7 @@ module.exports = function realLaps({ dataDir }) {
   const get = async (base, p) => {
     if (base === JOLPICA) { const wait = last + 350 - Date.now(); if (wait > 0) await sleep(wait); last = Date.now(); }
     for (let k = 0; k < 3; k++) {
-      let res; try { res = await fetch(base + p, { headers: { 'User-Agent': 'Pitwall' } }); } catch { return null; }
+      let res; try { res = await fetch(base + p, { headers: { 'User-Agent': 'Pitwall' }, signal: AbortSignal.timeout(30000) }); } catch { return null; } /* (a server that never answers: given up on after 30 s) */
       if (res.ok) return res.json();
       if (res.status === 404) return null;
       if (res.status === 429) { await sleep(Math.max(2, +res.headers.get('retry-after') || 0) * 1000 + k * 2000); continue; }
