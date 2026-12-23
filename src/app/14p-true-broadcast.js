@@ -122,6 +122,7 @@ function tbPlanOf(rp0) {
         const kind = big && L - l1 > 3 ? 'l1' : four && (c.L <= R.to || big) ? 'l4' : null; if (!kind || L - last < 2 || !(seen(R.a, c.t + 1) || seen(R.b, c.t + 1))) continue;
         low.push({ t: c.t + 1, len: TBX.lapLen, kind, a: R.a, b: R.b, L }); last = L; if (kind === 'l1') l1 = L; } } }
   low.sort((a, b) => a.t - b.t); free = 0; const pairAt = {}; for (const g of low) { const pk = g.kind === 'chase' ? [g.a, g.b].sort().join('|') : null; if (g.t < free || pk && g.t - (pairAt[pk] ?? -999) < 150) g.skip = true; else { free = g.t + g.len + (g.kind === 'chase' ? 30 : 6); if (pk) pairAt[pk] = g.t; } } /* (a battle to come at most every 37 s, the same two every two and a half minutes) */ P.low = low.filter(g => !g.skip);
+  P.radio = tbRadioPlan(rp, P); /* (the team radio) */
   // the championship: when a pass changes the title picture (in a decider, every eight laps or so and on the last lap too)
   let dec = false; try { dec = !!liveStandings(career(), rp.s, rp.r, { key: rp.k === 'SPR' ? 'SPR' : 'R', field: [] }, rp.idOf).canDecide; } catch { /* none */ }
   // each one about someone: the title rival who passed, the leader in a decider, or the team whose pass moved the constructors' top three
@@ -147,7 +148,7 @@ function tbPlanOf(rp0) {
       const S2 = []; for (const s of P.shots) if (s.from < b0) S2.push(s.to > b0 ? { ...s, to: b0 } : s); let t0 = b0;
       for (const g of segs) { if (g.b + 1.5 <= t0) continue; /* (over while the one before was on) */ const to = Math.max(g.b + 1.5, t0 + TBX.minShot); S2.push({ from: t0, to, i: g.i, why: 'after', m: null }); t0 = to; }
       S2.push({ from: t0, to: dur, i: fw.i, why: 'cool', m: null }); P.shots = S2; pfAt = Math.min(dur, Math.max(t0 + TBX.minShot, H.last + 2)); }
-    P.pf = { at: pfAt, dur: PFX.dur }; P.replays = P.replays.filter(r => r.at + (r.to - r.from) < b0); P.top = P.top.filter(g => g.t + g.len <= pfAt); P.low = P.low.filter(g => g.t + g.len <= pfAt); P.champ = P.champ.filter(([a]) => a < pfAt - 4); }
+    P.pf = { at: pfAt, dur: PFX.dur }; P.replays = P.replays.filter(r => r.at + (r.to - r.from) < b0); P.top = P.top.filter(g => g.t + g.len <= pfAt); P.low = P.low.filter(g => g.t + g.len <= pfAt); P.radio = P.radio.filter(g => g.t + g.len <= pfAt); P.champ = P.champ.filter(([a]) => a < pfAt - 4); }
   P.coolAt = P.fin ? P.shots.find(s => s.why === 'cool')?.from ?? (P.finTo != null && P.finTo < (P.pf?.at ?? 0) ? P.finTo : null) : null; /* (the cut to a cool-down lap: the tower folds away, the user's rule) */
   return P;
 }
@@ -225,7 +226,7 @@ function tbDraw(el, P, T) {
   if (!box.firstChild) box.innerHTML = '<div class="tb-top"></div><div class="tb-low"></div><div class="tb-rpl">REPLAY</div><div class="tb-wipe"><i></i><span class="lb-mark"></span></div>';
   box.querySelector('.tb-rpl').classList.toggle('on', !!TB.rpl);
   const put = (slot, g, html) => { const e = box.querySelector(slot), key = g ? g.kind + g.t : ''; if (e.dataset.k === key) return; e.dataset.k = key; e.classList.remove('on'); if (!g) return; e.innerHTML = html; void e.offsetWidth; e.classList.add('on'); };
-  const g = TB.rpl ? null : tbAt(P.top, T); put('.tb-top', g, g && tbTopHtml(g));
+  const g = TB.rpl ? null : tbAt(P.top, T); put('.tb-top', g, g && tbTopHtml(g)); tbRadioDom(box, TB.rpl ? null : tbAt(P.radio || [], T), T);
   const b = TB.rpl ? null : tbAt(P.low, T); put('.tb-low', b, b && tbLowHtml(b, T));
 }
 function tbTopHtml(g) {
@@ -245,6 +246,73 @@ function tbLowHtml(g, T) {
     return `<div class="tb-tl"><div class="tl-hd"><b>${T2.title}</b>${T2.heads.map(h => `<span>${h}</span>`).join('')}</div>${T2.rows.map((r, j) => `<div class="tl-row"><i class="tl-p">${r.pos}</i><i style="background:${tbCol(r.i)}"></i><b class="tl-n">${esc(tbUp(r.i))}</b>${r.cells.map((v, q) => cell(v, q, j)).join('')}</div>`).join('')}</div>`; }
   if (g.kind === 'uc') { const a = row(g.a), b = row(g.b); if (!a || !b) return ''; const ahead = a[1] < b[1] ? a : b, gap = Math.abs((ahead === a ? b : a)[5] || 0) / 1000; return `<div class="tb-bf tb-uc"><div class="tb-hd">UNDERCUT</div>${side(g.a, false, `P${a[1]} · STOPPED FIRST`)}<div class="tb-mid"><small>${g.made ? 'MADE' : 'COVERED'}</small><b>${esc(tbUp(ahead[0]))} AHEAD</b><small>BY ${gap.toFixed(1)}s</small></div>${side(g.b, true, `P${b[1]} · ${tyre(b)}`)}</div>`; }
   const cp = COMPOUNDS[g.c]; return `<div class="tb-bf tb-pit"><div class="tb-hd">PIT STOP</div>${side(g.i, false, `REJOINS P${g.pos}`)}<div class="tb-mid"><small>PIT LANE</small><b>${g.lane.toFixed(1)}s</b><small>${cp ? `${cp[1].toUpperCase()} FITTED` : ''}</small></div></div>`;
+}
+/* ---- the team radio: text only (the user's rules) ---- */
+const TBR = { cps: 17, gap: 0.6, lead: 0.5, hold: 3 };
+/**
+ * The race's team radios, with hindsight: [{ t, len, i (the driver), kind ('box' | 'chase'), lines: [{ me (the driver: else the
+ * engineer), text, at (s in) }] }]. A car not in the picture may be heard. In a lap, three box calls at most and two others
+ * (three in all). Box calls come in the last third of the lap before the stop; a car catching the one ahead asks whether it
+ * will get there (or the one ahead whether it'll be caught), answered from when it was (within a second), give or take a lap.
+ */
+function tbRadioPlan(rp, P) {
+  const smp = rp.data.samples, n = rp.data.meta.totalLaps || 0, Ln = recLapLen(smp), R = seeded(`tbr${rp.data.meta.key}`), pick = (A) => A[Math.floor(R() * A.length)], all = [];
+  const sn = (i) => { const d = rp.idOf(i); return d ? lastName(dName(rp.s, d)) : 'them'; }, fn = (i) => { const d = rp.idOf(i), nm = d ? dName(rp.s, d) || '' : ''; return nm.split(' ').slice(0, -1).join(' ') || nm; };
+  const lapAt = (t) => Math.max(1, ...smp[smpIdx(smp, Math.max(0, t))].f.map(x => x[1] === 1 ? x[2] : 0)), onAt = (i, t) => P.shots.some(s => s.i === i && s.from <= t && s.to > t), end = P.fin?.t ?? Infinity;
+  const say = (t, i, kind, parts, score, by = Infinity) => { let at = TBR.lead; const lines = parts.map(([me, text]) => { const x = { me, text, at }; at += text.length / TBR.cps + TBR.gap; return x; }); all.push({ t, i, kind, lines, len: at - TBR.gap + TBR.hold, score, by }); };
+  // box calls: each stop, called in the last third of the lap it comes in on (a car that doesn't come out again retired: none)
+  for (let k = 1; k < smp.length; k++) for (const x of smp[k].f) {
+    if (!x[6] || x[7] !== 2 || smp[k].t >= end) continue; const p = smp[k - 1].f.find(y => y[0] === x[0]); if (!p || p[6]) continue; const i = x[0], tp = smp[k].t;
+    let out = null; for (let j = k; j < smp.length && smp[j].t < tp + 120; j++) { const y = smp[j].f.find(q => q[0] === i); if (y && !y[6]) { out = y; break; } } if (!out || out[7] !== 2) continue;
+    let t0 = null; for (let j = k - 1; j >= 0 && smp[j].t > tp - 90; j--) { const y = smp[j].f.find(q => q[0] === i); if (!y || y[2] !== x[2] && y[2] !== x[2] - 1) break; if (y[3] <= Ln * 0.67 && y[2] === x[2]) { t0 = smp[j].t; break; } } if (t0 == null) t0 = tp - 18;
+    const t = t0 + R() * Math.max(0, (tp - t0) * 0.35 - 3), ty = engTyres(out[9]), sc = !!smp[k].sc;
+    const parts = sc ? pick([[[0, 'Safety car, safety car. Box this lap, box box.'], [1, 'Copy.']], [[0, `Box box, box box. ${ty[0].toUpperCase() + ty.slice(1)} going on, use the safety car.`], [1, 'Understood, boxing.']]])
+      : R() < 0.62 ? pick([[[0, 'Box, box. Box this lap.'], [1, 'Copy.']], [[0, `Box this lap, box this lap. ${ty[0].toUpperCase() + ty.slice(1)}.`], [1, 'Understood.']], [[0, `${fn(i)}, box this lap for ${ty}.`], [1, 'Copy, boxing.']], [[0, 'Okay, box box, box box.'], [1, 'Box, copy.']]])
+      : pick([[[1, 'These tyres are gone. Can we box?'], [0, 'Yes, box this lap. Box, box.']], [[1, 'Box this lap?'], [0, `Affirm, box box. ${ty[0].toUpperCase() + ty.slice(1)}.`]], [[1, 'I’m losing too much. I want to come in.'], [0, 'Copy. Box this lap.']]]);
+    say(t, i, 'box', parts, 40 - x[1] + (onAt(i, t) ? 25 : 0) + (rp.idOf(i) === PLAYER ? 15 : 0), tp - 1);
+  }
+  // a car catching the one ahead: one of them asks, the engineer answers with the lap it'll be within a second (as it was, give or take one), never past the last
+  const runs = []; for (const c of tbChases(rp)) { const z = runs.find(q => q.a === c.a && q.b === c.b && c.L - q.list[q.list.length - 1].L <= 2); if (z) z.list.push(c); else runs.push({ a: c.a, b: c.b, list: [c] }); }
+  for (const Z of runs) { const c = Z.list[Math.min(1, Z.list.length - 1)], t = c.t + 6 + R() * 8; if (c.pos > 15 || t >= end) continue;
+    const at = c.caught != null ? smp[smpIdx(smp, c.caught)].f.find(y => y[0] === Z.b)?.[2] : null, L = at != null ? Math.max(c.L + 1, Math.min(n || 99, at + pick([-1, 0, 0, 1]))) : null, last = L != null && n && L >= n;
+    const A = sn(Z.a), B = sn(Z.b), rate = c.rate.toFixed(1), gap = c.gap.toFixed(1), me = R() < 0.6, near = n && n - c.L <= 10; /* (the flag talked of only in the last ten laps) */
+    const Q = me ? [ /* (the chaser asks: each question with its own answers, [caught by lap L, on the last lap, not caught]) */
+      [`Am I catching ${A}?`, [`Yes. You’ll be on ${A} by lap ${L}.`, `Affirm, gaining ${rate} a lap. With ${A} by lap ${L}.`], [`Yes. It’ll be the last lap. Keep pushing.`], near ? [`Negative, not before the flag. Keep pushing.`, `Gaining ${rate} a lap, but it won’t be enough. Bring it home.`] : [`Gaining ${rate} a lap, but not enough for now. Keep pushing.`]],
+      [`What’s the gap to ${A}? Am I closing?`, [`${gap}, closing ${rate} a lap. With ${A} by lap ${L}.`], [`${gap}, closing ${rate} a lap. It’ll be the last lap.`], [`${gap}. Closing ${rate} a lap, but it won’t last. Keep pushing.`]],
+      [`Can I get ${A}?`, [`Yes. You’ll be on ${A} by lap ${L}.`, `Yes, ${gap} seconds and closing. Lap ${L}.`], [`${gap} seconds, gaining ${rate}. You’ll be on ${A} on the last lap.`], near ? [`Negative, not before the flag. Keep pushing.`] : [`Not yet. Keep the pace up, we’ll see.`]]]
+      : [ /* (the car ahead asks) */
+      [`Is ${B} catching me?`, [`Yes, ${rate} a lap. ${B} will be with you by lap ${L}.`], [`Yes. ${B} is coming, ${rate} a lap. It’ll be close on the last lap.`], near ? [`${B} is gaining, but you have enough. Bring it home.`] : [`A little. You’re managing it, keep it up.`]],
+      [`How fast is ${B} coming?`, [`${rate} a lap. ${B} will be with you by lap ${L}.`, `${B} is quicker, ${gap} back. On you by lap ${L}.`], [`${rate} a lap. It’ll be close on the last lap.`], near ? [`${rate} a lap, but you have enough to the flag.`] : [`${rate} a lap. You’re managing it.`]],
+      [`What’s the gap behind?`, [`${gap}, ${B} gaining ${rate} a lap. With you by lap ${L}.`], [`${gap}, ${B} gaining ${rate}. It’ll be close on the last lap.`], near ? [`Gap is ${gap}. You’re fine to the flag.`] : [`Gap is ${gap}. ${B} is quicker for now, it’s under control.`]]];
+    const q = pick(Q), parts = [[1, q[0]], [0, pick(L == null ? q[3] : last ? q[2] : q[1])]];
+    say(t, me ? Z.b : Z.a, 'chase', parts, 30 - c.pos + (onAt(Z.a, t) || onAt(Z.b, t) ? 20 : 0));
+  }
+  // the best first, where they fit: none at once, three box calls a lap and two others at most (three in all), never on the first lap
+  const used = [], per = {}; for (const g of all.sort((a, b) => b.score - a.score)) { const lap = lapAt(g.t), q = per[lap] ||= { box: 0, other: 0 }; if (lap < 2 || g.t + g.lines[0].at + 1 > g.by || (g.kind === 'box' ? q.box >= 3 : q.other >= 2) || q.box + q.other >= 3) continue;
+    if (used.some(u => g.t < u.t + u.len + 1 && g.t + g.len + 1 > u.t)) continue; used.push(g); q[g.kind === 'box' ? 'box' : 'other']++; }
+  return used.sort((a, b) => a.t - b.t);
+}
+/** The radio over the broadcast (bottom right), as the engineer's: the lines written on as they're said, on the race's own clock. */
+function tbRadioDom(box, rd, T) {
+  let el = box.querySelector('.tb-radio'); if (!el) { el = document.createElement('div'); el.className = 'eng-radio tb-radio'; box.appendChild(el); }
+  const key = rd ? `${rd.i}:${rd.t}` : ''; if (el.dataset.k !== key) { el.dataset.k = key; el.classList.remove('on', 'talking'); if (!rd) return; const M = engRadioMarkup({ who: RP.idOf(rd.i), season: RP.s }); el.style.setProperty('--tc', M.tc); el.innerHTML = M.html + rd.lines.map(l => `<div class="${l.me ? 'er-me' : 'er-eng'}"></div>`).join(''); void el.offsetWidth; el.classList.add('on'); }
+  if (!rd) return; const u = T - rd.t; let talk = false; el.querySelectorAll('.er-me, .er-eng').forEach((e, j) => { const l = rd.lines[j], full = '“' + l.text.toUpperCase() + '”', nch = Math.max(0, Math.min(full.length, Math.floor((u - l.at) * TBR.cps))); if (nch > 0 && nch < full.length) talk = true; const s = full.slice(0, nch); if (e.textContent !== s) e.textContent = s; }); el.classList.toggle('talking', talk); el.classList.toggle('on', u < rd.len - 0.25);
+}
+/** The radio drawn into a picture of a video, u s in. */
+function tbCanvasRadio(g, W, H, k, rd, u) {
+  const a = Math.max(0, Math.min(1, u / 0.25, (rd.len - u) / 0.25)); if (a <= 0) return; const F = tbFont(), d = RP.idOf(rd.i), col = tbCol(rd.i), tm = teamOf(RP.s, d), bw = 340 * k, pad = 18 * k, x = W - 26 * k - bw + (1 - a) * 30 * k;
+  const br = (f) => { const n2 = parseInt(String(col).slice(1), 16); return `rgb(${Math.min(255, ((n2 >> 16) & 255) * f) | 0},${Math.min(255, ((n2 >> 8) & 255) * f) | 0},${Math.min(255, (n2 & 255) * f) | 0})`; };
+  const wrap = (txt, size) => { g.font = `italic 800 ${size}px ${F}`; const L = []; let cur = ''; for (const w0 of txt.split(' ')) { const t2 = cur ? cur + ' ' + w0 : w0; if (g.measureText(t2).width > bw - 2 * pad - 4 * k && cur) { L.push(cur); cur = w0; } else cur = t2; } if (cur) L.push(cur); return L; };
+  const ls = 20 * k, lh = ls * 1.12, L = rd.lines.map(l => ({ ...l, full: '“' + l.text.toUpperCase() + '”', w: wrap('“' + l.text.toUpperCase() + '”', ls) })), h = 14 * k + 31 * k + 27 * k + 8 * k + 58 * k + 10 * k + L.reduce((s, l) => s + l.w.length * lh, 0) + (L.length - 1) * 10 * k + 16 * k, y = H - 64 * k - h;
+  g.save(); g.globalAlpha = a; const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, 'rgba(14,22,52,.97)'); gr.addColorStop(1, 'rgba(6,10,28,.97)'); g.fillStyle = gr; g.fillRect(x, y, bw, h); g.fillStyle = col; g.fillRect(x, y, 4 * k, h);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'right'; let ty = y + 14 * k + 27 * k; g.font = `italic 800 ${31 * k}px ${F}`; g.fillStyle = br(1.25); g.fillText(tbUp(rd.i), x + bw - pad, ty); ty += 27 * k; g.font = `italic 800 ${27 * k}px ${F}`; g.fillStyle = '#fff'; g.fillText('RADIO', x + bw - pad, ty);
+  const my = ty + 8 * k + 29 * k, num = String(RP.s?.drivers?.[d]?.number ?? ''); g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `italic 800 ${58 * k}px ${F}`; g.fillStyle = br(1.25); g.fillText(num, x + pad, my + 3 * k); const nw = g.measureText(num).width;
+  const talk = L.some(l => { const c = (u - l.at) * TBR.cps; return c > 0 && c < l.full.length; }), bx0 = x + pad + nw + 12 * k, bx1 = x + bw - pad - 38 * k - 12 * k, nb = 24, bwid = (bx1 - bx0) / nb; for (let j = 0; j < nb; j++) { const hg = talk ? 0.18 + 0.82 * Math.abs(Math.sin(u * (6 + (j * 53 % 40) / 7) + j * 1.7)) : 0.12; g.fillStyle = br(1.3); g.globalAlpha = a * 0.9; g.fillRect(bx0 + j * bwid + k, my - 22 * k * hg, bwid - 2 * k, 44 * k * hg); } g.globalAlpha = a;
+  const im = tm && typeof reelImg === 'function' ? reelImg(teamLogoOf(career(), tm)) : null; if (im) { const s = 34 * k, r = Math.min(s / im.width, s / im.height); g.drawImage(im, x + bw - pad - 19 * k - im.width * r / 2, my - im.height * r / 2, im.width * r, im.height * r); }
+  let ly = my + 29 * k + 10 * k + ls; g.textBaseline = 'alphabetic';
+  for (const l of L) { const nch = Math.max(0, Math.floor((u - l.at) * TBR.cps)); let used = 0; g.font = `italic 800 ${ls}px ${F}`; g.textAlign = l.me ? 'right' : 'left'; if (l.me) { const n2 = parseInt(String(col).slice(1), 16); g.fillStyle = `rgb(${(((n2 >> 16) & 255) * 0.55 + 255 * 0.45) | 0},${(((n2 >> 8) & 255) * 0.55 + 255 * 0.45) | 0},${((n2 & 255) * 0.55 + 255 * 0.45) | 0})`; } else g.fillStyle = '#fff';
+    for (const row of l.w) { const take = Math.max(0, Math.min(row.length, nch - used)); used += row.length + 1; if (take > 0) g.fillText(row.slice(0, take), l.me ? x + bw - pad : x + pad, ly); ly += lh; } ly += 10 * k; }
+  g.restore();
 }
 /** LAST 4 LAPS / LAST LAP's figures, for a car (b) catching the one ahead (a) as it finished lap g.L: { title, heads, rows: [{ i, pos, cells }] }: the car ahead's times, the chaser's differences in s (less than nothing: gaining). */
 function tbLapTable(g) {
@@ -466,6 +534,7 @@ function tbClipDraw(g, W, H, C, gp) {
   try {
     if (gp.rpl) { const z = k * 1.6; g.font = `900 ${Math.round(15 * z)}px ${getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif'}`; const tx = 'R E P L A Y', w = g.measureText(tx).width + 24 * z, h = 30 * z; g.fillStyle = '#E10600'; g.fillRect(W - 22 * z - w, 18 * z, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(tx, W - 22 * z - w / 2, 18 * z + h / 2); return; } /* (a replay: its badge, nothing else) */
     const top = tbAt(P.top, T); if (top) { const u = T - top.t, a = Math.min(1, u / 0.3, (top.len - u) / 0.3); if (a > 0) tbCanvasTop(g, W, k, top, a); }
+    { const rd = tbAt(P.radio || [], T); if (rd) tbCanvasRadio(g, W, H, k, rd, T - rd.t); } /* (the team radio, bottom right) */
     const lw = tbClipLow(gp), u = (C.at ?? 0) - gp.at; if (lw) { const v = u - lw.from, a = Math.min(1, v / 0.3, (lw.len - v) / 0.3); if (a > 0) tbCanvasLow(g, W, H, k, lw, a, T, v); }
   } finally { g.restore(); }
 }
