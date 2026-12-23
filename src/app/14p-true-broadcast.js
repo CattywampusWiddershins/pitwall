@@ -20,7 +20,7 @@
   Everything but the replays is worked out from the race once, so going back plays it the same way again.
 */
 const TB = { on: false, plan: null, rp: null, rpl: null, done: new Set(), mode: null, wipeAt: 0 };
-const TBX = { minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, lapLen: 8, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
+const TBX = { foldBody: 1.1, fold: 1.7, minShot: 20, pre: 8, rcLen: 5.5, flLen: 5, outLen: 5, lowLen: 6.5, lapLen: 8, champLen: 10, invAfter: 30, endAfter: 6, rplWait: 30, rplLook: 240, rplGap: 15, rplOver: 0.3 };
 const tbUp = (i) => { const id = RP.idOf(i); return id ? r3Up(id) : '?'; };
 const tbFirst = (i) => { const n = dName(RP.s, RP.idOf(i)) || ''; return n.split(' ').slice(0, -1).join(' ') || n; };
 const tbCol = (i) => R3.src?.cars?.find(c => c.i === i)?.col || teamColor(RP.s, RP.idOf(i));
@@ -148,6 +148,7 @@ function tbPlanOf(rp0) {
       for (const g of segs) { if (g.b + 1.5 <= t0) continue; /* (over while the one before was on) */ const to = Math.max(g.b + 1.5, t0 + TBX.minShot); S2.push({ from: t0, to, i: g.i, why: 'after', m: null }); t0 = to; }
       S2.push({ from: t0, to: dur, i: fw.i, why: 'cool', m: null }); P.shots = S2; pfAt = Math.min(dur, Math.max(t0 + TBX.minShot, H.last + 2)); }
     P.pf = { at: pfAt, dur: PFX.dur }; P.replays = P.replays.filter(r => r.at + (r.to - r.from) < b0); P.top = P.top.filter(g => g.t + g.len <= pfAt); P.low = P.low.filter(g => g.t + g.len <= pfAt); P.champ = P.champ.filter(([a]) => a < pfAt - 4); }
+  P.coolAt = P.fin ? P.shots.find(s => s.why === 'cool')?.from ?? (P.finTo != null && P.finTo < (P.pf?.at ?? 0) ? P.finTo : null) : null; /* (the cut to a cool-down lap: the tower folds away, the user's rule) */
   return P;
 }
 /**
@@ -217,7 +218,7 @@ function tbTick() {
 function tbJump(t, then) { tbWipe(); setTimeout(() => { if (t != null && RP) { RP.T = t; R3.src?.seek(t); } then?.(); }, 380); }
 function tbWipe() { const el = R3.el?.querySelector('.tb-wipe'); if (!el) return; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); TB.wipeAt = performance.now(); }
 /** What the TV overlay shows: { tower, speed, champ, mini, times } (replaces the viewer's own picks while it's on). */
-function tbTvOn() { if (TB.open || pfOn()) return { tower: false, speed: false, champ: false, mini: false, times: false }; const P = RP?.tbPlan, T = RP?.T ?? 0; return { tower: !TB.rpl, speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
+function tbTvOn() { if (TB.open || pfOn()) return { tower: false, speed: false, champ: false, mini: false, times: false }; const P = RP?.tbPlan, T = RP?.T ?? 0; return { tower: !TB.rpl && !(tbTowerFold() >= TBX.fold), speed: false, champ: !TB.rpl && !!P?.champ.some(([a, b]) => T >= a && T < b), mini: !TB.rpl, times: false }; }
 
 function tbDraw(el, P, T) {
   let box = el.querySelector('.tb'); if (!box) { box = document.createElement('div'); box.className = 'tb'; el.querySelector('.r3-gap')?.before(box); }
@@ -445,6 +446,8 @@ function tbRaceParts(rp) {
 */
 const tbFont = () => getComputedStyle(document.body).getPropertyValue('--font-display').trim() || 'sans-serif';
 const tbFirstFont = () => getComputedStyle(document.body).getPropertyValue('--font-first').trim() || tbFont();
+/** How long since Broadcast mode (live, or in its videos) went to a cool-down lap, at race time T: s, or null before it. The tower folds away then: its rows as it opened, backwards (TBX.foldBody s), then its head (gone at TBX.fold). */
+function tbTowerFold(T = RP?.T) { if (!RP || !(tbOk() || R3.clip?.tb) || RP.pred || RP.data.meta.lapByLap) return null; const c = tbPlan(RP).coolAt; return c == null || T < c ? null : T - c; }
 /** Is the tower shut now (its head only)? Broadcast mode's, live or in its videos: from the start until the leader's into the last third of lap 1. */
 function tbTowerShut(T = RP?.T) { if (!RP || !(tbOk() || R3.clip?.tb) || RP.pred || RP.data.meta.lapByLap) return false; return T < (tbPlan(RP).shutTo || 0); }
 /** The tower's mode in a video at race time T ('int', 'gap', ...). */
