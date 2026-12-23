@@ -42,20 +42,22 @@ function noirFrame(W) {
   W.S.background = new THREE.Color(0x000000); W.S.fog.color.set(0x000000); { const f = R3.drawn.find(c => c.i === R3.focus)?.g.position, d = f ? cam.position.distanceTo(f) : 0; W.S.fog.near = 20 + d; W.S.fog.far = 150 + d; } /* (black from a little past the car, however far off it's filmed) */ W.sun.color.set(0xffffff); W.sun.intensity = 1.1; W.rim.color.set(0xff0300); W.rim.intensity = 2.6; W.hemi.intensity = 0.02; R3.R.toneMappingExposure = 1;
   { const f = R3.drawn.find(c => c.i === R3.focus)?.g.position; if (f) { const d = new THREE.Vector3(f.x - cam.position.x, 0, f.z - cam.position.z); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); W.rim.position.set(d.z * 0.85 + d.x * 0.3, 0.5, -d.x * 0.85 + d.z * 0.3).multiplyScalar(100); } } /* (the red light from the side of the car as it's seen, a little beyond it and raised: its flank glows red whichever way it's seen, and the asphalt's shine of it goes off to the side, not into the lens) */
 }
+/** Where each shot's camera is from the car it's about: [ahead, to the right, up] (m), k going 0 to 1 through the shot ('track' stands still: see noirCam). */
+const NOIR_EYE = { side: (k) => [2.6 - k * 5.2, 3.3, 0.45], front: (k) => [3.9 - k * 0.5, 1.5 + k * 0.4, 0.42], wheel: () => [1.9, 1.65, 0.3], top: (k) => [-2.4 + k * 4.8, 3.4, 5.6], flaps: (k) => [-7.2 + k * 1.2, 3.4, 1.25], rear: (k) => [-5.6, 0.3 - k * 0.6, 0.65] };
 /** The camera of one of these shots: close to the car the shot is about, moving with it. { x, y, z, l, fov, near } or null. */
 function noirCam(W, f) {
   if (typeof TY !== 'undefined' && TY.rec) return tyCam(W, TY.rec.t, f); /* (the intro's tyres, see opening-3d.js) */ const gt = gtNow(); if (gt && !gtPre()) return gtCam(W, gt); /* (the intro's circuit) */ const p = noirPart(); if (!p || !f?.g) return null; const u = noirU(p), len = Math.max(0.5, p.to - p.from), k = u / len;
   const P = f.g.position, dx = f.p?.dx ?? 1, dz = f.p?.dz ?? 0, at = (fw, rt, up) => new THREE.Vector3(P.x + dx * fw - dz * rt, P.y + up, P.z + dz * fw + dx * rt);
   const c = p.noir.cam; let e, l, fov = 38;
-  if (c === 'side') { e = at(2.6 - k * 5.2, 3.3, 0.45); l = at(0.4, 0, 0.35); }
-  else if (c === 'front') { e = at(3.9 - k * 0.5, 1.5 + k * 0.4, 0.42); l = at(0, 0, 0.36); fov = 52; } /* (close: in a battle the car ahead is only a few metres on) */
-  else if (c === 'wheel') { e = at(1.9, 1.65, 0.3); l = at(1.0 - k * 0.6, 0.55, 0.26); fov = 58; }
-  else if (c === 'top') { e = at(-2.4 + k * 4.8, 3.4, 5.6); l = at(0.3, 0, 0.2); fov = 46; }
+  if (c === 'side') { e = at(...NOIR_EYE.side(k)); l = at(0.4, 0, 0.35); }
+  else if (c === 'front') { e = at(...NOIR_EYE.front(k)); l = at(0, 0, 0.36); fov = 52; } /* (close: in a battle the car ahead is only a few metres on) */
+  else if (c === 'wheel') { e = at(...NOIR_EYE.wheel(k)); l = at(1.0 - k * 0.6, 0.55, 0.26); fov = 58; }
+  else if (c === 'top') { e = at(...NOIR_EYE.top(k)); l = at(0.3, 0, 0.2); fov = 46; }
   else if (c === 'track') { // low beside the track where the car will be in 1.35 s, standing still: the car races at it and past, the lens closing in as it comes
     const F = p.fix ||= (() => { const q = R3.src?.poses(W, RP.T - u + 1.35 * len / NOIR_REEL.len)?.get(f.i); const qx = q?.x ?? P.x + dx * 110, qz = q?.z ?? P.z + dz * 110, qdx = q?.dx ?? dx, qdz = q?.dz ?? dz; return { e: new THREE.Vector3(qx + qdz * 6.5, P.y + 0.6, qz - qdx * 6.5) }; })();
     e = F.e; l = at(1.2, 0, 0.4); const d = e.distanceTo(l); fov = Math.max(3.5, Math.min(55, 2 * Math.atan(3.6 / d) * 180 / Math.PI)); }
-  else if (c === 'flaps') { e = at(-7.2 + k * 1.2, 3.4, 1.25); l = at(-1.6, 0, 0.85); fov = 30; } /* (behind and to the side, at the rear wing's height: the flap opening against the glow) */
-  else { e = at(-5.6, 0.3 - k * 0.6, 0.65); l = at(3.5, 0, 0.3); fov = 40; }
+  else if (c === 'flaps') { e = at(...NOIR_EYE.flaps(k)); l = at(-1.6, 0, 0.85); fov = 30; } /* (behind and to the side, at the rear wing's height: the flap opening against the glow) */
+  else { e = at(...NOIR_EYE.rear(k)); l = at(3.5, 0, 0.3); fov = 40; }
   return { x: e.x, y: e.y, z: e.z, l, fov, near: 4 };
 }
 /* ---- the season's racing shots: picked, filmed once, kept ---- */
@@ -66,7 +68,7 @@ function noirCam(W, f) {
   picture at a time while the replay or the video gets ready, and kept on this PC, one set for each picture size: the
   Broadcast mode opening and the videos show the very same pictures, race after race. A new season, new shots.
 */
-const NOIR_REEL = { v: 2, len: 2.4, fps: 30, n: 8, mem: {} };
+const NOIR_REEL = { v: 3, len: 2.4, fps: 30, n: 8, mem: {} }; /* (v3: no car through the camera: every season's shots filmed again) */
 /** The season's race the shots are filmed from: the first with a recording (else the first worked out from its result). { r, key } or null. */
 function noirSource(s) {
   const L = (typeof activeRounds === 'function' ? activeRounds(s) : s.calendar).map(x => s.calendar.find(y => y.id === x.id) || x).filter(r => r && !r.off);
@@ -79,8 +81,9 @@ function noirOpen(S, i, t) { const was = S.time; S.time = () => t; try { const a
 /**
   The shots: the race's battles and passes (passes first), each a few seconds long, kept only if over all of it no two
   cars near the one it's about come within touching (their bodies, with a little room, never overlap) and none of them
-  jumps (moves further, sideways or round than a car can in a 30th of a second). Apart in the race; in its order. A 2026
-  season's has one where the car's flaps open as it's filmed.
+  jumps (moves further, sideways or round than a car can in a 30th of a second). Each filmed from a camera no other car
+  comes through, or between it and the car, at any moment (the user saw cars drive through the lens). Apart in the race;
+  in its order, the cameras taking turns where they can. A 2026 season's has one where the car's flaps open as it's filmed.
 */
 function noirPick(rp, S, W, n, aero) {
   const L = NOIR_REEL.len, dt = 1 / NOIR_REEL.fps, HL = 2.75, HW = 1.05, out = [];
@@ -98,11 +101,18 @@ function noirPick(rp, S, W, n, aero) {
     }
     return near > L * NOIR_REEL.fps * 0.5; /* (and another car close by for most of it: racing, not a car alone) */
   };
+  // the cameras no other car comes near (a metre's room round its body: nearer, it fills the picture), nor between the lens and the car, all through the shot
+  const inCar = (q, p, mL, mW) => { const dx = p.dx ?? 1, dz = p.dz ?? 0, rx = q.x - p.x, rz = q.z - p.z; return Math.abs(rx * dx + rz * dz) < HL + mL && Math.abs(-rx * dz + rz * dx) < HW + mW; };
+  const cams = (t0, i, list = [...NOIR_CAMS, 'flaps']) => { const ok = new Set(list), q0 = S.poses(W, t0 + 1.35)?.get(i), fix = q0 && { x: q0.x + (q0.dz ?? 0) * 6.5, z: q0.z - (q0.dx ?? 1) * 6.5, y: 0.6 }; if (!fix) ok.delete('track');
+    for (let t = t0; t <= t0 + L + 1e-6 && ok.size; t += dt) { const P = S.poses(W, t), f = P.get(i); if (!f) return []; const k = (t - t0) / L, dx = f.dx ?? 1, dz = f.dz ?? 0;
+      for (const c of [...ok]) { let e; if (c === 'track') e = fix; else { const [fw, rt, up] = NOIR_EYE[c](k); e = { x: f.x + dx * fw - dz * rt, z: f.z + dz * fw + dx * rt, y: up }; } if (e.y > 1.6) continue;
+        for (const [j, p] of P) { if (j === i || p.w || p.line2 || Math.hypot(p.x - e.x, p.z - e.z) > 14) continue; if (inCar(e, p, 1, 1) || [0.25, 0.5, 0.75].some(s => inCar({ x: e.x + (f.x - e.x) * s, z: e.z + (f.z - e.z) * s }, p, 0, 0))) { ok.delete(c); break; } } } }
+    return [...ok]; };
   const M = reelMoments(rp).list.filter(m => (m.kind === 'battle' || m.kind === 'pass') && m.ids.length > 1).sort((a, b) => (b.kind === 'pass') - (a.kind === 'pass') || b.score - a.score || a.t - b.t);
-  for (const m of M) { if (out.length >= n) break; for (const t of m.kind === 'pass' ? [m.t - 1.2, m.t - 1.8, m.t - 0.6] : [m.t, m.t + 1.5, m.t - 1.5]) { if (t < 5 || !out.every(o => Math.abs(o.t - t) > 40) || !clean(t, m.i)) continue; out.push({ t, i: m.i, pass: m.kind === 'pass' }); break; } }
-  out.sort((a, b) => a.t - b.t).forEach((x, k) => { x.cam = NOIR_CAMS[k % NOIR_CAMS.length]; });
+  for (const m of M) { if (out.length >= n) break; for (const t of m.kind === 'pass' ? [m.t - 1.2, m.t - 1.8, m.t - 0.6] : [m.t, m.t + 1.5, m.t - 1.5]) { if (t < 5 || !out.every(o => Math.abs(o.t - t) > 40) || !clean(t, m.i)) continue; const ok = cams(t, m.i, NOIR_CAMS); if (!ok.length) continue; out.push({ t, i: m.i, pass: m.kind === 'pass', ok }); break; } }
+  { const used = {}; out.sort((a, b) => a.t - b.t).forEach((x, k) => { const want = NOIR_CAMS[k % NOIR_CAMS.length], prev = out[k - 1]?.cam; const nxt = NOIR_CAMS[(k + 1) % NOIR_CAMS.length]; x.cam = x.ok.includes(want) ? want : x.ok.filter(c => c !== prev).sort((a, b) => (a === nxt) - (b === nxt) || (used[a] || 0) - (used[b] || 0))[0] || x.ok[0]; used[x.cam] = (used[x.cam] || 0) + 1; }); } /* (the cameras in turn, another that's clear where that one isn't: not the last shot's, nor the next one's if it can be helped) */
   if (aero && out.length) { // the flaps: one of these where they open early in the shot, else another moment where they do
-    const opens = (t, i) => !noirOpen(S, i, t + 0.25) && noirOpen(S, i, t + 1.1);
+    const opens = (t, i) => !noirOpen(S, i, t + 0.25) && noirOpen(S, i, t + 1.1) && cams(t, i, ['flaps']).length > 0;
     let x = out.find(o => opens(o.t, o.i)); if (!x) for (const m of M) { const near = out.findIndex(o => Math.abs(o.t - m.t) < 40); for (let t = m.t - 6; t < m.t + 6 && !x; t += 0.25) if (opens(t, m.i) && clean(t, m.i)) x = { t, i: m.i }; if (x) { if (near >= 0) out[near] = x; else out[out.length - 1] = x; break; } }
     if (x) { x.cam = 'flaps'; out.sort((a, b) => a.t - b.t); }
   }
