@@ -18,6 +18,7 @@ const path = require('path');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
 const { readErp, fragOf, lz4Block, bc3Decode, half2float } = require('./helmet-editor').lib;
 const SW = require('./swofty'); // (add-ons installed with the SWOFTY launcher: older seasons' suits)
+const FD = require('./face-data'); // (the player's own face, made from a video: see face-data.js)
 
 const HEADS = 'animation_package/scenes/cinematics/drivers/heads', HAIR = 'animation_package/scenes/cinematics/drivers/morph_poses';
 const TROPHIES = 'environment_package/core_assets/objects/gen_trophies_agdescs';
@@ -170,7 +171,10 @@ function build(game, spec) {
   const who = spec.head || 'male_ls144'; const suit = spec.suit;
   // (a suit's name: the team's, 'cs16-mercedes', or a driver's own, 'cs22-ferrari_charles_leclerc', on the team's)
   const SF = suit ? SW.suitFiles(suit) : null; if (suit && !SF) throw new Error('No such suit'); const tsuit = SF?.team || null;
-  const H = at(`${HEADS}/${who}.erp`), M = helmet ? null : at(`${HAIR}/${who}.erp`, false);
+  // the player's own face (spec.faceDir), when it is made on this head: its skin takes the face's shape and everything on it
+  // (eyes, lashes, teeth, cap) moves with the skin round it; its hair can be another head's (spec.faceHair, else the face's own choice)
+  const faced = (() => { if (helmet || !spec.faceDir) return null; const F = FD.loadFace(spec.faceDir); return F && F.base === who ? F : null; })(), hairOf = faced ? spec.faceHair || faced.hair || who : who;
+  const H = at(`${HEADS}/${who}.erp`), M = helmet ? null : at(`${HAIR}/${hairOf}.erp`, false);
   const S = suit ? at(SF.base) : at('livery_package/tier_common_suit.erp');
   const own = SF?.own ? at(SF.own, false) : suit && !helmet ? at(`character_package/drivers/male/${suit}_${who}/${who}.erp`, false) : null, ow = SF?.who || who;
   const X = helmet ? at('livery_package/unassigned/unassigned_livery17/unassigned_livery17_helmet.erp') : null;
@@ -185,6 +189,7 @@ function build(game, spec) {
   const faces = from.face && !helmet ? at(`animation_package/scenes/cinematics/drivers/morph_poses/${who}.erp`, false) : null; const fr = faces?.E.res.find(x => x.type === 'AnimClip' && x.id.endsWith('clip=' + from.face));
   const face = fr ? stance(frag(faces, fr, 0), frag(faces, fr, 1)) : { P: {}, Q: {} };
   const out = { parts: [], tex: {}, mats: {} }, bins = []; let off = 0, rim = null;
+  let skin = null;
   // moving (a parc fermé driver, spec.anim): each part in its rest shape with what bones it hangs on, and every frame's
   // bones (see out.anim below) for the 3D view to move it; bone 0 stands still
   const anim = !!spec.anim && !!from.world, skels = [], gids = new Map(), used = [[-1, -1]];
@@ -209,6 +214,22 @@ function build(game, spec) {
     const vb = (k) => vbs[k] ||= (() => { const r = res(A, idf + '?lod=all&vb=' + k); return { st: frag(A, r, 0).readUInt32LE(4), d: frag(A, r, 1) }; })();
     const ir = res(A, idf + '?lod=all&ib=0'), ib = frag(A, ir, 1), i4 = frag(A, ir, 0).readUInt32LE(4) === 4;
     const seen = new Set(), some = only?.({ m, n, txt, nb, vb, list, ib, i4 });
+    if (faced && A === H && !skin) for (let k = 0; k < n; k++) { // (the face's base: its skin as it was, and as it is now)
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s = nb + u(12); if (txt.slice(s, txt.indexOf('\0', s)) !== 'head_cutscene') continue;
+      const B = vb(list[u(14)]), nV = B.d.length / 12; if (nV !== faced.nV) break; const P0 = new Float32Array(nV * 3); for (let i = 0; i < nV * 3; i++) P0[i] = B.d.readFloatLE(i * 4);
+      const tri = new Uint32Array(u(4)); for (let i = 0; i < u(4); i++) tri[i] = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5);
+      const N0 = FD.normals(P0, tri), N1 = FD.normals(faced.P, tri), move = FD.mover(P0, faced.P, 0.008), fine = FD.mover(P0, faced.P, 0.004), wide = FD.mover(P0, faced.P, 0.015, N0); let eyes0 = null;
+      // another head's hair: that head's skin matched to this one's through the texture layout they share, then moved as it goes
+      const hairMove = hairOf === who ? wide : (() => { const X = skinOf(at(`${HEADS}/${hairOf}.erp`, false)), R = skinOf(H); if (!X || !R) return wide; const loc = FD.uvLocator(R.U, R.T), XN = FD.normals(X.P, X.T), a = [], b = [], an = [];
+        for (let j = 0; j < X.P.length / 3; j++) { const hs = loc(X.U[j * 2], X.U[j * 2 + 1]); if (!hs.length) continue; let h = hs[0], bd = 1e9; if (hs.length > 1) for (const q of hs) { let d = 0; for (let c = 0; c < 3; c++) d += (R.P[q[0] * 3 + c] * q[3] + R.P[q[1] * 3 + c] * q[4] + R.P[q[2] * 3 + c] * q[5] - X.P[j * 3 + c]) ** 2; if (d < bd) { bd = d; h = q; } }
+          for (let c = 0; c < 3; c++) { a.push(X.P[j * 3 + c]); an.push(XN[j * 3 + c]); b.push(faced.P[R.ids[h[0]] * 3 + c] * h[3] + faced.P[R.ids[h[1]] * 3 + c] * h[4] + faced.P[R.ids[h[2]] * 3 + c] * h[5]); } }
+        return a.length ? FD.mover(new Float32Array(a), new Float32Array(b), 0.015, new Float32Array(an)) : wide; })();
+      skin = { P: B, at(A2, nm, Pb, v, px, py, pz, nx, ny, nz) {
+        if (A2 !== M && nm === 'head_cutscene' && Pb === B) { const q = v * 3, a = nx + N1[q] - N0[q], b = ny + N1[q + 1] - N0[q + 1], c = nz + N1[q + 2] - N0[q + 2], l = Math.hypot(a, b, c) || 1; return [faced.P[q], faced.P[q + 1], faced.P[q + 2], a / l, b / l, c / l]; }
+        if (A2 !== M && nm === 'eyes') { eyes0 ||= FD.eyeMiddles(Pb.d); const e = px > 0 ? 0 : 1; return [px + faced.eyes[e][0] - eyes0[e][0], py + faced.eyes[e][1] - eyes0[e][1], pz + faced.eyes[e][2] - eyes0[e][2], nx, ny, nz]; }
+        const [x, y, z] = (A2 === M ? hairMove : /lashes|eye_shadow/.test(nm) ? fine : /mouth|teeth/.test(nm) ? move : wide)(px, py, pz); return [x, y, z, nx, ny, nz]; } };
+      break;
+    }
     for (let k = 0; k < n; k++) {
       if (some && !some.includes(k)) continue;
       const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4); const s = nb + u(12), nm = txt.slice(s, txt.indexOf('\0', s));
@@ -221,7 +242,8 @@ function build(game, spec) {
         const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v);
         if (j == null) {
           j = map.size; map.set(v, j); const h = (B, c) => half2float(B.d.readUInt16LE(v * B.st + c * 2));
-          const px = P.d.readFloatLE(v * 12), py = P.d.readFloatLE(v * 12 + 4), pz = P.d.readFloatLE(v * 12 + 8), nx = h(No, 0), ny = h(No, 1), nz = h(No, 2), tx = h(Ta, 0), ty = h(Ta, 1), tz = h(Ta, 2);
+          let px = P.d.readFloatLE(v * 12), py = P.d.readFloatLE(v * 12 + 4), pz = P.d.readFloatLE(v * 12 + 8), nx = h(No, 0), ny = h(No, 1), nz = h(No, 2); const tx = h(Ta, 0), ty = h(Ta, 1), tz = h(Ta, 2);
+          if (skin && (A === H || A === M)) [px, py, pz, nx, ny, nz] = skin.at(A, nm, P, v, px, py, pz, nx, ny, nz);
           if (si >= 0) { // (moving: its four strongest bones, their shares adding up to one; little or none, it stands still)
             const inf = []; for (const [J, We] of jw) for (let c = 0; c < 4; c++) { const w = We.d[v * 4 + c] / 255; if (!w) continue; const jn = joint(J.st === 8 ? J.d.readUInt16LE(v * 8 + c * 2) : J.d[v * 4 + c]); if (!K[jn]) continue; inf.push([gid(jn), w]); }
             inf.sort((a, b) => b[1] - a[1]); inf.length = Math.min(4, inf.length); const sw = inf.reduce((a, x) => a + x[1], 0);
@@ -274,6 +296,19 @@ function build(game, spec) {
 
   const rig = H.E.res.find(x => x.type === 'GfxMeshRes' && /_rig_head_morph_v1(_malerig)?\.idf\?lod=0&mesh$/.test(x.id)); if (!rig) throw new Error('No head in ' + who);
   const before = out.parts.length;
+  /** A head's skin (head_cutscene, else head): places, texture layout places, triangles (of P's places) and which of the buffer's each place is */
+  function skinOf(A) {
+    const r0 = A && A.E.res.find(x => x.type === 'GfxMeshRes' && /_rig_head_morph_v1(_malerig)?\.idf\?lod=0&mesh$/.test(x.id)); if (!r0) return null; const idf = r0.id.split('/').pop().split('?')[0];
+    const m = frag(A, res(A, idf + '?lod=0&mesh'), 0), n = m.readUInt32LE(0), txt = m.toString('latin1'), nb = txt.indexOf('&ib=0\0') + 6, list = (txt.match(/eaid:\/\/[^\0]+/g) || []).map(s => +((s.match(/vb=(\d+)/) || [])[1] ?? -1));
+    const vb = (k) => { const r = res(A, idf + '?lod=all&vb=' + k); return { st: frag(A, r, 0).readUInt32LE(4), d: frag(A, r, 1) }; }, ir = res(A, idf + '?lod=all&ib=0'), ib = frag(A, ir, 1), i4 = frag(A, ir, 0).readUInt32LE(4) === 4;
+    for (const want of ['head_cutscene', 'head']) for (let k = 0; k < n; k++) {
+      const u = (i) => m.readUInt32LE(76 + k * 88 + i * 4), s = nb + u(12); if (txt.slice(s, txt.indexOf('\0', s)) !== want) continue;
+      const Pb = vb(list[u(14)]), Ub = vb(list[u(17)]), map = new Map(), T = new Uint32Array(u(4)), P = [], U = [], ids = [];
+      for (let i = 0; i < u(4); i++) { const v = (i4 ? ib.readUInt32LE((u(3) + i) * 4) : ib.readUInt16LE((u(3) + i) * 2)) + u(5); let j = map.get(v); if (j == null) { j = map.size; map.set(v, j); ids.push(v); P.push(Pb.d.readFloatLE(v * 12), Pb.d.readFloatLE(v * 12 + 4), Pb.d.readFloatLE(v * 12 + 8)); U.push(half2float(Ub.d.readUInt16LE(v * Ub.st)), half2float(Ub.d.readUInt16LE(v * Ub.st + 2))); } T[i] = j; }
+      return { P: new Float32Array(P), U: new Float32Array(U), T, ids };
+    }
+    return null;
+  }
   part(H, rig.id.split('/').pop().split('?')[0], helmet ? ['head_cutscene', 'undershirt'] : ['eyes', 'mouth', 'head_cutscene', 'undershirt', 'lashes', 'eye_shadow'], helmet ? () => 'balaclava' : null);
   // (a few, Sainz and most of the legends among them, only have the plain head)
   if (!helmet && !out.parts.slice(before).some(p => p.name === 'head_cutscene')) part(H, rig.id.split('/').pop().split('?')[0], ['head'], () => 'head_cutscene');
@@ -310,8 +345,12 @@ function build(game, spec) {
   for (const k of [...(helmet ? [] : ['head_cutscene', 'hair', 'lashes', 'eye', 'teeth', 'undershirt', ...(spec.cap ? ['cap'] : [])]), 'livery_v2', ...(suit ? ['boots', 'suit_attachments', 'livery_v2_logo'] : [])]) for (const t of out.mats[k] || []) if ((/_(d|n|m|da)$/.test(t) || (k === 'head_cutscene' && /_head_s$/.test(t))) && !/^blank|crease|detail|fabric|charname_(livery|boots|suit)/.test(t)) need.add(t);
   if (!helmet) for (const t of out.mats.eye_shadow || []) need.add(t);
   if (cup) { out.cup = {}; for (const [k, t] of Object.entries(out.mats)) if (k.startsWith('trophy_')) { out.cup[/_main_a$/.test(k) ? 'trophy' : /_detail_a$/.test(k) ? 'trophy_plate' : 'trophy_ribbon'] = t; for (const x of t) if (/_[dn]$/.test(x)) need.add(x); } }
+  if (skin) for (const t of out.mats.head_cutscene || []) if (/_head_d$/.test(t)) { const T = faced.tex(); out.tex[t] = { fmt: 'rgba', w: T.w, h: T.h, b: pack(Buffer.from(T.data)) }; } // (the face's own colours)
   for (const t of need) texture(t, /_head_s$/.test(t) ? 1024 : 2048); // (how shiny the head is: needn't be sharp)
   if (M) { out.hair = matVals(M, 'hair'); out.facial = matVals(M, 'facial_hair'); }
+  if (skin && M && (spec.faceHairColour || faced.hairColour)) { const c = spec.faceHairColour || faced.hairColour, K = ['me_MatBaseColour', 'me_MatBaseColour1', 'me_MatBaseColour2'];
+    // (the player's own hair colour: three given, those; one, the lightest, and the hair's other two as much darker as they were)
+    if (c.length >= 3) K.forEach((k, i) => { out.hair = { ...out.hair, [k]: c[i] }; }); else { const lum = (x) => Array.isArray(x) ? 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2] : 0, L = K.map(k => lum(out.hair?.[k])), mx = Math.max(...L) || 1; out.hair = { ...out.hair }; K.forEach((k, i) => { out.hair[k] = c[0].map(x => x * (L[i] || mx) / mx); }); } }
   if (spec.cap && !helmet && !capped && !CS) out.capPaint = true;
   out.bin = new Uint8Array(off); let o = 0; for (const b of bins) { out.bin.set(b, o); o += b.length; }
   return out;
@@ -357,8 +396,8 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     options() { const game = findGame(); if (!game) return { ok: false, needGame: true }; return { ok: true, ...options(game) }; },
     async model(spec) {
       const game = findGame(); if (!game) return { ok: false, needGame: true };
-      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim };
-      if ([s.head, s.suit, s.design, s.trophy, ...s.caps].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
+      const s = { head: spec?.head || null, suit: spec?.suit || null, design: spec?.design || null, pose: spec?.pose, cap: !!spec?.cap, caps: Array.isArray(spec?.caps) ? spec.caps.slice(0, 8) : [], trophy: spec?.trophy || null, anim: !!spec?.anim, faceDir: spec?.face ? FD.faceDir(dataDir()) : null, faceHair: spec?.faceHair || null, faceHairColour: Array.isArray(spec?.faceHairColour) && spec.faceHairColour.length <= 3 && spec.faceHairColour.every(c => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) ? spec.faceHairColour : null };
+      if ([s.head, s.suit, s.design, s.trophy, s.faceHair, ...s.caps].some(x => x && !okName(x)) || !/^[\w-]+(\.\w+)?$/.test(s.pose)) return { ok: false, error: 'Bad request' };
       try { return { ok: true, ...await ask(game, s) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
     },
     /** A finished picture, as bytes, or null. */

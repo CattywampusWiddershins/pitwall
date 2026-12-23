@@ -66,3 +66,25 @@ colours there, brought to the new ones nearby.
 
 - The normal map (fine skin detail), the expression shapes and the hair or beard of the game head.
 - Only the textures of the face and its head are written.
+
+## 4. Your face from a video (in the app)
+
+The second way: a phone video of you turning round, fitted to a shape model of the game's heads, painted from the video and
+drawn by Pitwall's own driver models. Your photos and video stay outside the repository.
+
+1. Face points: the app's `src/face-worker.js` runs MediaPipe's face landmarker (Apache-2.0, `src/lib/mediapipe`, not in
+   the installer yet) on frames of the video: 478 points each.
+2. `node model.js model.bin` builds the shape model: every male game head put on male_ls766's mesh through the shared
+   texture layout, and the main ways they differ.
+3. `node points.js render <dir>` and `embed` find where each face point lies on a head, for each way the head is turned
+   (the face's outline moves as it turns).
+4. `node fit-me.js <points.json> model.bin embed.json fit.json 650` fits the shape and a camera for each frame. Frames that
+   fit badly are dropped. `fit-test.js` checks the fit on game heads left out of the model: about 1.7 to 2.3 mm.
+5. `node bake.js fit.json <frames> <out> 2048 --points <points.json> --wb r,g,b --level 0.65 --flat 0.6 --tame 0.75
+   --hair-from <head>` paints the skin. It nudges each frame onto its face points, white-balances, leaves out shine, takes
+   out the room's light and brings it to the game skin's brightness. It paints the scalp as the chosen hair's head does.
+6. The face goes in the data folder's `face/`: `face.json` { base, nV, hair, hairColour }, `face.bin` (the fitted shape),
+   `head_d.png`. `driver-models.js` puts it on the base head when asked (`face: true`). Eyes, lashes, teeth and cap move
+   with the skin. Another head's hair is matched through the texture layout, kept as far out from the skin as it was, and
+   tinted (`hairColour`).
+7. `preview.js` draws the painted head beside the video from the same cameras.

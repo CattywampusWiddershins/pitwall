@@ -33,6 +33,7 @@
       "engineer.js",
       "helmet-editor.js",
       "driver-models.js",
+      "face-data.js",
       "parc-ferme.js",
       "replay-3d.js",
       "real-laps.js",
@@ -41,6 +42,8 @@
       "overlay-preload.js",
       "src/**/*",
       "!src/_test*",
+      "!src/lib/mediapipe/**",
+      "!src/face-worker.js",
       "package.json",
       "build/icon.png",
       "build/Pitwall.apk"

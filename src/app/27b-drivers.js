@@ -282,7 +282,7 @@ function dmRenderer() {
 const dmTurn = (M, kind) => { const t = dmTurned(M.pose, kind); return t != null ? t * Math.PI / 180 : -M.look * (kind === 'head' ? 0.9 : 0.8); };
 /** Reads a driver and builds the scene: { scene, G (what turns), top, dispose }. */
 async function dmModel(sp) {
-  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
+  const R = dmRenderer(); const J = await dmApi().model({ head: sp.head, suit: sp.suit, design: sp.design, pose: sp.pose, cap: !!sp.cap, caps: sp.caps || [], trophy: sp.trophy || null, anim: !!sp.anim, face: !!sp.face, faceHair: sp.faceHair || null, faceHairColour: sp.faceHairColour || null }); if (!J?.ok) throw new Error(J?.error || 'Couldn’t read the driver from F1 25.');
   const bin = J.bin.byteOffset % 4 ? J.bin.slice() : J.bin, B = bin.buffer, o0 = bin.byteOffset; const gone = [], tx = {}; const at = (T, q) => new T(B, o0 + q[0], q[1] / T.BYTES_PER_ELEMENT);
   const CT = { bc1: THREE.RGBA_S3TC_DXT1_Format, bc3: THREE.RGBA_S3TC_DXT5_Format, bc7: THREE.RGBA_BPTC_Format };
   const T = (n, srgb = false) => {
@@ -350,6 +350,8 @@ async function dmModel(sp) {
     if (sk && p.bi) { g.setAttribute('skinIndex', new THREE.BufferAttribute(at(Uint16Array, p.bi), 4)); g.setAttribute('skinWeight', F(p.bw, 4)); }
     dmGraded(m);
     const o = mesh(g, m, p); o.name = p.name; o.castShadow = !/lash|logo|badge|eye_sh/.test(p.name); o.receiveShadow = true; G.add(o);
+    // (hair's shadow from its strands, not the whole cards they're drawn on: the studio's own pictures set theirs, see dmStudio)
+    if (p.name === 'hair' && m.map && !m.transparent) { const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: 0.38 }); gone.push(d); o.customDepthMaterial = d; }
     if (p.name === 'hair') { const m2 = hair(true); m2.userData.dm = 'hair'; dmGraded(m2); gone.push(m2); const o2 = mesh(g, m2, p); o2.receiveShadow = true; o2.renderOrder = 5; G.add(o2); }
     if (sp.head && /^(eyes|hair|head_cutscene)$/.test(p.name)) { g.computeBoundingBox(); box[p.name] = (box[p.name] || new THREE.Box3()).union(g.boundingBox); }
     if (p.name === (sp.head ? 'head_cutscene' : 'helmet')) { g.computeBoundingBox(); const b = g.boundingBox; top = b.max.y + (sp.head ? 0.015 : 0); hx = (b.min.x + b.max.x) / 2; hz = (b.min.z + b.max.z) / 2; }
