@@ -13,7 +13,7 @@ function closestOnTri(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {
 /** A mesh to ask for its nearest point: P (xyz), T (triangles). near(x,y,z) gives { t, b: [u,v,w], d2, p } */
 function grid(P, T) {
   let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) { mn[c] = Math.min(mn[c], P[i + c]); mx[c] = Math.max(mx[c], P[i + c]); }
-  const diag = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]), cs = diag / 48, nx = Math.ceil((mx[0] - mn[0]) / cs) + 1, ny = Math.ceil((mx[1] - mn[1]) / cs) + 1, nz = Math.ceil((mx[2] - mn[2]) / cs) + 1;
+  const diag = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]), cs = diag / Math.max(48, Math.round(Math.sqrt(T.length / 3) / 2)) /* (finer for a big mesh) */, nx = Math.ceil((mx[0] - mn[0]) / cs) + 1, ny = Math.ceil((mx[1] - mn[1]) / cs) + 1, nz = Math.ceil((mx[2] - mn[2]) / cs) + 1;
   const cell = new Map(), key = (i, j, k) => (i * ny + j) * nz + k, ci = (v, c) => Math.max(0, Math.min([nx, ny, nz][c] - 1, Math.floor((v - mn[c]) / cs)));
   for (let t = 0; t < T.length / 3; t++) { const a = T[t * 3] * 3, b = T[t * 3 + 1] * 3, c = T[t * 3 + 2] * 3; const lo = [0, 1, 2].map(q => ci(Math.min(P[a + q], P[b + q], P[c + q]), q)), hi = [0, 1, 2].map(q => ci(Math.max(P[a + q], P[b + q], P[c + q]), q));
     for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) { const K = key(i, j, k); let L = cell.get(K); if (!L) cell.set(K, L = []); L.push(t); } }
@@ -22,14 +22,15 @@ function grid(P, T) {
     qn++; const I = ci(x, 0), J = ci(y, 1), K = ci(z, 2); let best = null, bd = Infinity;
     for (let r = 0; r <= Math.ceil(maxR / cs) + 1; r++) {
       if (best && (r - 1) * cs > Math.sqrt(bd)) break;
-      for (let i = I - r; i <= I + r; i++) for (let j = J - r; j <= J + r; j++) for (let k = K - r; k <= K + r; k++) {
-        if (Math.max(Math.abs(i - I), Math.abs(j - J), Math.abs(k - K)) !== r || i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
+      for (let i = Math.max(0, I - r); i <= Math.min(nx - 1, I + r); i++) for (let j = Math.max(0, J - r); j <= Math.min(ny - 1, J + r); j++) { const side = Math.abs(i - I) === r || Math.abs(j - J) === r; /* (only the cells of this ring's shell) */
+        for (let k = K - r; k <= K + r; k += side || r === 0 ? 1 : 2 * r) {
+        if (k < 0 || k >= nz) continue;
         const L = cell.get(key(i, j, k)); if (!L) continue;
         for (const t of L) { if (mark[t] === qn) continue; mark[t] = qn; if (ok && !ok(t)) continue; const a = T[t * 3] * 3, b = T[t * 3 + 1] * 3, c = T[t * 3 + 2] * 3;
           const w = closestOnTri(x, y, z, P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]);
           const qx = w[0] * P[a] + w[1] * P[b] + w[2] * P[c], qy = w[0] * P[a + 1] + w[1] * P[b + 1] + w[2] * P[c + 1], qz = w[0] * P[a + 2] + w[1] * P[b + 2] + w[2] * P[c + 2], d = (qx - x) ** 2 + (qy - y) ** 2 + (qz - z) ** 2;
           if (d < bd) { bd = d; best = { t, b: w, d2: d, p: [qx, qy, qz] }; } }
-      }
+      } }
     }
     return best;
   }
@@ -38,6 +39,17 @@ function grid(P, T) {
   /** the nearest point on a triangle facing within about 70 degrees of n */
   const nearFacing = (x, y, z, n, maxR) => near(x, y, z, maxR, (t) => FN[t * 3] * n[0] + FN[t * 3 + 1] * n[1] + FN[t * 3 + 2] * n[2] > 0.34);
   return { near, nearFacing, FN, diag, mn, mx };
+}
+/** Points to ask for the nearest one (a k-d tree): P (xyz). near(x, y, z) gives { i, d2 }; quick however far away the question is */
+function kdtree(P) {
+  const n = P.length / 3, ix = new Int32Array(n).map((_, i) => i), node = [];
+  const build = (lo, hi, d) => { if (hi - lo <= 8) return { lo, hi }; const m = (lo + hi) >> 1, s = ix.subarray(lo, hi), sorted = Array.from(s).sort((a, b) => P[a * 3 + d] - P[b * 3 + d]); s.set(sorted); return { d, v: P[ix[m] * 3 + d], l: build(lo, m, (d + 1) % 3), r: build(m, hi, (d + 1) % 3) }; };
+  const root = build(0, n, 0);
+  function near(x, y, z) { const q = [x, y, z]; let bi = -1, bd = Infinity;
+    const go = (N) => { if (N.lo != null) { for (let k = N.lo; k < N.hi; k++) { const i = ix[k], d = (P[i * 3] - x) ** 2 + (P[i * 3 + 1] - y) ** 2 + (P[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; bi = i; } } return; }
+      const o = q[N.d] - N.v, a = o < 0 ? N.l : N.r, b = o < 0 ? N.r : N.l; go(a); if (o * o < bd) go(b); };
+    go(root); return { i: bi, d2: bd, p: [P[bi * 3], P[bi * 3 + 1], P[bi * 3 + 2]] }; }
+  return { near };
 }
 /** The similarity (scale, rotation, move) that best takes the points A onto B (Umeyama): { s, R (row major 3x3), t } */
 function similarity(A, B) {
@@ -94,4 +106,31 @@ function render(parts, { w = 480, h = 600, a = 0, at = [0, 1.585, 0], dist = 0.5
 function sideBySide(L, gap = 8) { const h = L[0].h, w = L.reduce((a, x) => a + x.w, 0) + gap * (L.length - 1), px = Buffer.alloc(w * h * 4, 255); let ox = 0; for (const I of L) { for (let y = 0; y < h; y++) I.px.copy(px, (y * w + ox) * 4, y * I.w * 4, (y + 1) * I.w * 4); ox += I.w + gap; } return { w, h, px }; }
 /** Vertex normals, welded where vertices share a place (so seams stay smooth) */
 function normals(P, T) { const n = P.length / 3, key = new Map(), id = new Int32Array(n); for (let i = 0; i < n; i++) { const k = Math.round(P[i * 3] * 1e5) + "," + Math.round(P[i * 3 + 1] * 1e5) + "," + Math.round(P[i * 3 + 2] * 1e5); let g = key.get(k); if (g == null) key.set(k, g = key.size); id[i] = g; } const G = new Float64Array(key.size * 3); for (let t = 0; t < T.length; t += 3) { const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3, e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], N = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; for (const v of [T[t], T[t + 1], T[t + 2]]) for (let q = 0; q < 3; q++) G[id[v] * 3 + q] += N[q]; } const O = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const g = id[i] * 3, l = Math.hypot(G[g], G[g + 1], G[g + 2]) || 1; for (let q = 0; q < 3; q++) O[i * 3 + q] = G[g + q] / l; } return { N: O, id, groups: key.size }; }
-module.exports = { normals, closestOnTri, grid, similarity, apply, invert, compose, sample, render, sideBySide };
+/** How curved the surface is at each vertex (the way the normal points: plus for a hollow, minus for a bump), from its neighbours */
+function curvature(P, T) {
+  const g = normals(P, T), id = g.id, nG = g.groups, sum = new Float64Array(nG * 3), d2 = new Float64Array(nG), cnt = new Float64Array(nG), rep = new Int32Array(nG).fill(-1); for (let i = 0; i < id.length; i++) if (rep[id[i]] < 0) rep[id[i]] = i;
+  for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const a = T[t + k], b = T[t + (k + 1) % 3]; for (const [x, y] of [[a, b], [b, a]]) { const gx = id[x]; for (let c = 0; c < 3; c++) sum[gx * 3 + c] += P[y * 3 + c]; d2[gx] += (P[y * 3] - P[x * 3]) ** 2 + (P[y * 3 + 1] - P[x * 3 + 1]) ** 2 + (P[y * 3 + 2] - P[x * 3 + 2]) ** 2; cnt[gx]++; } }
+  const H = new Float32Array(id.length); let out = 0; const mid = [0, 1, 2].map(c => { let s = 0; for (let i = 0; i < P.length / 3; i++) s += P[i * 3 + c]; return s / (P.length / 3); });
+  for (let i = 0; i < id.length; i++) { const q = id[i], n = cnt[q]; if (!n) continue; const L = [0, 1, 2].map(c => sum[q * 3 + c] / n - P[i * 3 + c]); H[i] = 2 * (L[0] * g.N[i * 3] + L[1] * g.N[i * 3 + 1] + L[2] * g.N[i * 3 + 2]) / (d2[q] / n); out += (P[i * 3] - mid[0]) * g.N[i * 3] + (P[i * 3 + 1] - mid[1]) * g.N[i * 3 + 1] + (P[i * 3 + 2] - mid[2]) * g.N[i * 3 + 2]; }
+  if (out < 0) for (let i = 0; i < H.length; i++) H[i] = -H[i]; /* (a mesh wound the other way round) */
+  return H;
+}
+/** The sphere best through some points (least squares): { c, r } */
+function sphereFit(pts) {
+  /* |p|^2 = 2 p.c + (r^2 - |c|^2): linear in c and k; the normal equations solved (4 x 4) */
+  const M = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], b = [0, 0, 0, 0];
+  for (const p of pts) { const row = [2 * p[0], 2 * p[1], 2 * p[2], 1], y = p[0] ** 2 + p[1] ** 2 + p[2] ** 2; for (let i = 0; i < 4; i++) { b[i] += row[i] * y; for (let j = 0; j < 4; j++) M[i][j] += row[i] * row[j]; } }
+  for (let i = 0; i < 4; i++) { let p = i; for (let k = i + 1; k < 4; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k; [M[i], M[p]] = [M[p], M[i]]; [b[i], b[p]] = [b[p], b[i]];
+    for (let k = 0; k < 4; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 4; j++) M[k][j] -= f * M[i][j]; b[k] -= f * b[i]; } }
+  const x = b.map((v, i) => v / M[i][i]), c = [x[0], x[1], x[2]]; return { c, r: Math.sqrt(Math.max(0, x[3] + c[0] ** 2 + c[1] ** 2 + c[2] ** 2)) };
+}
+/** A displacement (per place, xyz) smoothed over the surface: each the gaussian-weighted mean of those within 2.5 sigma of it */
+function smoothNear(P, D, sigma, keep) {
+  const n = P.length / 3, cs = sigma * 2.5, cell = new Map(), key = (x, y, z) => Math.floor(x / cs) + ',' + Math.floor(y / cs) + ',' + Math.floor(z / cs), out = new Float32Array(D);
+  for (let i = 0; i < n; i++) { const k = key(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); let L = cell.get(k); if (!L) cell.set(k, L = []); L.push(i); }
+  for (let i = 0; i < n; i++) { if (keep && !keep(i)) continue; const cx = Math.floor(P[i * 3] / cs), cy = Math.floor(P[i * 3 + 1] / cs), cz = Math.floor(P[i * 3 + 2] / cs), s = [0, 0, 0]; let sw = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const L = cell.get((cx + a) + ',' + (cy + b) + ',' + (cz + c)); if (!L) continue; for (const j of L) { const d2 = (P[j * 3] - P[i * 3]) ** 2 + (P[j * 3 + 1] - P[i * 3 + 1]) ** 2 + (P[j * 3 + 2] - P[i * 3 + 2]) ** 2; if (d2 > cs * cs) continue; const w = Math.exp(-d2 / (2 * sigma * sigma)); for (let k = 0; k < 3; k++) s[k] += w * D[j * 3 + k]; sw += w; } }
+    for (let k = 0; k < 3; k++) out[i * 3 + k] = s[k] / sw; }
+  return out;
+}
+module.exports = { normals, curvature, sphereFit, smoothNear, closestOnTri, grid, kdtree, similarity, apply, invert, compose, sample, render, sideBySide };
