@@ -535,7 +535,7 @@ function edLib() {
     box.innerHTML = `<input class="he-search" id="ed-q" placeholder="Search shapes (stripe, star, flag…)" value="${edEsc(ED.q || '')}">` + cats.map(c => { const list = ED_SHAPES.filter(s => s.cat === c && (!q || (s.name + ' ' + s.cat).toLowerCase().includes(q))); if (!list.length) return '';
       return `<div class="he-group"><span class="label">${edEsc(c)}</span><span class="muted he-small">${list.length}</span></div><div class="he-grid">${list.map(s => { const sv = edShapeSvg({ shape: s.id, colors: ['#E7ECF5', '#8B97AF', '#E10600'] }); return `<button class="he-tile" draggable="true" data-add="shape" data-shape="${s.id}" title="${edEsc(s.name)}">${sv.svg.replace(/width="\d+" height="\d+"/, '')}</button>`; }).join('')}</div>`; }).join('');
   } else if (ED.lib === 'text') {
-    const t = ED.text ||= { str: 'JORDAAN 21', font: 'Bahnschrift', fill: '#111111', outline: '#ffffff', ow: 0, sp: 2, sl: 0, bold: true, italic: false };
+    const t = ED.text ||= { str: 'YOUR TEXT', font: 'Bahnschrift', fill: '#111111', outline: '#ffffff', ow: 0, sp: 2, sl: 0, bold: true, italic: false };
     box.innerHTML = `<div class="he-tc">${edTextForm(t, 'tt')}<button class="btn primary he-wide" data-ed="add-text">Add to helmet</button><div class="muted he-small">The text becomes one sticker: size it, turn it and mirror it like any other. Select it later to change the words or the font.</div></div>`;
     edTextPreview();
   } else if (ED.lib === 'custom') {
