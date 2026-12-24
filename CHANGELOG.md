@@ -2,6 +2,10 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.42.1
+
+- Editor: a text sticker starts as "YOUR TEXT". Designs you've saved keep their own text.
+
 ## 8.42.0
 
 - Your own face on your driver (dev mode): Editor → Drivers → Face → You makes a 3D face from a video of you turning round slowly.
