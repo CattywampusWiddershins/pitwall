@@ -173,7 +173,7 @@ function dmOptions() {
     DM.optWait = null; if (!r?.ok) { DM.err = r; return null; }
     r.old ||= {}; r.byName = {}; r.oldBy = {}; for (const h of r.heads) if (!dmIsMade(h) && !r.old[h]) r.byName[dmPlain(h.replace(/_malerig$/, '').replace(/-jr$/, 'jr'))] = h;
     for (const [h, o] of Object.entries(r.old)) for (const k of o.k || []) (r.oldBy[k] ||= []).push(h); // (an add-on's faces, by whose they are)
-    DM.opt = r; DM.err = null; return dmMineRead().then(() => r);
+    DM.opt = r; DM.err = null; return dmMineRead().then(dmMineTake).then(() => r);
   }).catch(() => { setTimeout(() => { DM.optWait = null; }, 15000); return null; });
 }
 /**
@@ -664,7 +664,15 @@ const DM_EYEC = [[[0.24, 0.25, 0.255], 'Grey'], [[0.10, 0.20, 0.38], 'Blue'], [[
 /** Your face, when there's one the game can draw: { base, made, hair, hairColour, eyeColour, skinDetail, skinTone }, else null. */
 const dmMine = () => (DM.face && DM.opt?.heads.includes(DM.face.base) ? DM.face : null);
 const dmMineSig = (f) => dmHash(JSON.stringify([f.made, f.hair, f.hairColour, f.eyeColour, f.skinDetail, f.skinTone]));
-async function dmMineRead() { try { DM.face = (await dmApi().face?.())?.face || null; } catch { DM.face = null; } return DM.face; }
+/**
+ * A face put in the data folder by hand (one fitted outside the maker, or brought from another computer) says in its settings
+ * which career it's for (pick: the career's id): that career's driver takes it on, once.
+ */
+async function dmMineTake() {
+  const id = DM.face?.pick; if (!id || !dmApi().faceSet) return; const r = await dmApi().faceSet({ pick: null }); if (!r?.ok || !state.careers?.some(c => c.id === id)) return;
+  const L = dmSet().list, k = `${id}:${PLAYER_ID}`; L[k] = { ...L[k], head: 'me' }; delete L[k].cap; delete L[k].off; DM.face = r.face; store.save();
+}
+async function dmMineRead() { try { DM.face = (dmApi().face ? (await dmApi().face())?.face : DM.opt?.mine) || null; } catch { DM.face = null; } return DM.face; } // (on a phone: what the computer said with the rest)
 /** A colour as light (0 to 1) as the screen shows it (#rrggbb), and back. */
 const dmSrgb = (c) => '#' + c.map(x => Math.max(0, Math.min(255, Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)))).toString(16).padStart(2, '0')).join('');
 const dmLinear = (h) => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return +(v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)).toFixed(4); });

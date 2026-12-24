@@ -115,4 +115,6 @@ frames it uses go to the data folder's `face-making/` while it works), finds the
 parts) and the hair's and eyes' colours (frames facing the camera). Once on each computer it makes the shape model from the player's own
 game (`face-model/`, about a minute; `log.txt` there has what each step printed). Then `fit-me.js` (the lens found by the fit, every
 sharp frame) and `bake.js`, each a process of its own. The face waits in `face-new/` until it's kept (the one before goes to
-`face-before/`). Not in the installer yet: `src/lib/mediapipe`, `src/face-worker.js` and these scripts are left out (package.json).
+`face-before/`). The installer has the scripts it runs, by name
+(package.json): a new one has to be added there. A face fitted by hand goes in the data folder's `face/`; with `pick` (a career's id) in
+its `face.json`, that career's driver takes it on the next time Pitwall starts.

@@ -410,13 +410,14 @@ module.exports = function createDriverModels({ dataDir, findGame }) {
     },
     /** Your face (made from a video, in the data folder's face/): its settings, or face: null when there's none. */
     face(which) { const d = faceDirOf(which); try { const J = JSON.parse(fs.readFileSync(path.join(d, 'face.json'), 'utf8')); if (!FD.loadFace(d)) return { ok: true, face: null };
-      return { ok: true, face: { base: J.base, made: J.made || null, hair: J.hair || J.base, hairColour: J.hairColour || null, eyeColour: J.eyeColour || null, skinDetail: Number.isFinite(J.skinDetail) ? J.skinDetail : 1, skinTone: Number.isFinite(J.skinTone) ? J.skinTone : 0 } }; } catch { return { ok: true, face: null }; } },
+      return { ok: true, face: { base: J.base, made: J.made || null, hair: J.hair || J.base, hairColour: J.hairColour || null, eyeColour: J.eyeColour || null, skinDetail: Number.isFinite(J.skinDetail) ? J.skinDetail : 1, skinTone: Number.isFinite(J.skinTone) ? J.skinTone : 0, ...(typeof J.pick === 'string' ? { pick: J.pick } : {}) } }; } catch { return { ok: true, face: null }; } },
     /** Changes your face's settings: hair (a head's name), hairColour ([[r, g, b]], linear 0 to 1; null: the hair's own), eyeColour ([r, g, b]), skinDetail (0 to 3), skinTone (-1 to 1). */
     faceSet(patch, which) { const d = faceDirOf(which), f = path.join(d, 'face.json'), p = patch || {}, col = (c) => Array.isArray(c) && c.length === 3 && c.every(x => Number.isFinite(x) && x >= 0 && x <= 1);
       let J; try { J = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { ok: false, error: 'No face yet' }; }
       if ('hair' in p) { if (p.hair && !okName(p.hair)) return { ok: false, error: 'Bad request' }; J.hair = p.hair || J.base; }
       if ('hairColour' in p) { if (p.hairColour && !(Array.isArray(p.hairColour) && p.hairColour.length >= 1 && p.hairColour.length <= 3 && p.hairColour.every(col))) return { ok: false, error: 'Bad request' }; if (p.hairColour) J.hairColour = p.hairColour; else delete J.hairColour; }
       if ('eyeColour' in p) { if (p.eyeColour && !col(p.eyeColour)) return { ok: false, error: 'Bad request' }; if (p.eyeColour) J.eyeColour = p.eyeColour; else delete J.eyeColour; }
+      if (p.pick === null) delete J.pick; // (taken on: see dmMineTake)
       if ('skinDetail' in p) { if (!Number.isFinite(p.skinDetail)) return { ok: false, error: 'Bad request' }; J.skinDetail = Math.max(0, Math.min(3, p.skinDetail)); }
       if ('skinTone' in p) { if (!Number.isFinite(p.skinTone)) return { ok: false, error: 'Bad request' }; J.skinTone = Math.max(-1, Math.min(1, p.skinTone)); }
       const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(J)); fs.renameSync(tmp, f); return this.face(which); },

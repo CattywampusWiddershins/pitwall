@@ -2,6 +2,14 @@
 
 What changed in each version of Pitwall, newest first. Each version is tagged in git (`v3.13.2`) and, from 3.13.2, published as a release on [GitHub](https://github.com/CattywampusWiddershins/pitwall/releases).
 
+## 8.42.0
+
+- Your own face on your driver (dev mode): Editor → Drivers → Face → You makes a 3D face from a video of you turning round slowly.
+  - Drop the video in and Pitwall finds your face in it, shapes a head from it and paints your skin, beard included. It takes about six minutes, and a minute more the first time, when it learns the heads in your F1 25. You can stop it at any time and use the rest of Pitwall meanwhile.
+  - Then your video and your new face show side by side, turned the same way, to check it before you keep it.
+  - Set your hair (any of the men's hairstyles in the game, shown on your face), hair colour, eye colour, how light your skin is and how much of its pores show.
+  - It all happens on your computer: the video isn't copied and nothing is sent anywhere. It needs F1 25 on the same computer, and for now it only shapes men's heads.
+
 ## 8.41.0
 
 - Race times for races logged with only the order: Settings → Data → Race times fills in the winner's time, the gaps, the laps down and every lap for them. Each driver's race is played out lap by lap from their qualifying pace that weekend, how they usually go in races against their qualifying, where they started (a car coming through from the back is slower in the pack and quicker in clean air), fuel, tyres, one or two stops and now and then a safety car. The times are fitted to the finishing order as you entered it (the order never changes) and to how long races at that track usually take. Fastest laps you already logged are kept. A backup is made first, the races are marked estimated, a race logged from F1 25 replaces one, and the same place in Settings takes them out again.
